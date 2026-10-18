@@ -1,0 +1,41 @@
+<resources>
+    <!-- 前台服务 -->
+    <string name="foundation_service_channel_name">后台运行</string>
+    <string name="foundation_service_channel_desc">保持应用在后台持续运行</string>
+
+    <!-- 权限引导 -->
+    <string name="foundation_perm_go_settings">去设置</string>
+    <string name="foundation_perm_later">稍后</string>
+    <string name="foundation_perm_confirmed">已开启</string>
+    <string name="foundation_perm_notification_title">开启通知权限</string>
+    <string name="foundation_perm_notification_message">应用需要通过常驻通知保持后台运行，请允许发送通知。</string>
+    <string name="foundation_perm_battery_title">允许后台运行</string>
+    <string name="foundation_perm_battery_message">请将应用设置为“不优化电池使用 / 无限制”，避免系统在后台关闭应用。</string>
+    <string name="foundation_perm_autostart_title">开启自启动</string>
+    <string name="foundation_perm_autostart_message">请在系统设置中允许应用自启动，保证开机或被系统清理后能自动恢复运行。</string>
+    <string name="foundation_perm_popup_title">允许后台弹出页面</string>
+    <string name="foundation_perm_popup_message">请允许应用“后台弹出界面 / 显示在其他应用上层”，保证应用在后台时也能及时弹出提醒页面。</string>
+    <string name="foundation_perm_open_failed">无法自动打开设置页面，请手动在系统设置中开启</string>
+
+    <!-- 检查更新 -->
+    <string name="foundation_update_available_title">发现新版本</string>
+    <string name="foundation_update_available_message">版本：%1$s\n\n%2$s</string>
+    <string name="foundation_update_force_hint">\n\n当前版本已停止支持，请立即升级。</string>
+    <string name="foundation_update_download">立即升级</string>
+    <string name="foundation_update_later">稍后</string>
+    <string name="foundation_update_no_update">已是最新版本</string>
+    <string name="foundation_update_check_failed">检查更新失败：%1$s</string>
+    <string name="foundation_update_downloading">正在下载新版本…</string>
+    <string name="foundation_update_download_title">应用更新</string>
+    <string name="foundation_update_download_desc">正在下载 %1$s</string>
+    <string name="foundation_update_download_failed">下载失败：%1$s</string>
+    <string name="foundation_update_download_failed_generic">下载失败，请稍后重试</string>
+    <string name="foundation_update_apk_not_found">安装包不存在</string>
+    <string name="foundation_update_install_failed">安装失败：%1$s</string>
+    <string name="foundation_update_install_permission">请允许“安装未知应用”后重新升级</string>
+    <string name="foundation_update_settings_title">检查更新地址</string>
+    <string name="foundation_update_url_hint">留空则使用默认地址</string>
+    <string name="foundation_update_url_saved">已保存</string>
+    <string name="foundation_action_save">保存</string>
+    <string name="foundation_action_cancel">取消</string>
+</resources>

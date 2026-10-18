@@ -1,0 +1,47 @@
+package com.fuji.foundation
+
+import android.app.Application
+import com.fuji.foundation.log.FileLoggingTree
+import com.fuji.foundation.update.UpdateConfig
+import timber.log.Timber
+
+/**
+ * 基础能力库入口。宿主在 Application.onCreate 中调用一次 [init]。
+ *
+ * 各能力相互独立：
+ *  - 前台常驻 Service / 保活：[com.fuji.foundation.service.KeepAlive]
+ *  - 后台运行相关权限检查与引导：[com.fuji.foundation.permission.PermissionGuide]
+ *  - 检查更新：[com.fuji.foundation.update.UpdateManager]
+ *  - 文件日志：[FileLoggingTree]
+ */
+object Foundation {
+
+    @Volatile
+    private var config: FoundationConfig? = null
+
+    /** 更新配置；未配置时为 null，检查更新直接跳过。 */
+    val updateConfig: UpdateConfig?
+        get() = config?.update
+
+    fun init(app: Application, config: FoundationConfig) {
+        this.config = config
+        if (config.debug) {
+            Timber.plant(Timber.DebugTree())
+        }
+        config.logFilePrefix?.let { prefix ->
+            Timber.plant(FileLoggingTree(app, prefix, config.logRetainDays))
+        }
+        Timber.i("Foundation initialized (debug=%s)", config.debug)
+    }
+}
+
+data class FoundationConfig(
+    /** 是否输出 Logcat 日志，一般传 BuildConfig.DEBUG。 */
+    val debug: Boolean = false,
+    /** 文件日志前缀（文件名形如 `xiaoji-2026-01-01.log`），null 表示不写文件日志。 */
+    val logFilePrefix: String? = null,
+    /** 文件日志保留天数。 */
+    val logRetainDays: Long = 3,
+    /** 检查更新配置，null 表示不启用。 */
+    val update: UpdateConfig? = null,
+)

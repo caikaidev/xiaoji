@@ -1,0 +1,83 @@
+# 小集（Xiaoji）
+
+Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
+基础能力参考 [DuShan](https://github.com/caikaidev/DuShan) 迁移，并抽成独立的 `:foundation` Library，便于后续在其他 App 中复用。
+
+## 模块
+
+| 模块 | 说明 |
+| --- | --- |
+| `:app` | 小集 App 本体（`com.fuji.xiaoji`） |
+| `:foundation` | 通用基础能力库（`com.fuji.foundation`），不依赖任何业务代码 |
+
+## foundation 能力
+
+### 1. 前台常驻 Service（`service/`）
+- `KeepAliveService`：前台服务基类，负责 startForeground、通知渠道、WakeLock / WifiLock、`START_STICKY`。
+  子类只实现 `onKeepAliveStart(source)`（需幂等）和可选的 `onKeepAliveStop()`。
+- `KeepAlive.start / stop`：启停并记录"活跃会话"。活跃期间 WorkManager(15 分钟) + 闹钟(5 分钟) 双通道巡检，服务被杀后自动拉起。
+- `BootReceiver`：开机 / 应用升级后，若上次未主动停止则自动恢复（`KeepAlive.setRestoreOnBootEnabled` 可关闭）。
+- 小集的 `XiaojiService` 使用 `specialUse` 类型：`dataSync` 在 Android 15 有每日 6 小时上限，且不能由开机广播拉起。
+
+### 2. 后台运行权限检查（`permission/`）
+启动后由 `PermissionGuide(activity).start()` 逐项检查并弹窗引导：
+
+| 项 | 检测方式 | 跳转 |
+| --- | --- | --- |
+| 通知 | `POST_NOTIFICATIONS` + `areNotificationsEnabled` | Android 13+ 先运行时申请，永久拒绝后跳设置 |
+| 后台运行（电池优化） | `isIgnoringBatteryOptimizations` | 申请忽略电池优化，失败退回列表页 |
+| 自启动 | 小米 AppOps 10008、vivo 权限管家；其余 ROM 无接口 | 各 ROM 自启动管理页 |
+| 后台弹出页面（新增） | 小米 AppOps 10021、vivo 权限管家；其余 ROM 用 `canDrawOverlays` | 小米/vivo 权限编辑页，其余为悬浮窗设置 |
+
+无法检测的项（`UNKNOWN`）引导后询问用户"已开启"，确认后不再提醒；`PermissionGuide.resetConfirmations` 可重置。
+所有跳转最终兜底到应用详情页。
+
+### 3. 检查更新（`update/`）
+- 在 `FoundationConfig.update = UpdateConfig(defaultUrl = ...)` 中配置检测地址；`allowUrlOverride = true` 时可在 App 内通过 `UpdateManager.showUrlSettingsDialog` 修改（留空恢复默认）。
+- `UpdateManager.checkAndPrompt(activity, silent)`：检测 → 弹窗 → DownloadManager 下载 → 安装（Android 8+ 自动引导"安装未知应用"授权）。
+- 白名单：`update.json` 的 `deviceList`，与 `UpdateConfig.deviceIdProvider`（默认 ANDROID_ID）匹配；为空表示全量，支持 `TEST-*` 前缀规则。
+- `minSupport`：当前版本低于它时强制升级，弹窗不可取消。
+- 可选 `alertSoundRes`：发现新版本时循环播放提示音（DuShan 行为）。
+
+`update.json` 示例：
+
+```json
+{
+  "versionCode": 2,
+  "versionName": "1.0.1",
+  "content": "1.修复xx#2.优化xx",
+  "minSupport": 1,
+  "url": "https://example.com/xiaoji.apk",
+  "deviceList": ["DEVICE-001", "TEST-*"]
+}
+```
+
+### 4. 文件日志（`log/`）
+`FoundationConfig.logFilePrefix` 非空时启用按天滚动的 Timber 文件日志：`externalFilesDir/logs/daily/<prefix>-yyyy-MM-dd.log`。
+
+## 接入示例
+
+```kotlin
+class MyApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Foundation.init(this, FoundationConfig(
+            debug = BuildConfig.DEBUG,
+            logFilePrefix = "myapp",
+            update = UpdateConfig(defaultUrl = "https://example.com/myapp/update.json"),
+        ))
+    }
+}
+
+// 启动页
+KeepAlive.start(this, MyService::class.java)
+PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
+```
+
+宿主 Manifest 需声明自己的 Service 及其 `foregroundServiceType` 对应权限，其余权限、Receiver、FileProvider 由 foundation 合并进来。
+
+## 构建
+- `./gradlew assembleDebug`
+- `./gradlew test`
+- 检查更新默认地址在 `app/build.gradle.kts` 的 `UPDATE_URL`，目前为空（需在 App 内配置或补上地址）。
+- release 签名尚未配置，建议从 `local.properties` 或环境变量读取，不要把密码提交进仓库。

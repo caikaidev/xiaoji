@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">小集</string>
+    <string name="service_notification_body">小集正在后台运行</string>
+    <string name="service_running">常驻服务：运行中</string>
+    <string name="service_stopped">常驻服务：已停止</string>
+    <string name="action_start_service">启动服务</string>
+    <string name="action_stop_service">停止服务</string>
+    <string name="section_permissions">后台运行权限</string>
+    <string name="action_check_permissions">重新检查权限</string>
+    <string name="perm_notification">通知</string>
+    <string name="perm_battery">后台运行（忽略电池优化）</string>
+    <string name="perm_autostart">自启动</string>
+    <string name="perm_popup">后台弹出页面</string>
+    <string name="perm_state_granted">已开启</string>
+    <string name="perm_state_denied">未开启</string>
+    <string name="perm_state_unknown">无法检测，请手动确认</string>
+    <string name="section_update">版本更新</string>
+    <string name="action_check_update">检查更新</string>
+    <string name="action_update_settings">更新地址设置</string>
+</resources>

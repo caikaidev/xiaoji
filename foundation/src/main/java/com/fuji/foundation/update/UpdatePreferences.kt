@@ -2,7 +2,7 @@ package com.fuji.foundation.update
 
 import android.content.Context
 
-/** 检测地址的本地覆盖值；未覆盖时使用 [UpdateConfig.defaultUrl]。 */
+/** 检测地址的本地覆盖值；未覆盖时使用 [UpdateConfig.urlProvider] / [UpdateConfig.defaultUrl]。 */
 object UpdatePreferences {
     private const val PREFS_NAME = "foundation_update"
     private const val KEY_URL_OVERRIDE = "url_override"
@@ -16,7 +16,9 @@ object UpdatePreferences {
     }
 
     fun resolveUrl(context: Context, config: UpdateConfig): String =
-        (if (config.allowUrlOverride) getUrlOverride(context) else null) ?: config.defaultUrl
+        (if (config.allowUrlOverride) getUrlOverride(context) else null)
+            ?: config.urlProvider?.invoke(context)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: config.defaultUrl.trim()
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

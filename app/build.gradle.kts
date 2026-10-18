@@ -1,4 +1,5 @@
 import java.time.LocalDate
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -6,6 +7,20 @@ plugins {
 }
 
 val buildDate: String = LocalDate.now().toString()
+
+val localProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+
+/**
+ * 读取构建配置，优先级：-P 命令行参数 / gradle.properties > local.properties > 环境变量 > 默认值。
+ * 例：`./gradlew assembleRelease -Pxiaoji.updateUrl.release=https://.../update.json`
+ */
+fun buildValue(key: String, default: String = ""): String =
+    providers.gradleProperty(key).orNull
+        ?: localProperties.getProperty(key)
+        ?: System.getenv(key.uppercase().replace('.', '_'))
+        ?: default
 
 android {
     namespace = "com.fuji.xiaoji"
@@ -25,8 +40,8 @@ android {
 
     buildTypes {
         debug {
-            // 检查更新默认地址；留空则需在 App 内「更新地址」中配置
-            buildConfigField("String", "UPDATE_URL", "\"\"")
+            // 检查更新地址由构建时注入（key: xiaoji.updateUrl.debug），留空则需在 App 内「更新地址」中配置
+            buildConfigField("String", "UPDATE_URL", "\"${buildValue("xiaoji.updateUrl.debug")}\"")
         }
         release {
             isMinifyEnabled = false
@@ -34,7 +49,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            buildConfigField("String", "UPDATE_URL", "\"\"")
+            buildConfigField("String", "UPDATE_URL", "\"${buildValue("xiaoji.updateUrl.release")}\"")
             // TODO: 配置正式签名（建议从 local.properties / 环境变量读取，不要把密码提交进仓库）
         }
     }

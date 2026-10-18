@@ -3,6 +3,7 @@ package com.fuji.foundation
 import android.app.Application
 import com.fuji.foundation.log.FileLoggingTree
 import com.fuji.foundation.update.UpdateConfig
+import com.fuji.foundation.update.UpdateManager
 import timber.log.Timber
 
 /**
@@ -16,15 +17,13 @@ import timber.log.Timber
  */
 object Foundation {
 
+    /** 更新配置；未配置时为 null，检查更新直接跳过。运行时可通过 [UpdateManager.configure] 替换。 */
     @Volatile
-    private var config: FoundationConfig? = null
-
-    /** 更新配置；未配置时为 null，检查更新直接跳过。 */
-    val updateConfig: UpdateConfig?
-        get() = config?.update
+    var updateConfig: UpdateConfig? = null
+        internal set
 
     fun init(app: Application, config: FoundationConfig) {
-        this.config = config
+        updateConfig = config.update
         if (config.debug) {
             Timber.plant(Timber.DebugTree())
         }

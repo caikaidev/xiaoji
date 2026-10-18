@@ -16,8 +16,11 @@ class XiaojiApp : Application() {
                 debug = BuildConfig.DEBUG,
                 logFilePrefix = "xiaoji",
                 update = UpdateConfig(
+                    // 构建时注入，见 app/build.gradle.kts 中的 xiaoji.updateUrl.*
                     defaultUrl = BuildConfig.UPDATE_URL,
-                    // 白名单匹配用的设备标识，默认 ANDROID_ID；如有业务设备号可在此替换
+                    // 如需运行时切换地址（渠道 / 环境 / 租户），可提供 urlProvider，
+                    // 或在任意时机调用 UpdateManager.configure(...) / UpdateManager.setUpdateUrl(...)
+                    // 白名单匹配用的设备标识默认 ANDROID_ID；如有业务设备号可通过 deviceIdProvider 替换
                 ),
             )
         )

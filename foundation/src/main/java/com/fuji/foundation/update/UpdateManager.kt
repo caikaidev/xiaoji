@@ -25,6 +25,27 @@ import timber.log.Timber
  */
 object UpdateManager {
 
+    /**
+     * 运行时设置或替换更新配置（如登录后按租户切换检测地址），传 null 关闭检查更新。
+     * 不调用时使用 [com.fuji.foundation.FoundationConfig.update]。
+     */
+    fun configure(config: UpdateConfig?) {
+        Foundation.updateConfig = config
+        Timber.i("Update config replaced: %s", config?.defaultUrl)
+    }
+
+    /** 当前生效的检测地址。 */
+    fun currentUrl(context: Context, config: UpdateConfig? = Foundation.updateConfig): String =
+        config?.let { UpdatePreferences.resolveUrl(context, it) }.orEmpty()
+
+    /**
+     * 以代码方式覆盖检测地址并持久化（等同于在 [showUrlSettingsDialog] 中保存），
+     * 传空串恢复为 [UpdateConfig.urlProvider] / [UpdateConfig.defaultUrl]。
+     */
+    fun setUpdateUrl(context: Context, url: String) {
+        UpdatePreferences.setUrlOverride(context, url)
+    }
+
     /** 仅检测，不弹 UI。未配置 [UpdateConfig] 时返回 NoUpdate。 */
     suspend fun check(context: Context, config: UpdateConfig? = Foundation.updateConfig): UpdateResult {
         config ?: return UpdateResult.NoUpdate("update not configured")
@@ -74,7 +95,10 @@ object UpdateManager {
             .setView(input)
             .setPositiveButton(R.string.foundation_action_save) { _, _ ->
                 val url = input.text.toString().trim()
-                UpdatePreferences.setUrlOverride(activity, if (url == config.defaultUrl) "" else url)
+                // 与注入的地址相同则不保存覆盖值，后续注入地址变更时仍能生效
+                val injected = config.urlProvider?.invoke(activity)?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: config.defaultUrl.trim()
+                UpdatePreferences.setUrlOverride(activity, if (url == injected) "" else url)
                 Timber.i("Update url override set: %s", url)
                 Toast.makeText(activity, R.string.foundation_update_url_saved, Toast.LENGTH_SHORT).show()
             }

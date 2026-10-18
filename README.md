@@ -33,7 +33,10 @@ Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 所有跳转最终兜底到应用详情页。
 
 ### 3. 检查更新（`update/`）
-- 在 `FoundationConfig.update = UpdateConfig(defaultUrl = ...)` 中配置检测地址；`allowUrlOverride = true` 时可在 App 内通过 `UpdateManager.showUrlSettingsDialog` 修改（留空恢复默认）。
+- 检测地址完全由宿主注入，foundation 不内置任何地址。生效优先级：App 内手动修改（`allowUrlOverride = true`）> `UpdateConfig.urlProvider` > `UpdateConfig.defaultUrl`。
+  - 构建时注入：小集通过 `xiaoji.updateUrl.debug / xiaoji.updateUrl.release` 写入 `BuildConfig.UPDATE_URL`，可放在 `gradle.properties`、`local.properties`、`-P` 参数或环境变量 `XIAOJI_UPDATEURL_RELEASE`。
+  - 运行时注入：`UpdateConfig(urlProvider = { ctx -> ... })` 动态计算；或随时调用 `UpdateManager.configure(newConfig)` 替换整份配置、`UpdateManager.setUpdateUrl(ctx, url)` 持久化覆盖地址（传空串恢复注入值）、`UpdateManager.currentUrl(ctx)` 查看当前地址。
+  - `UpdateManager.showUrlSettingsDialog` 提供现成的修改对话框，留空恢复注入值。
 - `UpdateManager.checkAndPrompt(activity, silent)`：检测 → 弹窗 → DownloadManager 下载 → 安装（Android 8+ 自动引导"安装未知应用"授权）。
 - 白名单：`update.json` 的 `deviceList`，与 `UpdateConfig.deviceIdProvider`（默认 ANDROID_ID）匹配；为空表示全量，支持 `TEST-*` 前缀规则。
 - `minSupport`：当前版本低于它时强制升级，弹窗不可取消。
@@ -79,5 +82,5 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 ## 构建
 - `./gradlew assembleDebug`
 - `./gradlew test`
-- 检查更新默认地址在 `app/build.gradle.kts` 的 `UPDATE_URL`，目前为空（需在 App 内配置或补上地址）。
+- 检查更新地址通过 `xiaoji.updateUrl.debug / xiaoji.updateUrl.release` 注入（见 `gradle.properties` 中的示例），未配置时为空，需在 App 内设置。
 - release 签名尚未配置，建议从 `local.properties` 或环境变量读取，不要把密码提交进仓库。

@@ -87,5 +87,5 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 - release APK 命名为 `yyyy-MM-dd-HH-mm-${versionName}.apk`（如 `2026-10-18-16-30-0.0.1.apk`），release 开启 R8 混淆与资源压缩。
 
 ## 发布（GitHub Actions + 1Password）
-- 工作流：`.github/workflows/android-release.yml`，推送 `v*` tag（如 `v0.0.1`）或在 Actions 页面手动运行，产物为 `release-apk` 与 `release-aab`。
+- 工作流：`.github/workflows/android-release.yml`，向 main 提 PR、合入 main、推送 `v*` tag（如 `v0.0.1`）或在 Actions 页面手动运行时打包；未配置 Secret 时以 debug 签名产出，产物为 `release-apk` 与 `release-aab`。
 - 前置：仓库 Secret `OP_SERVICE_ACCOUNT_TOKEN`（1Password 服务账号 Token，`ops_...`）；1Password Vault `Android-Release-CI` 下的 Item `release-signing`，字段 `keystore_base64`、`store_password`、`key_alias`、`key_password`。

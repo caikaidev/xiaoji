@@ -1,7 +1,10 @@
 name: Build and Sign Android Release
 
 on:
+  pull_request: # 提 PR / PR 有新提交时打包
+    branches: [main]
   push:
+    branches: [main] # 合入 main 后打包
     tags:
       - 'v*' # 推送类似 v0.0.1 的 tag 自动触发
   workflow_dispatch: # 支持在 GitHub 控制台手动运行
@@ -13,6 +16,8 @@ jobs:
     env:
       # APK 文件名中的时间戳按北京时间生成
       TZ: Asia/Shanghai
+      # 未配置该 Secret（或来自 fork 的 PR）时跳过 1Password，release 自动回退 debug 签名
+      HAS_OP_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
 
     steps:
       - name: Checkout Code
@@ -30,6 +35,7 @@ jobs:
 
       # 1. 动态加载 1Password 凭据
       - name: Load Secrets from 1Password
+        if: env.HAS_OP_TOKEN == 'true'
         uses: 1password/load-secrets-action@v2
         with:
           export-env: true
@@ -42,6 +48,7 @@ jobs:
 
       # 2. 将 Base64 还原为临时签名文件
       - name: Prepare Keystore File
+        if: env.HAS_OP_TOKEN == 'true'
         run: |
           mkdir -p ~/.android/signing
           echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/signing/release.jks

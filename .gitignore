@@ -21,3 +21,5 @@ local.properties
 /app/build
 /.kotlin
 /.claude
+__pycache__/
+*.py[cod]

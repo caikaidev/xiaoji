@@ -1,4 +1,6 @@
+import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.util.Date
 import java.util.Properties
 
 plugins {
@@ -7,6 +9,8 @@ plugins {
 }
 
 val buildDate: String = LocalDate.now().toString()
+// release APK 命名用的时间戳（yyyy-MM-dd-HH-mm），时区取构建机的系统时区
+val buildTimestamp: String = SimpleDateFormat("yyyy-MM-dd-HH-mm").format(Date())
 
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
@@ -33,9 +37,22 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "0.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        // 正式签名从环境变量读取（CI 中由 1Password 注入），不要把密码提交进仓库
+        create("release") {
+            val keystorePath = System.getenv("SIGNING_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrEmpty() && file(keystorePath).exists()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("SIGNING_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -44,13 +61,21 @@ android {
             buildConfigField("String", "UPDATE_URL", "\"${buildValue("xiaoji.updateUrl.debug")}\"")
         }
         release {
-            isMinifyEnabled = false
+            val releaseSigning = signingConfigs.getByName("release")
+            // 环境变量具备有效签名时使用 release 签名，否则回退到 debug 签名，保证本地构建不报错
+            signingConfig = if (releaseSigning.storeFile?.exists() == true) {
+                releaseSigning
+            } else {
+                signingConfigs.getByName("debug")
+            }
+
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
             buildConfigField("String", "UPDATE_URL", "\"${buildValue("xiaoji.updateUrl.release")}\"")
-            // TODO: 配置正式签名（建议从 local.properties / 环境变量读取，不要把密码提交进仓库）
         }
     }
     buildFeatures {
@@ -63,10 +88,16 @@ android {
     kotlinOptions {
         jvmTarget = "11"
     }
+    // release APK 命名：yyyy-MM-dd-HH-mm-${versionName}.apk；其他构建类型沿用 xiaoji-日期-版本号.apk
     applicationVariants.all {
+        val variant = this
         outputs.all {
             val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            output.outputFileName = "xiaoji-$buildDate-${versionName}.apk"
+            output.outputFileName = if (variant.buildType.name == "release") {
+                "$buildTimestamp-${variant.versionName}.apk"
+            } else {
+                "xiaoji-$buildDate-${variant.versionName}.apk"
+            }
         }
     }
 }

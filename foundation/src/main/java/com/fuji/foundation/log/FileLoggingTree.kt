@@ -2,94 +2,129 @@ package com.fuji.foundation.log
 
 import android.content.Context
 import android.util.Log
+import java.io.BufferedWriter
 import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStreamWriter
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import timber.log.Timber
 
 /**
  * 按天滚动的文件日志，写入 `externalFilesDir/logs/daily/<prefix>-yyyy-MM-dd.log`。
- * 启动时清理超过 [retainDays] 天的旧日志。
+ *
+ * - 所有文件操作都在单独的写线程中串行执行，不阻塞调用方；
+ * - 启动时及跨天切换文件时清理超过 [retainDays] 天的旧日志（见 [LogRetention]），常驻进程也不会堆积；
+ * - 低于 [minPriority] 的日志不写入文件。
  */
 class FileLoggingTree(
     context: Context,
     private val prefix: String,
     private val retainDays: Long = 3,
+    private val minPriority: Int = Log.VERBOSE,
 ) : Timber.Tree() {
     val logDir: File = logDir(context)
-    private val dayFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd")
     private val timestampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
-    private val writer = Executors.newSingleThreadExecutor { r ->
+    private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "file-logger").apply { isDaemon = true }
     }
-    private val lock = Any()
-    @Volatile private var currentDate: LocalDate = LocalDate.now()
-    @Volatile private var currentFile: File = fileFor(currentDate)
+
+    // 以下状态只在写线程中访问
+    private var currentDate: LocalDate? = null
+    private var writer: BufferedWriter? = null
 
     init {
-        if (!logDir.exists()) {
-            logDir.mkdirs()
-        }
-        deleteOldLogs()
-    }
-
-    override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
-        val level = when (priority) {
-            Log.ASSERT -> "A"
-            Log.ERROR -> "E"
-            Log.WARN -> "W"
-            Log.INFO -> "I"
-            Log.DEBUG -> "D"
-            Log.VERBOSE -> "V"
-            else -> "U"
-        }
-        val timestamp = LocalDateTime.now().format(timestampFormat)
-        val nowDate = LocalDate.now()
-        val logFile = if (nowDate == currentDate) {
-            currentFile
-        } else {
-            synchronized(lock) {
-                if (nowDate != currentDate) {
-                    currentDate = nowDate
-                    currentFile = fileFor(nowDate)
-                }
-                currentFile
+        executor.execute {
+            runCatching {
+                logDir.mkdirs()
+                deleteOldLogs(LocalDate.now())
             }
         }
+    }
+
+    override fun isLoggable(tag: String?, priority: Int): Boolean = priority >= minPriority
+
+    override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+        val now = LocalDateTime.now()
         val line = buildString {
-            append(timestamp).append(' ').append(level).append('/')
+            append(now.format(timestampFormat)).append(' ').append(levelOf(priority)).append('/')
             append(tag ?: prefix).append(": ").append(message)
             if (t != null) {
                 append('\n').append(Log.getStackTraceString(t))
             }
             append('\n')
         }
-        writer.execute {
-            runCatching { logFile.appendText(line) }
+        executor.execute {
+            runCatching {
+                val out = writerFor(now.toLocalDate())
+                out.write(line)
+                out.flush()
+            }.onFailure { closeWriter() }
+        }
+    }
+
+    /** 等待已提交的日志写完，用于崩溃等进程即将退出的场景。 */
+    fun flush(timeoutMs: Long = 1000) {
+        runCatching {
+            executor.submit { runCatching { writer?.flush() } }.get(timeoutMs, TimeUnit.MILLISECONDS)
         }
     }
 
     /** 当天日志文件，供日志上传等场景使用。 */
-    fun todayLogFile(): File = fileFor(LocalDate.now())
+    fun todayLogFile(): File = File(logDir, LogRetention.fileName(prefix, LocalDate.now()))
 
-    private fun fileFor(date: LocalDate) = File(logDir, "$prefix-${date.format(dayFormat)}.log")
+    /** 当前保留的全部日志文件，按日期从新到旧排列。 */
+    fun logFiles(): List<File> =
+        logDir.listFiles()
+            ?.mapNotNull { file -> LogRetention.parseDate(prefix, file.name)?.let { it to file } }
+            ?.sortedByDescending { it.first }
+            ?.map { it.second }
+            .orEmpty()
 
-    private fun deleteOldLogs() {
-        val cutoff = LocalDate.now().minusDays(retainDays - 1)
-        val namePrefix = "$prefix-"
+    private fun writerFor(date: LocalDate): BufferedWriter {
+        val existing = writer
+        if (existing != null && date == currentDate) {
+            return existing
+        }
+        // 跨天：关闭旧文件，顺带清理过期日志
+        val rollover = currentDate != null
+        closeWriter()
+        if (rollover) {
+            deleteOldLogs(date)
+        }
+        logDir.mkdirs()
+        val file = File(logDir, LogRetention.fileName(prefix, date))
+        return BufferedWriter(OutputStreamWriter(FileOutputStream(file, true), Charsets.UTF_8)).also {
+            writer = it
+            currentDate = date
+        }
+    }
+
+    private fun closeWriter() {
+        runCatching { writer?.close() }
+        writer = null
+        currentDate = null
+    }
+
+    private fun deleteOldLogs(today: LocalDate) {
         logDir.listFiles()?.forEach { file ->
-            val name = file.name
-            if (!name.startsWith(namePrefix) || !name.endsWith(".log")) {
-                return@forEach
-            }
-            val datePart = name.removePrefix(namePrefix).removeSuffix(".log")
-            val fileDate = runCatching { LocalDate.parse(datePart, dayFormat) }.getOrNull()
-            if (fileDate != null && fileDate.isBefore(cutoff)) {
+            if (LogRetention.isExpired(prefix, file.name, today, retainDays)) {
                 file.delete()
             }
         }
+    }
+
+    private fun levelOf(priority: Int) = when (priority) {
+        Log.ASSERT -> "A"
+        Log.ERROR -> "E"
+        Log.WARN -> "W"
+        Log.INFO -> "I"
+        Log.DEBUG -> "D"
+        Log.VERBOSE -> "V"
+        else -> "U"
     }
 
     companion object {

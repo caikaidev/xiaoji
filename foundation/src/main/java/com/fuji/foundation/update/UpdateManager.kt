@@ -1,0 +1,155 @@
+package com.fuji.foundation.update
+
+import android.content.Context
+import android.widget.EditText
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.fuji.foundation.Foundation
+import com.fuji.foundation.R
+import kotlinx.coroutines.launch
+import timber.log.Timber
+
+/**
+ * 检查更新的 UI 入口：检测 → 弹窗 → 下载安装。
+ *
+ * ```
+ * // 启动页 onResume 中静默检查
+ * UpdateManager.checkAndPrompt(this)
+ * // 设置页"检查更新"按钮
+ * UpdateManager.checkAndPrompt(this, silent = false)
+ * ```
+ */
+object UpdateManager {
+
+    /**
+     * 运行时设置或替换更新配置（如登录后按租户切换检测地址），传 null 关闭检查更新。
+     * 不调用时使用 [com.fuji.foundation.FoundationConfig.update]。
+     */
+    fun configure(config: UpdateConfig?) {
+        Foundation.updateConfig = config
+        Timber.i("Update config replaced: %s", config?.defaultUrl)
+    }
+
+    /** 当前生效的检测地址。 */
+    fun currentUrl(context: Context, config: UpdateConfig? = Foundation.updateConfig): String =
+        config?.let { UpdatePreferences.resolveUrl(context, it) }.orEmpty()
+
+    /**
+     * 以代码方式覆盖检测地址并持久化（等同于在 [showUrlSettingsDialog] 中保存），
+     * 传空串恢复为 [UpdateConfig.urlProvider] / [UpdateConfig.defaultUrl]。
+     */
+    fun setUpdateUrl(context: Context, url: String) {
+        UpdatePreferences.setUrlOverride(context, url)
+    }
+
+    /** 仅检测，不弹 UI。未配置 [UpdateConfig] 时返回 NoUpdate。 */
+    suspend fun check(context: Context, config: UpdateConfig? = Foundation.updateConfig): UpdateResult {
+        config ?: return UpdateResult.NoUpdate("update not configured")
+        return UpdateChecker(context.applicationContext, config).check()
+    }
+
+    /**
+     * 检测并在有新版本时弹窗。
+     * @param silent true 时"已是最新 / 检查失败"不提示（适合启动时自动检查）
+     */
+    fun checkAndPrompt(
+        activity: ComponentActivity,
+        silent: Boolean = true,
+        config: UpdateConfig? = Foundation.updateConfig,
+    ) {
+        config ?: return
+        activity.lifecycleScope.launch {
+            when (val result = check(activity, config)) {
+                is UpdateResult.UpdateAvailable -> showUpdateDialog(activity, config, result)
+                is UpdateResult.NoUpdate -> if (!silent) {
+                    Toast.makeText(activity, R.string.foundation_update_no_update, Toast.LENGTH_SHORT).show()
+                }
+                is UpdateResult.Error -> if (!silent) {
+                    Toast.makeText(
+                        activity,
+                        activity.getString(R.string.foundation_update_check_failed, result.message),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    /** 修改检测地址的对话框（留空恢复默认）。 */
+    fun showUrlSettingsDialog(
+        activity: ComponentActivity,
+        config: UpdateConfig? = Foundation.updateConfig,
+    ) {
+        config ?: return
+        val input = EditText(activity).apply {
+            hint = activity.getString(R.string.foundation_update_url_hint)
+            setText(UpdatePreferences.resolveUrl(activity, config))
+            setSingleLine()
+        }
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.foundation_update_settings_title)
+            .setView(input)
+            .setPositiveButton(R.string.foundation_action_save) { _, _ ->
+                val url = input.text.toString().trim()
+                // 与注入的地址相同则不保存覆盖值，后续注入地址变更时仍能生效
+                val injected = config.urlProvider?.invoke(activity)?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: config.defaultUrl.trim()
+                UpdatePreferences.setUrlOverride(activity, if (url == injected) "" else url)
+                Timber.i("Update url override set: %s", url)
+                Toast.makeText(activity, R.string.foundation_update_url_saved, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.foundation_action_cancel, null)
+            .show()
+    }
+
+    private fun showUpdateDialog(
+        activity: ComponentActivity,
+        config: UpdateConfig,
+        result: UpdateResult.UpdateAvailable,
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val info = result.info
+        val alert = UpdateAlertPlayer(activity.applicationContext, config.alertSoundRes)
+        alert.start()
+        // 页面销毁时停止提示音，避免泄漏
+        val observer = object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) = alert.stop()
+        }
+        activity.lifecycle.addObserver(observer)
+
+        var message = activity.getString(
+            R.string.foundation_update_available_message,
+            info.versionName.orEmpty(),
+            info.displayContent
+        )
+        if (result.force) {
+            message += activity.getString(R.string.foundation_update_force_hint)
+        }
+        val builder = AlertDialog.Builder(activity)
+            .setTitle(R.string.foundation_update_available_title)
+            .setMessage(message)
+            .setCancelable(!result.force)
+            .setPositiveButton(R.string.foundation_update_download) { _, _ ->
+                alert.stop()
+                ApkDownloadManager(activity).startDownload(
+                    url = info.url.orEmpty(),
+                    title = activity.getString(R.string.foundation_update_download_title),
+                    description = activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty())
+                )
+            }
+            .setOnDismissListener {
+                if (!result.force) {
+                    alert.stop()
+                }
+                activity.lifecycle.removeObserver(observer)
+            }
+        if (!result.force) {
+            builder.setNegativeButton(R.string.foundation_update_later, null)
+        }
+        builder.show()
+    }
+}

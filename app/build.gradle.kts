@@ -1,5 +1,4 @@
 import java.text.SimpleDateFormat
-import java.time.LocalDate
 import java.util.Date
 import java.util.Properties
 
@@ -8,9 +7,8 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-val buildDate: String = LocalDate.now().toString()
-// release APK 命名用的时间戳（yyyy-MM-dd-HH-mm），时区取构建机的系统时区
-val buildTimestamp: String = SimpleDateFormat("yyyy-MM-dd-HH-mm").format(Date())
+// APK 命名用的打包时间（yyyyMMdd-HHmm），时区取构建机的系统时区
+val buildTimestamp: String = SimpleDateFormat("yyyyMMdd-HHmm").format(Date())
 
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
@@ -88,16 +86,13 @@ android {
     kotlinOptions {
         jvmTarget = "11"
     }
-    // release APK 命名：yyyy-MM-dd-HH-mm-${versionName}.apk；其他构建类型沿用 xiaoji-日期-版本号.apk
+    // APK 命名：xiaoji-v{版本号}-{打包时间}.apk，如 xiaoji-v0.0.1-20261018-1630.apk；非 release 追加构建类型后缀
     applicationVariants.all {
         val variant = this
         outputs.all {
             val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            output.outputFileName = if (variant.buildType.name == "release") {
-                "$buildTimestamp-${variant.versionName}.apk"
-            } else {
-                "xiaoji-$buildDate-${variant.versionName}.apk"
-            }
+            val suffix = if (variant.buildType.name == "release") "" else "-${variant.buildType.name}"
+            output.outputFileName = "xiaoji-v${variant.versionName}-$buildTimestamp$suffix.apk"
         }
     }
 }

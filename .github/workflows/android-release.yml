@@ -59,16 +59,25 @@ jobs:
         env:
           SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
 
-      # 4. 上传按规则重命名的 Release APK
+      # 4. AAB 与 APK 同名，并以此作为 GitHub 产物名
+      - name: Prepare Artifact Names
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          BASE=$(basename "$APK" .apk)
+          mv app/build/outputs/bundle/release/*.aab "app/build/outputs/bundle/release/${BASE}.aab"
+          echo "ARTIFACT_BASE=${BASE}" >> "$GITHUB_ENV"
+          ls -l app/build/outputs/apk/release/ app/build/outputs/bundle/release/
+
+      # 5. 上传按规则命名的 Release APK
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: release-apk
+          name: ${{ env.ARTIFACT_BASE }}-apk
           path: app/build/outputs/apk/release/*.apk
 
-      # 5. 上传 Release AAB (用于 Google Play 发布)
+      # 6. 上传 Release AAB (用于 Google Play 发布)
       - name: Upload Release AAB
         uses: actions/upload-artifact@v4
         with:
-          name: release-aab
+          name: ${{ env.ARTIFACT_BASE }}-aab
           path: app/build/outputs/bundle/release/*.aab

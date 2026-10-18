@@ -83,4 +83,9 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 - `./gradlew assembleDebug`
 - `./gradlew test`
 - 检查更新地址通过 `xiaoji.updateUrl.debug / xiaoji.updateUrl.release` 注入（见 `gradle.properties` 中的示例），未配置时为空，需在 App 内设置。
-- release 签名尚未配置，建议从 `local.properties` 或环境变量读取，不要把密码提交进仓库。
+- release 签名从环境变量 `SIGNING_KEYSTORE_PATH / SIGNING_KEYSTORE_PASSWORD / SIGNING_KEY_ALIAS / SIGNING_KEY_PASSWORD` 读取；本地未配置时自动回退 debug 签名。
+- APK 命名为 `xiaoji-v{versionName}-{yyyyMMdd-HHmm}.apk`（如 `xiaoji-v0.0.1-20261018-1630.apk`，debug 包追加 `-debug`），AAB 同名，release 开启 R8 混淆与资源压缩。
+
+## 发布（GitHub Actions + 1Password）
+- 工作流：`.github/workflows/android-release.yml`，向 main 提 PR、合入 main、推送 `v*` tag（如 `v0.0.1`）或在 Actions 页面手动运行时打包；未配置 Secret 时以 debug 签名产出，产物名为 `{APK 文件名}-apk` 与 `{APK 文件名}-aab`。
+- 前置：仓库 Secret `OP_SERVICE_ACCOUNT_TOKEN`（1Password 服务账号 Token，`ops_...`）；1Password Vault `Android-Release-CI` 下的 Item `release-signing`，字段 `keystore_base64`、`store_password`、`key_alias`、`key_password`。

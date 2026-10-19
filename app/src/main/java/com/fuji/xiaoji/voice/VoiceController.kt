@@ -37,6 +37,9 @@ object VoiceController {
         val error: String? = null,
     )
 
+    /** 当前讯飞配置摘要（密钥打码），首页调试区展示。 */
+    val debugInfo: String get() = config.debugSummary()
+
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -102,6 +105,7 @@ object VoiceController {
         }
         starting = true
         setStatus(Status.PREPARING)
+        Timber.i("Voice config:\n%s", config.debugSummary())
         try {
             val workDir = AikitResources.prepare(appContext, config.keyword, config.wakeThreshold, phrases)
             val engine = engine ?: AikitEngine(config, engineCallback).also { engine = it }

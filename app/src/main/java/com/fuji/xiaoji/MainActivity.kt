@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toggleService: MaterialButton
     private lateinit var voiceStatus: TextView
     private lateinit var voiceResult: TextView
+    private lateinit var voiceDebug: TextView
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -52,6 +53,8 @@ class MainActivity : AppCompatActivity() {
         toggleService = findViewById(R.id.toggle_service)
         voiceStatus = findViewById(R.id.voice_status)
         voiceResult = findViewById(R.id.voice_result)
+        voiceDebug = findViewById(R.id.voice_debug)
+        voiceDebug.text = VoiceController.debugInfo
 
         toggleService.setOnClickListener {
             if (KeepAlive.isRunning(this, XiaojiService::class.java)) {

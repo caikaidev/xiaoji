@@ -38,11 +38,52 @@ data class VoiceConfig(
 
     val isConfigured: Boolean get() = appId.isNotBlank() && apiKey.isNotBlank() && apiSecret.isNotBlank()
 
+    /** 构建时注入的原始值里带了空白 / 引号（已自动去除），用于提示配置问题。 */
+    var trimmedKeys: List<String> = emptyList()
+        private set
+
+    /**
+     * 调试用的配置摘要：AppID 与能力 ID 完整显示，APIKey / APISecret 只显示首尾各 4 位和长度，
+     * 用来核对构建注入的值是否正确，不会泄露完整密钥。
+     */
+    fun debugSummary(): String = buildString {
+        appendLine("AppID：${appId.ifEmpty { "（空）" }}（长度 ${appId.length}）")
+        appendLine("APIKey：${mask(apiKey)}")
+        appendLine("APISecret：${mask(apiSecret)}")
+        appendLine("能力 ID：唤醒 $wakeAbility / 命令词 $esrAbility")
+        append("唤醒词：$keyword，门限 $wakeThreshold")
+        if (trimmedKeys.isNotEmpty()) {
+            append("\n注意：${trimmedKeys.joinToString("、")} 的配置值带有空格、换行或引号，已自动去除")
+        }
+    }
+
     companion object {
-        fun fromBuild() = VoiceConfig(
-            appId = BuildConfig.IFLYTEK_APP_ID,
-            apiKey = BuildConfig.IFLYTEK_API_KEY,
-            apiSecret = BuildConfig.IFLYTEK_API_SECRET,
+        /** 只保留首尾各 4 位：`2f2e…614f（长度 32）`；过短的值全部打码。 */
+        fun mask(value: String): String = when {
+            value.isEmpty() -> "（空）"
+            value.length <= 8 -> "*".repeat(value.length) + "（长度 ${value.length}）"
+            else -> "${value.take(4)}…${value.takeLast(4)}（长度 ${value.length}）"
+        }
+
+        /** 去掉首尾空白和成对引号（CI Secret 粘贴时常带换行）。 */
+        fun clean(value: String): String = value.trim().removeSurrounding("\"").removeSurrounding("'").trim()
+
+        fun fromBuild(): VoiceConfig {
+            val raw = linkedMapOf(
+                "AppID" to BuildConfig.IFLYTEK_APP_ID,
+                "APIKey" to BuildConfig.IFLYTEK_API_KEY,
+                "APISecret" to BuildConfig.IFLYTEK_API_SECRET,
+            )
+            val cleaned = raw.mapValues { clean(it.value) }
+            return build(cleaned.getValue("AppID"), cleaned.getValue("APIKey"), cleaned.getValue("APISecret")).apply {
+                trimmedKeys = raw.keys.filter { raw[it] != cleaned[it] }
+            }
+        }
+
+        private fun build(appId: String, apiKey: String, apiSecret: String) = VoiceConfig(
+            appId = appId,
+            apiKey = apiKey,
+            apiSecret = apiSecret,
             wakeAbility = BuildConfig.IFLYTEK_WAKE_ABILITY,
             esrAbility = BuildConfig.IFLYTEK_ESR_ABILITY,
             keyword = BuildConfig.VOICE_KEYWORD,

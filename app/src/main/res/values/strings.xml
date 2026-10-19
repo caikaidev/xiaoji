@@ -18,6 +18,7 @@
     <string name="action_check_update">检查更新</string>
     <string name="action_update_settings">更新地址设置</string>
     <string name="section_voice">语音助手</string>
+    <string name="section_voice_debug">讯飞配置（调试）</string>
     <string name="voice_idle">语音：未启动</string>
     <string name="voice_not_configured">语音：未配置讯飞密钥（构建时注入）</string>
     <string name="voice_no_permission">语音：缺少麦克风权限</string>

@@ -53,7 +53,7 @@ xiaoji.iflytek.apiKey=你的 APIKey
 xiaoji.iflytek.apiSecret=你的 APISecret
 ```
 
-CI 在仓库 Settings → Secrets and variables → Actions 添加 `XIAOJI_IFLYTEK_APPID`、`XIAOJI_IFLYTEK_APIKEY`、`XIAOJI_IFLYTEK_APISECRET`。
+CI 在仓库 Settings → Secrets and variables → Actions 添加（Secrets 或 Variables 均可，优先 Secrets）：`XIAOJI_IFLYTEK_APPID`、`XIAOJI_IFLYTEK_APIKEY`、`XIAOJI_IFLYTEK_APISECRET`。
 没有配置时 App 照常运行，首页显示"未配置讯飞密钥"。
 
 可选项（同样写在 `local.properties`）：`xiaoji.voice.wakeThreshold`（唤醒门限，默认 900，误唤醒多就调大，叫不醒就调小）、

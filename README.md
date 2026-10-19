@@ -56,7 +56,15 @@ Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 ```
 
 ### 4. 文件日志（`log/`）
-`FoundationConfig.logFilePrefix` 非空时启用按天滚动的 Timber 文件日志：`externalFilesDir/logs/daily/<prefix>-yyyy-MM-dd.log`。
+基于 Timber，业务代码统一用 `Timber.d / i / w / e` 打日志。
+
+- Logcat：`FoundationConfig.logcat` 为 true 时输出，默认跟随 `debug`（即仅 debug 包输出），release 需要时显式传 `logcat = true`。
+- 日志文件：`FoundationConfig.logFilePrefix` 非空时启用按天滚动的文件日志：`externalFilesDir/logs/daily/<prefix>-yyyy-MM-dd.log`（外部存储不可用时退回 `filesDir`）。
+  - 最多保留 `logRetainDays` 天（默认 3 天，含今天）；启动时和跨天切换文件时都会清理，常驻进程不会堆积旧日志。
+  - `logFileMinPriority` 控制写入文件的最低级别，默认全部写入。
+  - 写入在独立线程中进行，不阻塞调用方。
+- 崩溃：`logCrash`（默认开启）会在进程崩溃前把未捕获异常写入 Logcat / 文件，再交给系统原有处理。
+- 获取日志文件（上传 / 分享）：`Foundation.fileLogger?.logFiles()`（从新到旧）、`Foundation.fileLogger?.todayLogFile()`。
 
 ## 接入示例
 

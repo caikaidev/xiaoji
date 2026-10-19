@@ -59,6 +59,8 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
             .apiKey(config.apiKey)
             .apiSecret(config.apiSecret)
             .workDir(workDir.absolutePath + "/")
+            // 不指定 resDir 时 SDK 会把 assets/aikit_resources 再拷一份到 files/aikit_resources，指向已拷好的目录避免重复占用
+            .resDir(workDir.absolutePath + "/")
             .ability("${config.wakeAbility};${config.esrAbility}")
             .build()
         helper.initEntry(context.applicationContext, params)

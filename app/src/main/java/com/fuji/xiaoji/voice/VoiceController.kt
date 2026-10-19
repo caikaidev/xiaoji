@@ -257,15 +257,22 @@ object VoiceController {
 
     private fun currentSession(): Int? = (machine.state as? VoiceStateMachine.State.Listening)?.session
 
-    /** 常见错误码说明，见讯飞 AIKit 错误码文档。 */
+    /** 常见错误码说明，摘自讯飞 AIKit 文档的错误码表。 */
     private fun describe(code: Int): String = when (code) {
-        18700 -> "未授权或授权已过期"
-        18007, 18714 -> "APIKey / APISecret 错误"
-        18704 -> "AppID 错误"
-        18601 -> "能力 ID 错误或未开通"
-        18105 -> "资源文件缺失"
+        18005, 18707 -> "授权已过期"
+        18006 -> "设备时间不准"
+        18007 -> "授权应用不匹配（APIKey / APISecret）"
+        18105 -> "资源加载失败，workDir 内未找到对应资源"
         18301 -> "SDK 未初始化"
-        18310 -> "会话重复"
+        18310 -> "会话重复开启"
+        18601 -> "协议中未找到该能力 ID"
+        18700 -> "能力未授权"
+        18701 -> "网络不通"
+        18704 -> "应用未注册（AppID 不存在或未授权该 SDK）"
+        18705 -> "APIKey / APISecret 校验失败"
+        18708 -> "无可用授权（授权量已满或不支持该架构）"
+        18709 -> "未找到该 AppID 绑定的能力"
+        18714 -> "应用信息错误（AppID / APIKey / APISecret）"
         else -> "未知错误"
     }
 

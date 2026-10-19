@@ -1,0 +1,5 @@
+# 讯飞 SDK 与模型资源是二进制文件，不做换行转换和 diff
+*.aar binary
+app/src/main/assets/aikit_resources/**/*_1 binary
+app/src/main/assets/aikit_resources/**/*.irf_* binary
+app/src/main/assets/aikit_resources/**/*.bin_* binary

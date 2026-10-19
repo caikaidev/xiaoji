@@ -15,6 +15,19 @@
 离线命令词的限制：**只能识别预先写好的句子**，清单之外的话会识别失败或识别成最接近的一句。
 所以内容不固定的部分（联系人、目的地、App 名称）只能从一个有限的列表里选，列表可以在运行时更新，见"可变部分"。
 
+## SDK 与资源文件
+
+| 文件 | 位置 | 大小 | 说明 |
+| --- | --- | --- | --- |
+| 讯飞 AIKit SDK 2.2.6 | `app/libs/AIKit.aar` | 17 MB | 含 arm64-v8a、armeabi-v7a 两种 so |
+| 唤醒模型 | `app/src/main/assets/aikit_resources/ivw/` | 2.3 MB | `keyword.txt` 为唤醒词"你好小集"，门限在接入时用参数设置 |
+| 合成资源 | `app/src/main/assets/aikit_resources/aisound/` | 20 MB | 公共前端资源 + 发音人 xiaoyan |
+| 命令词识别模型 | `app/src/main/assets/aikit_resources/CNENESR/` | 33 MB | 仅中文（VAD、声学模型、WFST） |
+
+- 未提交：英文识别模型、男声 xiaofeng、高品质合成 xtts、讯飞 Demo 自带的测试录音（存于项目共享文件夹，调试验收时使用）。
+- 资源按讯飞文档放在 `assets/aikit_resources`，首次启动时拷贝到 App 私有目录作为 SDK 的 workDir。
+- AppID、APIKey、APISecret 不进仓库，通过本地 `local.properties` 和 CI Secret 注入。
+
 ## 指令清单
 
 `{联系人}`、`{应用}` 这类是可变部分，列表来源见下一节。同一行的多种说法都能识别成同一个指令。

@@ -103,7 +103,7 @@ object VoiceController {
         starting = true
         setStatus(Status.PREPARING)
         try {
-            val workDir = AikitResources.prepare(appContext, config.keyword, phrases)
+            val workDir = AikitResources.prepare(appContext, config.keyword, config.wakeThreshold, phrases)
             val engine = engine ?: AikitEngine(config, engineCallback).also { engine = it }
             engine.init(appContext, workDir)
         } catch (t: Throwable) {
@@ -164,6 +164,7 @@ object VoiceController {
     private fun ensureAudio() {
         if (audio?.isRunning == true) return
         audio = AudioCapture(
+            effects = AudioCapture.Effects(config.noiseSuppressor, config.echoCanceler, config.autoGain),
             onAudio = { pcm -> handler.post { onAudio(pcm) } },
             onError = { message -> handler.post { dispatch(Event.Error(message)) } },
         ).also { it.start() }

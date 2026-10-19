@@ -24,7 +24,7 @@ object AikitResources {
     fun fsaFile(context: Context): File = File(workDir(context), "CNENESR/fsa/xiaoji_fsa.txt")
 
     /** 在后台线程调用。返回 workDir；失败抛异常。 */
-    fun prepare(context: Context, keyword: String, phrases: List<String>): File {
+    fun prepare(context: Context, keyword: String, wakeThreshold: Int, phrases: List<String>): File {
         val dir = workDir(context)
         val marker = File(dir, MARKER)
         val stamp = installStamp(context)
@@ -35,7 +35,7 @@ object AikitResources {
             marker.writeText(stamp)
         }
         // 唤醒词与命令词每次都重写，内容很小，便于后续按配置更新
-        keywordFile(context).apply { parentFile?.mkdirs() }.writeText(keyword, Charsets.UTF_8)
+        keywordFile(context).apply { parentFile?.mkdirs() }.writeText(VoiceCommands.buildKeywordFile(keyword, wakeThreshold), Charsets.UTF_8)
         // 命令词 FSA 要求 GBK 编码
         fsaFile(context).apply { parentFile?.mkdirs() }
             .writeBytes(VoiceCommands.buildFsa(phrases).toByteArray(Charset.forName("GBK")))

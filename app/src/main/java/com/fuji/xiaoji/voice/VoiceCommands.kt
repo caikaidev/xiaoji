@@ -51,6 +51,17 @@ object VoiceCommands {
     }
 
     /** 把识别出的文字匹配为指令；匹配不上返回 null。 */
+    /**
+     * 唤醒词文件（UTF-8）：`唤醒词;nCM:门限;`。讯飞要求文件中不能出现阿拉伯数字（门限值除外），
+     * 门限同时也通过会话参数设置，以参数为准。
+     */
+    fun buildKeywordFile(keyword: String, threshold: Int): String {
+        val word = sanitize(keyword)
+        require(word.isNotEmpty()) { "唤醒词为空" }
+        require(threshold > 0) { "唤醒门限必须大于 0" }
+        return "$word;nCM:$threshold;\n"
+    }
+
     fun match(
         text: String,
         apps: List<String> = DEFAULT_APPS,

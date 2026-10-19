@@ -107,10 +107,13 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
         if (esrHandle != null) return null
         val request = AiRequest.builder()
             .param("languageType", 0)
-            .param("vadEndGap", 60)
             .param("vadOn", true)
-            .param("beamThreshold", 20)
-            .param("hisGramThreshold", 3000)
+            .param("vadLinkOn", false)
+            .param("vadEndGap", config.esr.vadEndGap)
+            .param("vadSpeechEnd", config.esr.vadSpeechEnd)
+            .param("vadResponsetime", config.esr.vadResponseTime)
+            .param("beamThreshold", config.esr.beamThreshold)
+            .param("hisGramThreshold", config.esr.hisGramThreshold)
             .build()
         val handle = AiHelper.getInst().start(config.esrAbility, request, null)
         if (!handle.isSuccess) return "启动命令词识别失败（${handle.code}）"

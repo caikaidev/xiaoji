@@ -53,4 +53,19 @@ class VoiceCommandsTest {
         assertNull(VoiceCommands.match("今天天气怎么样"))
         assertNull(VoiceCommands.match("打电话给王五", contacts = listOf("张三")))
     }
+
+    @Test
+    fun keywordFile_usesIflytekFormat() {
+        assertEquals("你好小集;nCM:900;\n", VoiceCommands.buildKeywordFile("你好小集", 900))
+    }
+
+    @Test
+    fun keywordFile_stripsDigitsAndSeparators() {
+        assertEquals("你好小集;nCM:1000;\n", VoiceCommands.buildKeywordFile(" 你好;小集1 ", 1000))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun keywordFile_rejectsInvalidThreshold() {
+        VoiceCommands.buildKeywordFile("你好小集", 0)
+    }
 }

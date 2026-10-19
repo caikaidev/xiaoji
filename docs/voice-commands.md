@@ -59,6 +59,26 @@ CI 在仓库 Settings → Secrets and variables → Actions 添加 `XIAOJI_IFLYT
 可选项（同样写在 `local.properties`）：`xiaoji.voice.wakeThreshold`（唤醒门限，默认 900，误唤醒多就调大，叫不醒就调小）、
 `xiaoji.iflytek.wakeAbility` / `xiaoji.iflytek.esrAbility`（能力 ID，默认 `e867a88f2` / `e75f07b62`）。
 
+### 降噪与抗噪参数
+
+讯飞唤醒和命令词文档里没有单独的降噪开关，抗噪靠两部分：
+
+1. **录音前处理（Android 系统提供，厂商实现）**：音源用 `VOICE_RECOGNITION`，并挂上系统降噪 `NoiseSuppressor`、回声消除 `AcousticEchoCanceler`；
+   自动增益 `AutomaticGainControl` 会把底噪一起放大，默认关闭。机型不支持时日志会打印 `Audio effect ... not available`，照常录音。
+   开关：`xiaoji.voice.noiseSuppressor`（默认 true）、`xiaoji.voice.echoCanceler`（默认 true）、`xiaoji.voice.autoGain`（默认 false）。
+2. **讯飞参数**：
+
+| 配置 key | 讯飞参数 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `xiaoji.voice.wakeThreshold` | 唤醒词文件 `nCM` + 会话参数 `wdec_param_nCmThreshold` | 900 | 嘈杂环境误唤醒多就调大 |
+| `xiaoji.esr.vadEndGap` | `vadEndGap` | 60 | 断句间隔（0–100），中文建议 60 |
+| `xiaoji.esr.vadSpeechEnd` | `vadSpeechEnd` | 80 | VAD 后端点，调大可避免说话停顿被提前截断 |
+| `xiaoji.esr.vadResponseTime` | `vadResponsetime` | 1000 | VAD 前端点 |
+| `xiaoji.esr.beamThreshold` | `beamThreshold` | 20 | 解码 beam 门限（0–100），中文建议 20 |
+| `xiaoji.esr.hisGramThreshold` | `hisGramThreshold` | 3000 | 语法门限（1–10000），建议 3000 |
+
+默认值都取自讯飞文档的建议值，需要在实际使用场景（车内、户外）实测后调整。
+
 ### 验收步骤
 
 1. 安装后首次打开要联网（SDK 激活授权），按弹框依次授予后台权限和麦克风权限。

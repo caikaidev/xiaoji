@@ -4,16 +4,30 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import timber.log.Timber
 
 /**
  * 16k / 单声道 / 16bit PCM 录音，在独立线程循环读取，每 40ms 回调一块数据。
  * 调用方需确保已获得 RECORD_AUDIO 权限。
+ *
+ * 音源用 VOICE_RECOGNITION（系统为识别场景做的前处理），并按 [effects] 挂上系统降噪 / 回声消除 / 自动增益。
+ * 这些效果由手机厂商实现，部分机型不支持，不支持时只记日志、照常录音。
  */
 class AudioCapture(
+    private val effects: Effects = Effects(),
     private val onAudio: (ByteArray) -> Unit,
     private val onError: (String) -> Unit,
 ) {
+    data class Effects(
+        val noiseSuppressor: Boolean = true,
+        val echoCanceler: Boolean = true,
+        val autoGain: Boolean = false,
+    )
+
     @Volatile private var running = false
     private var thread: Thread? = null
 
@@ -51,6 +65,7 @@ class AudioCapture(
     }
 
     private fun loop(record: AudioRecord) {
+        val attached = attachEffects(record.audioSessionId)
         try {
             record.startRecording()
             if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -74,10 +89,38 @@ class AudioCapture(
             running = false
             onError("录音异常：${t.message}")
         } finally {
+            attached.forEach { runCatching { it.release() } }
             runCatching { record.stop() }
             record.release()
             Timber.i("AudioCapture stopped")
         }
+    }
+
+    private fun attachEffects(sessionId: Int): List<AudioEffect> {
+        val result = mutableListOf<AudioEffect>()
+        fun attach(name: String, wanted: Boolean, available: Boolean, create: () -> AudioEffect?) {
+            if (!wanted) return
+            if (!available) {
+                Timber.i("Audio effect %s not available on this device", name)
+                return
+            }
+            runCatching { create()?.apply { enabled = true } }
+                .onSuccess { effect ->
+                    if (effect != null) result += effect
+                    Timber.i("Audio effect %s enabled=%s", name, effect?.enabled)
+                }
+                .onFailure { Timber.w(it, "Audio effect %s failed", name) }
+        }
+        attach("NoiseSuppressor", effects.noiseSuppressor, NoiseSuppressor.isAvailable()) {
+            NoiseSuppressor.create(sessionId)
+        }
+        attach("AcousticEchoCanceler", effects.echoCanceler, AcousticEchoCanceler.isAvailable()) {
+            AcousticEchoCanceler.create(sessionId)
+        }
+        attach("AutomaticGainControl", effects.autoGain, AutomaticGainControl.isAvailable()) {
+            AutomaticGainControl.create(sessionId)
+        }
+        return result
     }
 
     companion object {

@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# 讯飞 AIKit：JNI 回调与反射依赖类名，整体保留
+-keep class com.iflytek.aikit.** { *; }
+-dontwarn com.iflytek.aikit.**

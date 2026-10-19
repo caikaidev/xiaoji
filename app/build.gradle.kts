@@ -38,6 +38,17 @@ android {
         versionName = "0.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 讯飞 AIKit 密钥：本地写在 local.properties，CI 用 Secrets 注入环境变量
+        // （XIAOJI_IFLYTEK_APPID / XIAOJI_IFLYTEK_APIKEY / XIAOJI_IFLYTEK_APISECRET），不要提交进仓库。留空则语音功能不启用
+        buildConfigField("String", "IFLYTEK_APP_ID", "\"${buildValue("xiaoji.iflytek.appId")}\"")
+        buildConfigField("String", "IFLYTEK_API_KEY", "\"${buildValue("xiaoji.iflytek.apiKey")}\"")
+        buildConfigField("String", "IFLYTEK_API_SECRET", "\"${buildValue("xiaoji.iflytek.apiSecret")}\"")
+        // 能力 ID：唤醒（ivw）与离线命令词（esr），与 assets/aikit_resources 中的资源对应
+        buildConfigField("String", "IFLYTEK_WAKE_ABILITY", "\"${buildValue("xiaoji.iflytek.wakeAbility", "e867a88f2")}\"")
+        buildConfigField("String", "IFLYTEK_ESR_ABILITY", "\"${buildValue("xiaoji.iflytek.esrAbility", "e75f07b62")}\"")
+        buildConfigField("String", "VOICE_KEYWORD", "\"${buildValue("xiaoji.voice.keyword", "你好小集")}\"")
+        buildConfigField("int", "VOICE_WAKE_THRESHOLD", buildValue("xiaoji.voice.wakeThreshold", "900"))
     }
 
     signingConfigs {
@@ -104,7 +115,10 @@ dependencies {
     implementation(libs.material)
     implementation(libs.androidx.activity)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(files("libs/AIKit.aar"))
     testImplementation(libs.junit)
+    // Android 单测里的 org.json 是空实现，换成真实实现
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

@@ -28,6 +28,51 @@
 - 资源按讯飞文档放在 `assets/aikit_resources`，首次启动时拷贝到 App 私有目录作为 SDK 的 workDir。
 - AppID、APIKey、APISecret 不进仓库，通过本地 `local.properties` 和 CI Secret 注入。
 
+## 第一版：唤醒与听指令
+
+第一版只做"说'你好小集'拉起 App → 提示音 → 听一句指令 → 在首页显示识别结果"，指令先不执行，播报暂用提示音代替。
+
+代码在 `app/src/main/java/com/fuji/xiaoji/voice/`：
+
+| 文件 | 作用 |
+| --- | --- |
+| `VoiceController` | 主流程，跑在常驻服务里，状态给首页展示 |
+| `VoiceStateMachine` | 等待唤醒 / 听指令 的状态切换（有单测） |
+| `AikitEngine` | 讯飞 SDK 封装：授权、加载唤醒词和命令词、唤醒与识别会话 |
+| `AudioCapture` | 16k 单声道录音 |
+| `AikitResources` | 首次启动把资源拷到私有目录，生成唤醒词文件和 GBK 编码的命令词 FSA |
+| `VoiceCommands` / `VoiceText` | 指令清单、FSA 生成、识别结果解析与匹配（有单测） |
+
+### 配置讯飞密钥
+
+本地在 `local.properties` 加：
+
+```properties
+xiaoji.iflytek.appId=你的 AppID
+xiaoji.iflytek.apiKey=你的 APIKey
+xiaoji.iflytek.apiSecret=你的 APISecret
+```
+
+CI 在仓库 Settings → Secrets and variables → Actions 添加 `XIAOJI_IFLYTEK_APPID`、`XIAOJI_IFLYTEK_APIKEY`、`XIAOJI_IFLYTEK_APISECRET`。
+没有配置时 App 照常运行，首页显示"未配置讯飞密钥"。
+
+可选项（同样写在 `local.properties`）：`xiaoji.voice.wakeThreshold`（唤醒门限，默认 900，误唤醒多就调大，叫不醒就调小）、
+`xiaoji.iflytek.wakeAbility` / `xiaoji.iflytek.esrAbility`（能力 ID，默认 `e867a88f2` / `e75f07b62`）。
+
+### 验收步骤
+
+1. 安装后首次打开要联网（SDK 激活授权），按弹框依次授予后台权限和麦克风权限。
+2. 首页"语音助手"显示"请说'你好小集'"。
+3. 把 App 切到后台或锁屏，说"你好小集"：听到提示音，小集回到前台，状态变成"正在听"。
+4. 说"打开微信"：首页显示"最近一次指令：打开微信 / 识别为：打开 微信"，然后回到等待唤醒。
+5. 唤醒后 8 秒不说话：自动回到等待唤醒。
+6. 出错时首页显示错误码说明，日志里搜 `Voice` / `AIKit` / `ESR` / `Wake`。
+
+### 已知限制
+
+- Android 14 及以上，开机或被系统拉起时不允许后台打开麦克风，需要用户打开一次小集后语音才开始工作（首页会提示）。
+- 后台拉起页面依赖"后台弹出页面"权限，未授予时只有提示音、不会回到前台。
+
 ## 指令清单
 
 `{联系人}`、`{应用}` 这类是可变部分，列表来源见下一节。同一行的多种说法都能识别成同一个指令。

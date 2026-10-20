@@ -4,13 +4,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import timber.log.Timber
 import java.io.File
-import java.nio.charset.Charset
 
 /**
- * 讯飞离线资源准备：assets/aikit_resources 原样拷贝到 App 私有目录（SDK 的 workDir），
- * 并生成唤醒词文件和命令词 FSA 文件。
+ * 讯飞离线资源准备：assets/aikit_resources 原样拷贝到 App 私有目录（SDK 的 workDir），并生成唤醒词文件。
  *
- * 资源较大（约 50 MB），只在首次安装 / 升级后拷贝一次，以安装时间做标记。
+ * 只在首次安装 / 升级后拷贝一次，以安装时间做标记。
  */
 object AikitResources {
 
@@ -21,10 +19,8 @@ object AikitResources {
 
     fun keywordFile(context: Context): File = File(workDir(context), "ivw/keyword.txt")
 
-    fun fsaFile(context: Context): File = File(workDir(context), "CNENESR/fsa/xiaoji_fsa.txt")
-
     /** 在后台线程调用。返回 workDir；失败抛异常。 */
-    fun prepare(context: Context, keyword: String, wakeThreshold: Int, phrases: List<String>): File {
+    fun prepare(context: Context, keyword: String, wakeThreshold: Int): File {
         val dir = workDir(context)
         val marker = File(dir, MARKER)
         val stamp = installStamp(context)
@@ -34,11 +30,9 @@ object AikitResources {
             copyAssets(context, ASSET_ROOT, dir)
             marker.writeText(stamp)
         }
-        // 唤醒词与命令词每次都重写，内容很小，便于后续按配置更新
-        keywordFile(context).apply { parentFile?.mkdirs() }.writeText(VoiceCommands.buildKeywordFile(keyword, wakeThreshold), Charsets.UTF_8)
-        // 命令词 FSA 要求 GBK 编码
-        fsaFile(context).apply { parentFile?.mkdirs() }
-            .writeBytes(VoiceCommands.buildFsa(phrases).toByteArray(Charset.forName("GBK")))
+        // 唤醒词每次都重写，内容很小，便于按配置更新
+        keywordFile(context).apply { parentFile?.mkdirs() }
+            .writeText(WakeText.buildKeywordFile(keyword, wakeThreshold), Charsets.UTF_8)
         // 关键词变化后 SDK 编译生成的 .bin 需要作废
         File(keywordFile(context).path + ".bin").delete()
         return dir

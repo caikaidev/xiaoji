@@ -13,7 +13,7 @@ import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
 
 /**
- * 小集常驻前台服务，承载语音唤醒与命令词识别（[VoiceController]）。
+ * 小集常驻前台服务，承载语音唤醒（[VoiceController]）。
  *
  * 前台服务类型：specialUse（常驻）+ microphone（后台录音）。Android 14+ 从后台（开机、保活拉起）
  * 启动时系统不允许带 microphone，此时退回仅 specialUse，语音等用户打开一次 App 后再开启。

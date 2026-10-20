@@ -29,7 +29,7 @@ class VoiceConfigTest {
     fun debugSummary_neverContainsFullSecrets() {
         val key = "2f2e6a0d6a66f41ad4b0ddc39c96614f"
         val secret = "NGVmOTUxY2Y2ZTUxZWVkOGQ5YzM2ODg2"
-        val summary = VoiceConfig("f5f7e706", key, secret, "e867a88f2", "e75f07b62", "你好小集", 900).debugSummary()
+        val summary = VoiceConfig("f5f7e706", key, secret, "e867a88f2", "你好小集", 900).debugSummary()
         assertTrue(summary.contains("f5f7e706"))
         assertFalse(summary.contains(key))
         assertFalse(summary.contains(secret))

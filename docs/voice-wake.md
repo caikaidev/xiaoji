@@ -19,7 +19,7 @@
 | `WakeText` | 唤醒词文件格式、唤醒结果解析（有单测） |
 | `VoiceConfig` | 构建时注入的配置，以及首页"讯飞配置（调试）"的打码摘要 |
 
-SDK 在 `app/libs/AIKit.aar`，唤醒资源在 `app/src/main/assets/aikit_resources/ivw/`。
+SDK 在 `app/libs/AIKit.aar`（只含唤醒引擎；离线 SDK 与 AppID 绑定，换应用需在对应应用下重新下载），唤醒资源在 `app/src/main/assets/aikit_resources/ivw/`。
 
 ## 配置
 

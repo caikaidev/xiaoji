@@ -38,6 +38,27 @@ android {
         versionName = "0.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 讯飞 AIKit 密钥：本地写在 local.properties，CI 用 Secrets 注入环境变量
+        // （XIAOJI_IFLYTEK_APPID / XIAOJI_IFLYTEK_APIKEY / XIAOJI_IFLYTEK_APISECRET），不要提交进仓库。留空则语音功能不启用
+        buildConfigField("String", "IFLYTEK_APP_ID", "\"${buildValue("xiaoji.iflytek.appId")}\"")
+        buildConfigField("String", "IFLYTEK_API_KEY", "\"${buildValue("xiaoji.iflytek.apiKey")}\"")
+        buildConfigField("String", "IFLYTEK_API_SECRET", "\"${buildValue("xiaoji.iflytek.apiSecret")}\"")
+        // 能力 ID：唤醒（ivw）与离线命令词（esr），与 assets/aikit_resources 中的资源对应
+        buildConfigField("String", "IFLYTEK_WAKE_ABILITY", "\"${buildValue("xiaoji.iflytek.wakeAbility", "e867a88f2")}\"")
+        buildConfigField("String", "IFLYTEK_ESR_ABILITY", "\"${buildValue("xiaoji.iflytek.esrAbility", "e75f07b62")}\"")
+        buildConfigField("String", "VOICE_KEYWORD", "\"${buildValue("xiaoji.voice.keyword", "你好小集")}\"")
+        buildConfigField("int", "VOICE_WAKE_THRESHOLD", buildValue("xiaoji.voice.wakeThreshold", "900"))
+        // 录音前处理：系统降噪 / 回声消除 / 自动增益（设备支持时生效）。自动增益会把底噪一起放大，默认关闭
+        buildConfigField("boolean", "VOICE_NOISE_SUPPRESSOR", buildValue("xiaoji.voice.noiseSuppressor", "true"))
+        buildConfigField("boolean", "VOICE_ECHO_CANCELER", buildValue("xiaoji.voice.echoCanceler", "true"))
+        buildConfigField("boolean", "VOICE_AUTO_GAIN", buildValue("xiaoji.voice.autoGain", "false"))
+        // 命令词 VAD / 解码参数，取值见讯飞离线命令词文档；嘈杂环境（车内、户外）按实测调整
+        buildConfigField("int", "ESR_VAD_END_GAP", buildValue("xiaoji.esr.vadEndGap", "60"))
+        buildConfigField("int", "ESR_VAD_SPEECH_END", buildValue("xiaoji.esr.vadSpeechEnd", "80"))
+        buildConfigField("int", "ESR_VAD_RESPONSE_TIME", buildValue("xiaoji.esr.vadResponseTime", "1000"))
+        buildConfigField("int", "ESR_BEAM_THRESHOLD", buildValue("xiaoji.esr.beamThreshold", "20"))
+        buildConfigField("int", "ESR_HIS_GRAM_THRESHOLD", buildValue("xiaoji.esr.hisGramThreshold", "3000"))
     }
 
     signingConfigs {
@@ -104,7 +125,10 @@ dependencies {
     implementation(libs.material)
     implementation(libs.androidx.activity)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(files("libs/AIKit.aar"))
     testImplementation(libs.junit)
+    // Android 单测里的 org.json 是空实现，换成真实实现
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

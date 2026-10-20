@@ -53,11 +53,29 @@ jobs:
           mkdir -p ~/.android/signing
           echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/signing/release.jks
 
+      # 讯飞密钥是否注入（只打印是否已配置，不打印值），结果写入 Actions Summary
+      - name: Check iFlytek Credentials
+        env:
+          XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
+          XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
+          XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
+        run: |
+          for name in XIAOJI_IFLYTEK_APPID XIAOJI_IFLYTEK_APIKEY XIAOJI_IFLYTEK_APISECRET; do
+            if [ -n "${!name}" ]; then state="已配置"; else state="未配置（语音功能不会启用）"; fi
+            echo "$name: $state"
+            echo "- $name: $state" >> "$GITHUB_STEP_SUMMARY"
+          done
+
       # 3. 执行 Gradle 云端编译签名
       - name: Build Release APK and AAB
-        run: ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+        run: ./gradlew test assembleRelease bundleRelease --no-daemon --stacktrace
         env:
           SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
+          # 讯飞 AIKit 密钥：仓库 Settings → Secrets and variables → Actions，Secrets 或 Variables 均可（优先 Secrets）；
+          # 未配置时 App 照常打包，语音功能不启用
+          XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
+          XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
+          XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
 
       # 4. 要求恰好一个 release APK，原样复制到暂存目录，文件名追加 checkout 短 SHA / run ID / attempt
       - name: Stage Release APK

@@ -1,8 +1,19 @@
 package com.fuji.xiaoji
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.fuji.foundation.permission.BackgroundPermission
 import com.fuji.foundation.permission.BackgroundPermissions
 import com.fuji.foundation.permission.PermissionGuide
@@ -10,13 +21,29 @@ import com.fuji.foundation.permission.PermissionState
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.service.XiaojiService
+import com.fuji.xiaoji.voice.VoiceCommand
+import com.fuji.xiaoji.voice.VoiceController
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var serviceStatus: TextView
     private lateinit var permissionStatus: TextView
     private lateinit var toggleService: MaterialButton
+    private lateinit var voiceStatus: TextView
+    private lateinit var voiceResult: TextView
+    private lateinit var voiceDebug: TextView
+
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            // 重新启动服务，让前台服务带上麦克风类型并开启语音
+            KeepAlive.start(this, XiaojiService::class.java)
+        } else if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            showMicSettingsDialog()
+        }
+        refresh()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,6 +51,10 @@ class MainActivity : AppCompatActivity() {
         serviceStatus = findViewById(R.id.service_status)
         permissionStatus = findViewById(R.id.permission_status)
         toggleService = findViewById(R.id.toggle_service)
+        voiceStatus = findViewById(R.id.voice_status)
+        voiceResult = findViewById(R.id.voice_result)
+        voiceDebug = findViewById(R.id.voice_debug)
+        voiceDebug.text = VoiceController.debugInfo
 
         toggleService.setOnClickListener {
             if (KeepAlive.isRunning(this, XiaojiService::class.java)) {
@@ -35,7 +66,10 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<MaterialButton>(R.id.check_permissions).setOnClickListener {
             PermissionGuide.resetConfirmations(this)
-            PermissionGuide(this) { refresh() }.start()
+            PermissionGuide(this) {
+                refresh()
+                requestMicIfNeeded()
+            }.start()
         }
         findViewById<MaterialButton>(R.id.check_update).setOnClickListener {
             UpdateManager.checkAndPrompt(this, silent = false)
@@ -47,16 +81,88 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             // 启动即拉起常驻服务；随后检查后台权限，权限引导结束后再静默检查更新，避免弹窗叠加
             KeepAlive.start(this, XiaojiService::class.java)
+            // 后台权限引导结束后再申请麦克风，最后静默检查更新
             PermissionGuide(this) {
                 refresh()
-                UpdateManager.checkAndPrompt(this)
+                requestMicIfNeeded { UpdateManager.checkAndPrompt(this) }
             }.start()
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                VoiceController.state.collect { render(it) }
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
         refresh()
+        // 授权后返回、或服务曾在后台启动拿不到麦克风时，回到前台重新拉起语音
+        val status = VoiceController.state.value.status
+        if (hasMicPermission() && KeepAlive.isRunning(this, XiaojiService::class.java) &&
+            status in setOf(VoiceController.Status.NO_PERMISSION, VoiceController.Status.NO_MIC_ACCESS)
+        ) {
+            KeepAlive.start(this, XiaojiService::class.java)
+        }
+    }
+
+    private fun hasMicPermission() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** 缺麦克风权限时先说明用途再申请；已有权限直接执行 [then]。 */
+    private fun requestMicIfNeeded(then: () -> Unit = {}) {
+        if (hasMicPermission()) {
+            then()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.perm_mic_title)
+            .setMessage(R.string.perm_mic_message)
+            .setPositiveButton(R.string.perm_mic_grant) { _, _ -> micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+            .setNegativeButton(R.string.perm_mic_later, null)
+            .setOnDismissListener { then() }
+            .show()
+    }
+
+    private fun showMicSettingsDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.perm_mic_title)
+            .setMessage(R.string.perm_mic_denied)
+            .setPositiveButton(R.string.perm_mic_open_settings) { _, _ ->
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                )
+            }
+            .setNegativeButton(R.string.perm_mic_later, null)
+            .show()
+    }
+
+    private fun render(state: VoiceController.UiState) {
+        val statusText = getString(
+            when (state.status) {
+                VoiceController.Status.IDLE -> R.string.voice_idle
+                VoiceController.Status.NOT_CONFIGURED -> R.string.voice_not_configured
+                VoiceController.Status.NO_PERMISSION -> R.string.voice_no_permission
+                VoiceController.Status.NO_MIC_ACCESS -> R.string.voice_no_mic_access
+                VoiceController.Status.PREPARING -> R.string.voice_preparing
+                VoiceController.Status.WAITING_WAKE -> R.string.voice_waiting_wake
+                VoiceController.Status.LISTENING -> R.string.voice_listening
+                VoiceController.Status.ERROR -> R.string.voice_error
+            }
+        )
+        voiceStatus.text = if (state.error != null) "$statusText\n${state.error}" else statusText
+        voiceResult.text = when {
+            state.lastText == null -> getString(R.string.voice_result_none)
+            else -> getString(R.string.voice_result, state.lastText, describe(state.lastCommand))
+        }
+    }
+
+    private fun describe(command: VoiceCommand?): String = when (command) {
+        null -> getString(R.string.voice_command_unmatched)
+        is VoiceCommand.OpenApp -> getString(R.string.voice_command_open_app, command.app)
+        is VoiceCommand.Call -> getString(R.string.voice_command_call, command.contact)
+        is VoiceCommand.Fixed -> command.id
     }
 
     private fun refresh() {

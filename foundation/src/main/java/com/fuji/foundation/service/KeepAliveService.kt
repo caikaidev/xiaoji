@@ -35,6 +35,9 @@ abstract class KeepAliveService : Service() {
      */
     protected open fun foregroundServiceType(): Int = ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
 
+    /** [foregroundServiceType] 被系统拒绝（SecurityException）时改用的类型。 */
+    protected open fun fallbackForegroundServiceType(): Int = foregroundServiceType()
+
     /** 是否持有 PartialWakeLock，防止息屏后 Doze 冻结后台线程。 */
     protected open val holdWakeLock: Boolean = true
 
@@ -76,12 +79,14 @@ abstract class KeepAliveService : Service() {
             return START_NOT_STICKY
         }
         val source = intent?.getStringExtra(KeepAlive.EXTRA_SOURCE) ?: KeepAlive.SOURCE_SYSTEM_RESTART
-        ServiceCompat.startForeground(
-            this,
-            notificationId,
-            buildNotification(),
-            foregroundServiceType()
-        )
+        val notification = buildNotification()
+        try {
+            ServiceCompat.startForeground(this, notificationId, notification, foregroundServiceType())
+        } catch (e: SecurityException) {
+            // Android 14+ 从后台（开机、保活拉起）启动时不能带 microphone 等"使用中"类型，退回兜底类型
+            Timber.w(e, "%s startForeground rejected, retry with fallback type", javaClass.simpleName)
+            ServiceCompat.startForeground(this, notificationId, notification, fallbackForegroundServiceType())
+        }
         acquireLocks()
         KeepAlive.ensureScheduledIfActive(this)
         Timber.i("%s started (source=%s)", javaClass.simpleName, source)

@@ -178,6 +178,7 @@ class MainActivity : AppCompatActivity() {
         BackgroundPermission.NOTIFICATION -> R.string.perm_notification
         BackgroundPermission.BATTERY_OPTIMIZATION -> R.string.perm_battery
         BackgroundPermission.AUTO_START -> R.string.perm_autostart
+        BackgroundPermission.OVERLAY -> R.string.perm_overlay
         BackgroundPermission.BACKGROUND_POPUP -> R.string.perm_popup
         BackgroundPermission.LOCK_SCREEN -> R.string.perm_lockscreen
     }

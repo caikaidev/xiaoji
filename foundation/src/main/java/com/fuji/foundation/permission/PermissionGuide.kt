@@ -167,6 +167,8 @@ class PermissionGuide(
             R.string.foundation_perm_battery_title to R.string.foundation_perm_battery_message
         BackgroundPermission.AUTO_START ->
             R.string.foundation_perm_autostart_title to R.string.foundation_perm_autostart_message
+        BackgroundPermission.OVERLAY ->
+            R.string.foundation_perm_overlay_title to R.string.foundation_perm_overlay_message
         BackgroundPermission.BACKGROUND_POPUP ->
             R.string.foundation_perm_popup_title to R.string.foundation_perm_popup_message
         BackgroundPermission.LOCK_SCREEN ->

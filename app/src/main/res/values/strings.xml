@@ -10,6 +10,7 @@
     <string name="perm_notification">通知</string>
     <string name="perm_battery">后台运行（忽略电池优化）</string>
     <string name="perm_autostart">自启动</string>
+    <string name="perm_overlay">悬浮窗</string>
     <string name="perm_popup">后台弹出页面</string>
     <string name="perm_lockscreen">锁屏显示</string>
     <string name="perm_state_granted">已开启</string>
@@ -29,6 +30,9 @@
     <string name="voice_wake_none">最近一次唤醒：无</string>
     <string name="voice_wake_last">最近一次唤醒：%1$s　%2$s（得分 %3$s）\n本次运行共唤醒 %4$d 次</string>
     <string name="voice_query_last">最近一次识别：%1$s</string>
+    <string name="voice_notify_channel">语音唤醒</string>
+    <string name="voice_notify_channel_desc">后台被唤醒时显示正在听和识别结果</string>
+    <string name="voice_notify_listening">小集正在听…</string>
     <string name="voice_panel_listening">正在听…</string>
     <string name="voice_panel_hint">请说出你的问题</string>
     <string name="voice_panel_heard">我听到了</string>

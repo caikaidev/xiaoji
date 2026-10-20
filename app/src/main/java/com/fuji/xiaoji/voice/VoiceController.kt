@@ -2,14 +2,13 @@ package com.fuji.xiaoji.voice
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.HandlerThread
 import androidx.core.content.ContextCompat
 import com.fuji.xiaoji.voice.VoiceStateMachine.Action
 import com.fuji.xiaoji.voice.VoiceStateMachine.Event
-import com.fuji.xiaoji.voice.ui.VoicePanelActivity
+import com.fuji.xiaoji.voice.ui.VoicePanelPresenter
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +84,7 @@ object VoiceController {
     private var engine: AikitEngine? = null
     private var audio: AudioCapture? = null
     private var reply: ReplyPlayer? = null
+    private var presenter: VoicePanelPresenter? = null
     private var iat: XfIatClient? = null
     /** 是否应处于运行中（start 之后、stop 之前）。 */
     private var active = false
@@ -98,6 +98,7 @@ object VoiceController {
      */
     fun start(context: Context, micAllowed: Boolean) {
         appContext = context.applicationContext
+        if (presenter == null) presenter = VoicePanelPresenter(appContext, panel, level, ::cancelPanel)
         handler.post { doStart(micAllowed) }
     }
 
@@ -260,13 +261,7 @@ object VoiceController {
     private fun showPanel(session: Int) {
         Timber.i("Wake up! session=%d", session)
         _panel.value = PanelState(session, PanelState.Phase.REPLYING, config.replyText)
-        // 前台、后台、锁屏都弹出浮层；后台启动页面需要"后台弹出页面"权限，已在权限引导中申请
-        runCatching {
-            appContext.startActivity(
-                Intent(appContext, VoicePanelActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            )
-        }.onFailure { Timber.w(it, "Show voice panel failed") }
+        presenter?.show(session)
     }
 
     private fun playReply(session: Int) {

@@ -27,6 +27,9 @@ enum class BackgroundPermission {
     /** 国产 ROM 的"自启动 / 关联启动"。 */
     AUTO_START,
 
+    /** 悬浮窗 / 显示在其他应用上层（SYSTEM_ALERT_WINDOW），也能豁免 Android 10+ 的后台启动页面限制。 */
+    OVERLAY,
+
     /** 后台弹出页面（MIUI "后台弹出界面"、vivo "后台弹出界面"，其余 ROM 对应"悬浮窗"）。 */
     BACKGROUND_POPUP,
 
@@ -58,6 +61,7 @@ object BackgroundPermissions {
         BackgroundPermission.NOTIFICATION -> checkNotification(context)
         BackgroundPermission.BATTERY_OPTIMIZATION -> checkBatteryOptimization(context)
         BackgroundPermission.AUTO_START -> checkAutoStart(context)
+        BackgroundPermission.OVERLAY -> checkOverlay(context)
         BackgroundPermission.BACKGROUND_POPUP -> checkBackgroundPopup(context)
         BackgroundPermission.LOCK_SCREEN -> checkLockScreen(context)
     }
@@ -83,6 +87,9 @@ object BackgroundPermissions {
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
             )
             BackgroundPermission.AUTO_START -> autoStartIntents(pkg)
+            BackgroundPermission.OVERLAY -> listOf(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg")),
+            )
             BackgroundPermission.BACKGROUND_POPUP -> backgroundPopupIntents(pkg)
             BackgroundPermission.LOCK_SCREEN -> romPermissionIntents(pkg)
         }
@@ -145,6 +152,9 @@ object BackgroundPermissions {
         // 原生 Android 10+：持有悬浮窗权限即可豁免后台启动 Activity 限制
         return if (Settings.canDrawOverlays(context)) PermissionState.GRANTED else PermissionState.DENIED
     }
+
+    private fun checkOverlay(context: Context): PermissionState =
+        if (Settings.canDrawOverlays(context)) PermissionState.GRANTED else PermissionState.DENIED
 
     private fun checkLockScreen(context: Context): PermissionState = when (Rom.current) {
         Rom.XIAOMI -> miuiOp(context, MIUI_OP_SHOW_WHEN_LOCKED)

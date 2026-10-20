@@ -28,7 +28,8 @@
 | `XfIatClient` / `IatResult` | 流式听写，动态修正结果拼接（有单测） |
 | `XfTtsClient` / `ReplyPlayer` | 合成回应语、缓存 PCM、播放；失败时提示音 |
 | `VoiceQueryHandler` | 识别结果的出口，后续接大模型 |
-| `ui/VoicePanelActivity` / `ui/VoiceWaveView` | 唤醒浮层和随音量变化的动画 |
+| `ui/VoicePanelPresenter` | 决定浮层怎么弹：前台用页面，后台用悬浮窗，锁屏用页面 + 全屏通知；不在前台时通知栏同步显示 |
+| `ui/VoicePanelActivity` / `ui/VoicePanelBinder` / `ui/VoiceWaveView` | 唤醒浮层和随音量变化的动画 |
 | `AikitEngine` | 讯飞 SDK 封装：授权、加载唤醒词、唤醒会话 |
 | `AudioCapture` | 16k 单声道录音，挂系统降噪 / 回声消除 |
 | `AikitResources` | 首次启动把 `assets/aikit_resources` 拷到私有目录，生成唤醒词文件 |
@@ -79,6 +80,7 @@ CI 在仓库 Settings → Secrets and variables → Actions 添加（Secrets 或
 ## 已知限制
 
 - Android 14 及以上，开机或被系统拉起时不允许后台打开麦克风，需要用户打开一次小集后语音才开始工作（首页会提示）。
-- 后台弹出浮层依赖"后台弹出页面"权限，锁屏弹出在小米、vivo 上还要"锁屏显示"权限，两项都在启动时的权限引导里，会直接跳到应用的单项权限页（vivo 一般在 设置 → 应用与权限 → 权限管理 → 小集 → 单项权限）。查不到状态的机型会让用户开启后手动点"已开启"。未授予时浮层出不来，但回应和听写照常进行，结果在首页可见。
+- 后台未锁屏时用悬浮窗弹出浮层，需要"悬浮窗"权限；锁屏时用浮层页面，需要"后台弹出页面"，小米、vivo 还要"锁屏显示"。这几项都在启动时的权限引导里，查不到状态的机型会让用户开启后手动点"已开启"。
+- 不在前台时，通知栏会同时显示"小集正在听…"和识别结果（不响铃不振动，避免录进听写），即使浮层被系统拦下也能看到。
 - 唤醒词缓存 `*.txt.bin` 由 SDK 运行时生成，每次启动会删掉旧的重新生成；不要把讯飞 Demo 包里的 `keyword1.txt.bin` 放进 assets，那是"你好小迪"的。
 - 听写和合成需要联网；唤醒之后的语音会上传讯飞云端。

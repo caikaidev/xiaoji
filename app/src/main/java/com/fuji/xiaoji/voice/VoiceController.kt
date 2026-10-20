@@ -261,6 +261,7 @@ object VoiceController {
     private fun showPanel(session: Int) {
         Timber.i("Wake up! session=%d", session)
         _panel.value = PanelState(session, PanelState.Phase.REPLYING, config.replyText)
+        WakeHaptics.play(appContext)
         presenter?.show(session)
     }
 

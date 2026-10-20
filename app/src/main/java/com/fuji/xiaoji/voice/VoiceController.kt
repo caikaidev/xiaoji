@@ -195,7 +195,7 @@ object VoiceController {
                 return
             }
             dataLoaded = true
-            reply?.prefetch(config.replyText)
+            if (config.replyText.isNotBlank()) reply?.prefetch(config.replyText)
         }
         ensureAudio()
         dispatch(Event.Ready)
@@ -271,7 +271,8 @@ object VoiceController {
 
     private fun playReply(session: Int) {
         val player = reply
-        if (player == null) {
+        // 回应语为空时只显示动画，直接开始听写
+        if (player == null || config.replyText.isBlank()) {
             dispatch(Event.ReplyDone(session))
             return
         }
@@ -294,6 +295,13 @@ object VoiceController {
             }
         }).also { it.start() }
         handler.postDelayed({ dispatch(Event.ListenTimeout(session)) }, timeoutMs)
+        // 一直没开口就提前结束，不必等满最长时长
+        handler.postDelayed({
+            val panel = _panel.value
+            if (panel?.session == session && panel.phase == PanelState.Phase.LISTENING && panel.text.isBlank()) {
+                dispatch(Event.ListenTimeout(session))
+            }
+        }, NO_SPEECH_TIMEOUT_MS)
     }
 
     private fun endListenInput() {
@@ -366,7 +374,9 @@ object VoiceController {
         else -> "未知错误"
     }
 
-    private const val LISTEN_TIMEOUT_MS = 12_000L
+    // 参考主流语音助手：唤醒后约 5 秒没开口就收起，单句最长 30 秒（讯飞听写上限 60 秒）
+    private const val NO_SPEECH_TIMEOUT_MS = 5_000L
+    private const val LISTEN_TIMEOUT_MS = 30_000L
     private const val FINAL_WAIT_MS = 4_000L
     private const val PANEL_LINGER_MS = 3_000L
     private const val RECOVER_DELAY_MS = 3_000L

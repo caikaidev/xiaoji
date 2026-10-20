@@ -58,7 +58,7 @@ class VoicePanelActivity : AppCompatActivity() {
         when (panel.phase) {
             PanelState.Phase.REPLYING -> {
                 wave.active = false
-                title.text = panel.text
+                title.text = panel.text.ifBlank { getString(R.string.voice_panel_listening) }
                 content.setText(R.string.voice_panel_hint)
             }
             PanelState.Phase.LISTENING -> {

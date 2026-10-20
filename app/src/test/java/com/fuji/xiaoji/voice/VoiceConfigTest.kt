@@ -34,4 +34,11 @@ class VoiceConfigTest {
         assertFalse(summary.contains(key))
         assertFalse(summary.contains(secret))
     }
+
+    @Test
+    fun debugSummary_showsReplyOffWhenBlank() {
+        val config = VoiceConfig("a1b2c3d4", "k", "s", "e867a88f2", "你好小集", 900)
+        assertTrue(config.debugSummary().contains("回应：关闭"))
+        assertTrue(config.copy(replyText = "在呢").debugSummary().contains("回应：在呢"))
+    }
 }

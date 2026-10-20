@@ -20,11 +20,11 @@ data class VoiceConfig(
     /** 自动增益（AutomaticGainControl），会放大底噪，默认关闭。 */
     val autoGain: Boolean = false,
     /** 唤醒后的语音回应。 */
-    val replyText: String = "在呢",
+    val replyText: String = "",
     /** 在线合成发音人。 */
     val ttsVoice: String = "xiaoyan",
     /** 听写后端点：说完后静音多久（毫秒）判定为说完，讯飞取值 1000–10000。 */
-    val iatVadEos: Int = 1500,
+    val iatVadEos: Int = 1000,
 ) {
     val isConfigured: Boolean get() = appId.isNotBlank() && apiKey.isNotBlank() && apiSecret.isNotBlank()
 
@@ -42,7 +42,8 @@ data class VoiceConfig(
         appendLine("APISecret：${mask(apiSecret)}")
         appendLine("唤醒能力 ID：$wakeAbility")
         appendLine("唤醒词：$keyword，门限 $wakeThreshold")
-        append("回应：$replyText（发音人 $ttsVoice），说完判定 ${iatVadEos}ms")
+        append(if (replyText.isBlank()) "回应：关闭（只显示动画）" else "回应：$replyText（发音人 $ttsVoice）")
+        append("，说完判定 ${iatVadEos}ms")
         if (trimmedKeys.isNotEmpty()) {
             append("\n注意：${trimmedKeys.joinToString("、")} 的配置值带有空格、换行或引号，已自动去除")
         }

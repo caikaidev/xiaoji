@@ -53,9 +53,9 @@ android {
         buildConfigField("boolean", "VOICE_ECHO_CANCELER", buildValue("xiaoji.voice.echoCanceler", "true"))
         buildConfigField("boolean", "VOICE_AUTO_GAIN", buildValue("xiaoji.voice.autoGain", "false"))
         // 唤醒后的回应（讯飞在线合成）与听写（讯飞语音听写流式版）
-        buildConfigField("String", "VOICE_REPLY_TEXT", "\"${buildValue("xiaoji.voice.replyText", "在呢")}\"")
+        buildConfigField("String", "VOICE_REPLY_TEXT", "\"${buildValue("xiaoji.voice.replyText", "")}\"")
         buildConfigField("String", "VOICE_TTS_VOICE", "\"${buildValue("xiaoji.voice.ttsVoice", "xiaoyan")}\"")
-        buildConfigField("int", "VOICE_IAT_VAD_EOS", buildValue("xiaoji.voice.iatVadEos", "1500"))
+        buildConfigField("int", "VOICE_IAT_VAD_EOS", buildValue("xiaoji.voice.iatVadEos", "1000"))
     }
 
     signingConfigs {

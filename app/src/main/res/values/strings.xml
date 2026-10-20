@@ -11,6 +11,7 @@
     <string name="perm_battery">后台运行（忽略电池优化）</string>
     <string name="perm_autostart">自启动</string>
     <string name="perm_popup">后台弹出页面</string>
+    <string name="perm_lockscreen">锁屏显示</string>
     <string name="perm_state_granted">已开启</string>
     <string name="perm_state_denied">未开启</string>
     <string name="perm_state_unknown">无法检测，请手动确认</string>

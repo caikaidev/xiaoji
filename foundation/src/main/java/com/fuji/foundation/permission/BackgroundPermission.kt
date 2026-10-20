@@ -29,6 +29,9 @@ enum class BackgroundPermission {
 
     /** 后台弹出页面（MIUI "后台弹出界面"、vivo "后台弹出界面"，其余 ROM 对应"悬浮窗"）。 */
     BACKGROUND_POPUP,
+
+    /** 锁屏显示（MIUI、vivo 单独的一项权限，未开启时锁屏状态下弹不出页面；其余 ROM 无此项）。 */
+    LOCK_SCREEN,
 }
 
 enum class PermissionState {
@@ -46,6 +49,7 @@ object BackgroundPermissions {
 
     // MIUI 私有 AppOps
     private const val MIUI_OP_AUTO_START = 10008
+    private const val MIUI_OP_SHOW_WHEN_LOCKED = 10020
     private const val MIUI_OP_BACKGROUND_START_ACTIVITY = 10021
 
     private const val VIVO_PERMISSION_PROVIDER = "content://com.vivo.permissionmanager.provider.permission"
@@ -55,6 +59,7 @@ object BackgroundPermissions {
         BackgroundPermission.BATTERY_OPTIMIZATION -> checkBatteryOptimization(context)
         BackgroundPermission.AUTO_START -> checkAutoStart(context)
         BackgroundPermission.BACKGROUND_POPUP -> checkBackgroundPopup(context)
+        BackgroundPermission.LOCK_SCREEN -> checkLockScreen(context)
     }
 
     fun checkAll(context: Context): Map<BackgroundPermission, PermissionState> =
@@ -79,6 +84,7 @@ object BackgroundPermissions {
             )
             BackgroundPermission.AUTO_START -> autoStartIntents(pkg)
             BackgroundPermission.BACKGROUND_POPUP -> backgroundPopupIntents(pkg)
+            BackgroundPermission.LOCK_SCREEN -> romPermissionIntents(pkg)
         }
         return list.map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) } + appDetailsIntent(pkg)
     }
@@ -138,6 +144,13 @@ object BackgroundPermissions {
         }
         // 原生 Android 10+：持有悬浮窗权限即可豁免后台启动 Activity 限制
         return if (Settings.canDrawOverlays(context)) PermissionState.GRANTED else PermissionState.DENIED
+    }
+
+    private fun checkLockScreen(context: Context): PermissionState = when (Rom.current) {
+        Rom.XIAOMI -> miuiOp(context, MIUI_OP_SHOW_WHEN_LOCKED)
+        Rom.VIVO -> vivoState(context, "control_locked_screen_action")
+        // 原生 Android 及其余 ROM 没有单独的锁屏显示权限，Activity 设置 showWhenLocked 即可
+        else -> PermissionState.GRANTED
     }
 
     /** 通过反射查询 MIUI 私有 AppOps，失败返回 UNKNOWN。 */
@@ -215,8 +228,12 @@ object BackgroundPermissions {
         }
     }
 
-    private fun backgroundPopupIntents(pkg: String): List<Intent> {
-        val romIntents = when (Rom.current) {
+    private fun backgroundPopupIntents(pkg: String): List<Intent> =
+        romPermissionIntents(pkg) + Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg"))
+
+    /** MIUI / vivo 的应用单项权限页，"后台弹出界面"和"锁屏显示"都在这里。 */
+    private fun romPermissionIntents(pkg: String): List<Intent> =
+        when (Rom.current) {
             Rom.XIAOMI -> listOf(
                 Intent("miui.intent.action.APP_PERM_EDITOR")
                     .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
@@ -231,8 +248,6 @@ object BackgroundPermissions {
             )
             else -> emptyList()
         }
-        return romIntents + Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg"))
-    }
 
     private fun appDetailsIntent(pkg: String): Intent =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))

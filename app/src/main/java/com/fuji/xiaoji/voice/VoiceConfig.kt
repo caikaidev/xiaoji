@@ -19,6 +19,12 @@ data class VoiceConfig(
     val echoCanceler: Boolean = true,
     /** 自动增益（AutomaticGainControl），会放大底噪，默认关闭。 */
     val autoGain: Boolean = false,
+    /** 唤醒后的语音回应。 */
+    val replyText: String = "在呢",
+    /** 在线合成发音人。 */
+    val ttsVoice: String = "xiaoyan",
+    /** 听写后端点：说完后静音多久（毫秒）判定为说完，讯飞取值 1000–10000。 */
+    val iatVadEos: Int = 1500,
 ) {
     val isConfigured: Boolean get() = appId.isNotBlank() && apiKey.isNotBlank() && apiSecret.isNotBlank()
 
@@ -35,7 +41,8 @@ data class VoiceConfig(
         appendLine("APIKey：${mask(apiKey)}")
         appendLine("APISecret：${mask(apiSecret)}")
         appendLine("唤醒能力 ID：$wakeAbility")
-        append("唤醒词：$keyword，门限 $wakeThreshold")
+        appendLine("唤醒词：$keyword，门限 $wakeThreshold")
+        append("回应：$replyText（发音人 $ttsVoice），说完判定 ${iatVadEos}ms")
         if (trimmedKeys.isNotEmpty()) {
             append("\n注意：${trimmedKeys.joinToString("、")} 的配置值带有空格、换行或引号，已自动去除")
         }
@@ -74,6 +81,9 @@ data class VoiceConfig(
             noiseSuppressor = BuildConfig.VOICE_NOISE_SUPPRESSOR,
             echoCanceler = BuildConfig.VOICE_ECHO_CANCELER,
             autoGain = BuildConfig.VOICE_AUTO_GAIN,
+            replyText = BuildConfig.VOICE_REPLY_TEXT,
+            ttsVoice = BuildConfig.VOICE_TTS_VOICE,
+            iatVadEos = BuildConfig.VOICE_IAT_VAD_EOS,
         )
     }
 }

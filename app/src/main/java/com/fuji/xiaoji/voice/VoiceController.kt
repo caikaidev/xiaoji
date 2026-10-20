@@ -4,25 +4,26 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import com.fuji.xiaoji.MainActivity
+import com.fuji.xiaoji.voice.VoiceStateMachine.Action
+import com.fuji.xiaoji.voice.VoiceStateMachine.Event
+import com.fuji.xiaoji.voice.ui.VoicePanelActivity
+import java.util.concurrent.TimeUnit
+import kotlin.math.sqrt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import okhttp3.OkHttpClient
 import timber.log.Timber
-import com.fuji.xiaoji.voice.VoiceStateMachine.Action
-import com.fuji.xiaoji.voice.VoiceStateMachine.Event
 
 /**
- * 语音唤醒主流程：录音 → 唤醒 → 拉起 App 并提示音 → 回到等待唤醒。
+ * 语音主流程，跑在常驻服务里：
+ * 录音 → 离线唤醒"你好小集" → 弹出浮层并回应"在呢" → 讯飞在线听写 → 浮层显示文字、交给 [queryHandler] → 回到等待唤醒。
  *
- * 由常驻服务调用 [start] / [stop]；所有状态在单独的 voice 线程中变更，UI 通过 [state] 观察。
+ * 由常驻服务调用 [start] / [stop]；所有状态在单独的 voice 线程中变更，首页通过 [state]、浮层通过 [panel] 观察。
  */
 object VoiceController {
 
@@ -36,14 +37,36 @@ object VoiceController {
     data class UiState(
         val status: Status = Status.IDLE,
         val lastWake: WakeInfo? = null,
+        /** 最近一次识别出的文字。 */
+        val lastQuery: String? = null,
         val error: String? = null,
     )
+
+    /** 浮层状态；为 null 时浮层关闭。 */
+    data class PanelState(
+        val session: Int,
+        val phase: Phase,
+        val text: String = "",
+        val error: String? = null,
+    ) {
+        enum class Phase { REPLYING, LISTENING, DONE }
+    }
 
     /** 当前讯飞配置摘要（密钥打码），首页调试区展示。 */
     val debugInfo: String get() = config.debugSummary()
 
+    /** 识别结果的去处，后续替换为服务端大模型（WebSocket）。 */
+    @Volatile var queryHandler: VoiceQueryHandler = VoiceQueryHandler.LOG_ONLY
+
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private val _panel = MutableStateFlow<PanelState?>(null)
+    val panel: StateFlow<PanelState?> = _panel.asStateFlow()
+
+    /** 麦克风音量（0–1），浮层动画用。 */
+    private val _level = MutableStateFlow(0f)
+    val level: StateFlow<Float> = _level.asStateFlow()
 
     private val handler: Handler by lazy {
         Handler(HandlerThread("xiaoji-voice").apply { start() }.looper)
@@ -51,17 +74,23 @@ object VoiceController {
 
     private val config = VoiceConfig.fromBuild()
     private val machine = VoiceStateMachine()
+    private val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
 
     private lateinit var appContext: Context
     private var engine: AikitEngine? = null
     private var audio: AudioCapture? = null
+    private var reply: ReplyPlayer? = null
+    private var iat: XfIatClient? = null
     /** 是否应处于运行中（start 之后、stop 之前）。 */
     private var active = false
     private var starting = false
     private var dataLoaded = false
     private var wakeCount = 0
-    /** 唤醒提示音期间不把录音送去唤醒，避免提示音再次触发。 */
-    private var muteUntil = 0L
 
     /**
      * 启动语音（幂等）。[micAllowed] 为 false 表示前台服务没有拿到麦克风类型（Android 14+ 后台拉起），
@@ -80,6 +109,17 @@ object VoiceController {
             audio = null
             handler.removeCallbacksAndMessages(null)
             _state.update { it.copy(status = Status.IDLE) }
+        }
+    }
+
+    /** 用户关闭浮层。 */
+    fun cancelPanel() {
+        handler.post {
+            if (_panel.value?.phase == PanelState.Phase.DONE) {
+                _panel.value = null
+            } else {
+                dispatch(Event.Cancel)
+            }
         }
     }
 
@@ -110,6 +150,7 @@ object VoiceController {
         Timber.i("Voice config:\n%s", config.debugSummary())
         try {
             val workDir = AikitResources.prepare(appContext, config.keyword, config.wakeThreshold)
+            if (reply == null) reply = ReplyPlayer(appContext, XfTtsClient(http, config), config.ttsVoice)
             val engine = engine ?: AikitEngine(config, engineCallback).also { engine = it }
             engine.init(appContext, workDir)
         } catch (t: Throwable) {
@@ -154,6 +195,7 @@ object VoiceController {
                 return
             }
             dataLoaded = true
+            reply?.prefetch(config.replyText)
         }
         ensureAudio()
         dispatch(Event.Ready)
@@ -168,16 +210,25 @@ object VoiceController {
         ).also { it.start() }
     }
 
+    /** 同一路录音按状态分发：等待唤醒时送唤醒引擎，听写时送讯飞听写，回应播报期间丢弃。 */
     private fun onAudio(pcm: ByteArray) {
-        if (!active || SystemClock.elapsedRealtime() < muteUntil) return
-        val engine = engine ?: return
-        if (!engine.isWaking) return
-        engine.write(pcm)?.let { dispatch(Event.Error(it)) }
+        if (!active) return
+        when (machine.state) {
+            VoiceStateMachine.State.WaitingWake -> {
+                val engine = engine ?: return
+                if (engine.isWaking) engine.write(pcm)?.let { dispatch(Event.Error(it)) }
+            }
+            is VoiceStateMachine.State.Listening -> {
+                _level.value = rms(pcm)
+                iat?.write(pcm)
+            }
+            else -> Unit
+        }
     }
 
     private fun dispatch(event: Event) {
         Timber.d("Voice event %s in %s", event, machine.state)
-        execute(machine.handle(event))
+        execute(machine.handle(event, LISTEN_TIMEOUT_MS))
     }
 
     private fun execute(actions: List<Action>) {
@@ -193,30 +244,82 @@ object VoiceController {
                     setStatus(Status.WAITING_WAKE)
                 }
                 Action.StopWake -> engine?.stopWake()
-                Action.WakeFeedback -> wakeFeedback()
+                is Action.ShowPanel -> showPanel(action.session)
+                is Action.PlayReply -> playReply(action.session)
+                is Action.StartListen -> startListen(action.session, action.timeoutMs)
+                is Action.ShowPartial -> _panel.update { it?.copy(text = action.text) }
+                Action.EndListenInput -> endListenInput()
+                Action.StopListen -> stopListen()
+                is Action.Finish -> finishRound(action.text, action.error)
+                Action.ClosePanel -> _panel.value = null
                 is Action.ReportError -> reportError(action.message)
             }
         }
     }
 
-    private fun wakeFeedback() {
-        Timber.i("Wake up!")
-        muteUntil = SystemClock.elapsedRealtime() + MUTE_AFTER_WAKE_MS
-        runCatching {
-            ToneGenerator(AudioManager.STREAM_MUSIC, 80).apply {
-                startTone(ToneGenerator.TONE_PROP_BEEP, 150)
-                handler.postDelayed({ release() }, 300)
-            }
-        }.onFailure { Timber.w(it, "Beep failed") }
-        // 拉起主界面；后台启动需要"后台弹出页面 / 悬浮窗"权限，已在权限引导中申请
+    private fun showPanel(session: Int) {
+        Timber.i("Wake up! session=%d", session)
+        _panel.value = PanelState(session, PanelState.Phase.REPLYING, config.replyText)
+        // 前台、后台、锁屏都弹出浮层；后台启动页面需要"后台弹出页面"权限，已在权限引导中申请
         runCatching {
             appContext.startActivity(
-                Intent(appContext, MainActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
+                Intent(appContext, VoicePanelActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
-        }.onFailure { Timber.w(it, "Bring app to front failed") }
+        }.onFailure { Timber.w(it, "Show voice panel failed") }
+    }
+
+    private fun playReply(session: Int) {
+        val player = reply
+        if (player == null) {
+            dispatch(Event.ReplyDone(session))
+            return
+        }
+        player.play(config.replyText) { handler.post { dispatch(Event.ReplyDone(session)) } }
+    }
+
+    private fun startListen(session: Int, timeoutMs: Long) {
+        _panel.update { it?.copy(phase = PanelState.Phase.LISTENING, text = "") }
+        iat = XfIatClient(http, config, object : XfIatClient.Listener {
+            override fun onPartial(text: String) {
+                handler.post { dispatch(Event.Partial(session, text)) }
+            }
+
+            override fun onFinal(text: String) {
+                handler.post { dispatch(Event.Final(session, text)) }
+            }
+
+            override fun onError(message: String) {
+                handler.post { dispatch(Event.ListenError(session, message)) }
+            }
+        }).also { it.start() }
+        handler.postDelayed({ dispatch(Event.ListenTimeout(session)) }, timeoutMs)
+    }
+
+    private fun endListenInput() {
+        val session = (machine.state as? VoiceStateMachine.State.Listening)?.session ?: return
+        iat?.endInput()
+        // 兜底：服务端迟迟不返回最终结果
+        handler.postDelayed({ dispatch(Event.ListenError(session, "听写超时")) }, FINAL_WAIT_MS)
+    }
+
+    private fun stopListen() {
+        reply?.stop()
+        iat?.cancel()
+        iat = null
+        _level.value = 0f
+    }
+
+    private fun finishRound(text: String?, error: String?) {
+        val session = _panel.value?.session
+        Timber.i("Voice round done: text=%s error=%s", text, error)
+        _panel.update { it?.copy(phase = PanelState.Phase.DONE, text = text.orEmpty(), error = error) }
+        if (text != null) {
+            _state.update { it.copy(lastQuery = text) }
+            runCatching { queryHandler.onQuery(text) }.onFailure { Timber.e(it, "Query handler failed") }
+        }
+        // 结果展示一会儿后自动收起浮层（期间如果又被唤醒，会换成新一轮）
+        handler.postDelayed({ if (_panel.value?.session == session) _panel.value = null }, PANEL_LINGER_MS)
     }
 
     private fun reportError(message: String) {
@@ -230,6 +333,18 @@ object VoiceController {
 
     private fun setStatus(status: Status) {
         _state.update { it.copy(status = status, error = if (status == Status.ERROR) it.error else null) }
+    }
+
+    /** 16bit PCM 的音量，归一化到 0–1，供动画使用。 */
+    private fun rms(pcm: ByteArray): Float {
+        var sum = 0.0
+        val samples = pcm.size / 2
+        if (samples == 0) return 0f
+        for (i in 0 until samples) {
+            val s = (pcm[2 * i].toInt() and 0xFF) or (pcm[2 * i + 1].toInt() shl 8)
+            sum += s.toDouble() * s
+        }
+        return (sqrt(sum / samples) / 6000.0).coerceIn(0.0, 1.0).toFloat()
     }
 
     /** 常见错误码说明，摘自讯飞 AIKit 文档的错误码表。 */
@@ -251,6 +366,8 @@ object VoiceController {
         else -> "未知错误"
     }
 
-    private const val MUTE_AFTER_WAKE_MS = 300L
+    private const val LISTEN_TIMEOUT_MS = 12_000L
+    private const val FINAL_WAIT_MS = 4_000L
+    private const val PANEL_LINGER_MS = 3_000L
     private const val RECOVER_DELAY_MS = 3_000L
 }

@@ -33,8 +33,13 @@ object AikitResources {
         // 唤醒词每次都重写，内容很小，便于按配置更新
         keywordFile(context).apply { parentFile?.mkdirs() }
             .writeText(WakeText.buildKeywordFile(keyword, wakeThreshold), Charsets.UTF_8)
-        // 关键词变化后 SDK 编译生成的 .bin 需要作废
-        File(keywordFile(context).path + ".bin").delete()
+        // SDK 会把唤醒词文件编译成同名 .bin 缓存；唤醒词变化后旧缓存（包括讯飞 Demo 自带的
+        // "你好小迪" keyword1.txt.bin）都要清掉，保证只认当前唤醒词
+        keywordFile(context).parentFile?.listFiles { f -> f.name.endsWith(".txt.bin") }?.forEach {
+            Timber.i("Delete stale keyword cache %s", it.name)
+            it.delete()
+        }
+        Timber.i("Keyword file: %s", keywordFile(context).readText().trim())
         return dir
     }
 

@@ -162,7 +162,7 @@ class MainActivity : AppCompatActivity() {
                 wake.score?.toString() ?: "-",
                 wake.count,
             )
-        }
+        } + state.lastQuery?.let { "\n" + getString(R.string.voice_query_last, it) }.orEmpty()
     }
 
     private fun refresh() {

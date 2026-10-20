@@ -52,6 +52,10 @@ android {
         buildConfigField("boolean", "VOICE_NOISE_SUPPRESSOR", buildValue("xiaoji.voice.noiseSuppressor", "true"))
         buildConfigField("boolean", "VOICE_ECHO_CANCELER", buildValue("xiaoji.voice.echoCanceler", "true"))
         buildConfigField("boolean", "VOICE_AUTO_GAIN", buildValue("xiaoji.voice.autoGain", "false"))
+        // 唤醒后的回应（讯飞在线合成）与听写（讯飞语音听写流式版）
+        buildConfigField("String", "VOICE_REPLY_TEXT", "\"${buildValue("xiaoji.voice.replyText", "在呢")}\"")
+        buildConfigField("String", "VOICE_TTS_VOICE", "\"${buildValue("xiaoji.voice.ttsVoice", "xiaoyan")}\"")
+        buildConfigField("int", "VOICE_IAT_VAD_EOS", buildValue("xiaoji.voice.iatVadEos", "1500"))
     }
 
     signingConfigs {
@@ -119,6 +123,7 @@ dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.kotlinx.coroutines.android)
     implementation(files("libs/AIKit.aar"))
+    implementation(libs.okhttp)
     testImplementation(libs.junit)
     // Android 单测里的 org.json 是空实现，换成真实实现
     testImplementation(libs.json)

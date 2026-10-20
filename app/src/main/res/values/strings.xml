@@ -27,9 +27,16 @@
     <string name="voice_waiting_wake">语音：请说“你好小集”</string>
     <string name="voice_wake_none">最近一次唤醒：无</string>
     <string name="voice_wake_last">最近一次唤醒：%1$s　%2$s（得分 %3$s）\n本次运行共唤醒 %4$d 次</string>
+    <string name="voice_query_last">最近一次识别：%1$s</string>
+    <string name="voice_panel_listening">正在听…</string>
+    <string name="voice_panel_hint">请说出你的问题</string>
+    <string name="voice_panel_heard">我听到了</string>
+    <string name="voice_panel_no_speech">没听清</string>
+    <string name="voice_panel_retry_hint">再说一次"你好小集"试试</string>
+    <string name="voice_panel_failed">出错了</string>
     <string name="voice_error">语音：出错，稍后自动重试</string>
     <string name="perm_mic_title">需要麦克风权限</string>
-    <string name="perm_mic_message">小集需要麦克风来听“你好小集”，录音只在手机本地识别，不会上传。</string>
+    <string name="perm_mic_message">小集需要麦克风来听“你好小集”。唤醒词在手机本地识别；唤醒后你说的话会发送到讯飞做语音转文字。</string>
     <string name="perm_mic_grant">去授权</string>
     <string name="perm_mic_later">稍后</string>
     <string name="perm_mic_denied">麦克风权限已被拒绝，请在应用设置的“权限”中开启麦克风。</string>

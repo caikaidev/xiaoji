@@ -11,6 +11,8 @@
 
     <!-- 语音唤醒与命令词：后台录音需要 microphone 类型的前台服务 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 唤醒后的听写与回应播报走讯飞在线接口 -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- 讯飞 SDK 自带存储权限声明，资源放在 App 私有目录，不需要 -->
@@ -41,6 +43,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 唤醒后的语音浮层：独立任务、不进最近任务列表，前台 / 后台 / 锁屏都能弹出 -->
+        <activity
+            android:name=".voice.ui.VoicePanelActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.fuji.xiaoji.voice"
+            android:theme="@style/Theme.Xiaoji.VoicePanel" />
 
         <service
             android:name=".service.XiaojiService"

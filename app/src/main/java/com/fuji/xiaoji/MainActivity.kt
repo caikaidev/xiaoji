@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -21,7 +22,6 @@ import com.fuji.foundation.permission.PermissionState
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.service.XiaojiService
-import com.fuji.xiaoji.voice.VoiceCommand
 import com.fuji.xiaoji.voice.VoiceController
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.launch
@@ -147,22 +147,22 @@ class MainActivity : AppCompatActivity() {
                 VoiceController.Status.NO_MIC_ACCESS -> R.string.voice_no_mic_access
                 VoiceController.Status.PREPARING -> R.string.voice_preparing
                 VoiceController.Status.WAITING_WAKE -> R.string.voice_waiting_wake
-                VoiceController.Status.LISTENING -> R.string.voice_listening
                 VoiceController.Status.ERROR -> R.string.voice_error
             }
         )
         voiceStatus.text = if (state.error != null) "$statusText\n${state.error}" else statusText
-        voiceResult.text = when {
-            state.lastText == null -> getString(R.string.voice_result_none)
-            else -> getString(R.string.voice_result, state.lastText, describe(state.lastCommand))
+        val wake = state.lastWake
+        voiceResult.text = if (wake == null) {
+            getString(R.string.voice_wake_none)
+        } else {
+            getString(
+                R.string.voice_wake_last,
+                DateFormat.format("HH:mm:ss", wake.atMillis),
+                wake.keyword ?: "-",
+                wake.score?.toString() ?: "-",
+                wake.count,
+            )
         }
-    }
-
-    private fun describe(command: VoiceCommand?): String = when (command) {
-        null -> getString(R.string.voice_command_unmatched)
-        is VoiceCommand.OpenApp -> getString(R.string.voice_command_open_app, command.app)
-        is VoiceCommand.Call -> getString(R.string.voice_command_call, command.contact)
-        is VoiceCommand.Fixed -> command.id
     }
 
     private fun refresh() {

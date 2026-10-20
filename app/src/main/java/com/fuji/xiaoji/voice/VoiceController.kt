@@ -20,20 +20,22 @@ import com.fuji.xiaoji.voice.VoiceStateMachine.Action
 import com.fuji.xiaoji.voice.VoiceStateMachine.Event
 
 /**
- * 语音主流程：录音 → 唤醒 → 拉起 App 并提示音 → 听一句命令词 → 展示结果 → 回到等待唤醒。
+ * 语音唤醒主流程：录音 → 唤醒 → 拉起 App 并提示音 → 回到等待唤醒。
  *
  * 由常驻服务调用 [start] / [stop]；所有状态在单独的 voice 线程中变更，UI 通过 [state] 观察。
  */
 object VoiceController {
 
     enum class Status {
-        IDLE, NOT_CONFIGURED, NO_PERMISSION, NO_MIC_ACCESS, PREPARING, WAITING_WAKE, LISTENING, ERROR
+        IDLE, NOT_CONFIGURED, NO_PERMISSION, NO_MIC_ACCESS, PREPARING, WAITING_WAKE, ERROR
     }
+
+    /** 最近一次唤醒：[atMillis] 为系统时间，[score] 为讯飞返回的得分（用来调门限）。 */
+    data class WakeInfo(val atMillis: Long, val keyword: String?, val score: Int?, val count: Int)
 
     data class UiState(
         val status: Status = Status.IDLE,
-        val lastText: String? = null,
-        val lastCommand: VoiceCommand? = null,
+        val lastWake: WakeInfo? = null,
         val error: String? = null,
     )
 
@@ -49,7 +51,6 @@ object VoiceController {
 
     private val config = VoiceConfig.fromBuild()
     private val machine = VoiceStateMachine()
-    private val phrases = VoiceCommands.phrases()
 
     private lateinit var appContext: Context
     private var engine: AikitEngine? = null
@@ -58,7 +59,8 @@ object VoiceController {
     private var active = false
     private var starting = false
     private var dataLoaded = false
-    /** 唤醒提示音期间不把录音送去识别，避免把提示音当成指令。 */
+    private var wakeCount = 0
+    /** 唤醒提示音期间不把录音送去唤醒，避免提示音再次触发。 */
     private var muteUntil = 0L
 
     /**
@@ -107,7 +109,7 @@ object VoiceController {
         setStatus(Status.PREPARING)
         Timber.i("Voice config:\n%s", config.debugSummary())
         try {
-            val workDir = AikitResources.prepare(appContext, config.keyword, config.wakeThreshold, phrases)
+            val workDir = AikitResources.prepare(appContext, config.keyword, config.wakeThreshold)
             val engine = engine ?: AikitEngine(config, engineCallback).also { engine = it }
             engine.init(appContext, workDir)
         } catch (t: Throwable) {
@@ -122,26 +124,18 @@ object VoiceController {
             handler.post { onAuthResult(code) }
         }
 
-        override fun onWake(raw: String) {
-            handler.post { dispatch(Event.Wake) }
-        }
-
-        override fun onCommand(text: String) {
+        override fun onWake(result: WakeText.WakeResult) {
             handler.post {
-                val session = currentSession() ?: return@post
-                dispatch(Event.Recognized(session, text))
+                if (machine.state != VoiceStateMachine.State.WaitingWake) return@post
+                wakeCount++
+                _state.update {
+                    it.copy(lastWake = WakeInfo(System.currentTimeMillis(), result.keyword, result.score, wakeCount))
+                }
+                dispatch(Event.Wake)
             }
         }
 
-        override fun onCommandEnd() {
-            handler.post {
-                val session = currentSession() ?: return@post
-                // 结束事件可能先于最终结果到达，稍等一下再判定为无结果
-                handler.postDelayed({ dispatch(Event.NoResult(session)) }, RESULT_GRACE_MS)
-            }
-        }
-
-        override fun onEngineError(ability: String, code: Int, message: String) {
+        override fun onEngineError(code: Int, message: String) {
             handler.post { dispatch(Event.Error("${describe(code)}（$code）$message")) }
         }
     }
@@ -154,7 +148,7 @@ object VoiceController {
         }
         if (!active) return
         if (!dataLoaded) {
-            val error = engine?.loadData(AikitResources.keywordFile(appContext), AikitResources.fsaFile(appContext))
+            val error = engine?.loadKeyword(AikitResources.keywordFile(appContext))
             if (error != null) {
                 reportError(error)
                 return
@@ -177,7 +171,7 @@ object VoiceController {
     private fun onAudio(pcm: ByteArray) {
         if (!active || SystemClock.elapsedRealtime() < muteUntil) return
         val engine = engine ?: return
-        if (!engine.isWaking && !engine.isListening) return
+        if (!engine.isWaking) return
         engine.write(pcm)?.let { dispatch(Event.Error(it)) }
     }
 
@@ -199,18 +193,7 @@ object VoiceController {
                     setStatus(Status.WAITING_WAKE)
                 }
                 Action.StopWake -> engine?.stopWake()
-                is Action.StartListen -> {
-                    val error = engine?.startListen()
-                    if (error != null) {
-                        dispatch(Event.Error(error))
-                        return
-                    }
-                    setStatus(Status.LISTENING)
-                    handler.postDelayed({ dispatch(Event.Timeout(action.session)) }, action.timeoutMs)
-                }
-                Action.StopListen -> engine?.stopListen()
                 Action.WakeFeedback -> wakeFeedback()
-                is Action.Deliver -> deliver(action.text)
                 is Action.ReportError -> reportError(action.message)
             }
         }
@@ -236,12 +219,6 @@ object VoiceController {
         }.onFailure { Timber.w(it, "Bring app to front failed") }
     }
 
-    private fun deliver(text: String) {
-        val command = VoiceCommands.match(text)
-        Timber.i("Voice command: text=%s matched=%s", text, command)
-        _state.update { it.copy(lastText = text, lastCommand = command, error = null) }
-    }
-
     private fun reportError(message: String) {
         Timber.e("Voice error: %s", message)
         _state.update { it.copy(status = Status.ERROR, error = message) }
@@ -254,8 +231,6 @@ object VoiceController {
     private fun setStatus(status: Status) {
         _state.update { it.copy(status = status, error = if (status == Status.ERROR) it.error else null) }
     }
-
-    private fun currentSession(): Int? = (machine.state as? VoiceStateMachine.State.Listening)?.session
 
     /** 常见错误码说明，摘自讯飞 AIKit 文档的错误码表。 */
     private fun describe(code: Int): String = when (code) {
@@ -276,7 +251,6 @@ object VoiceController {
         else -> "未知错误"
     }
 
-    private const val RESULT_GRACE_MS = 300L
     private const val MUTE_AFTER_WAKE_MS = 300L
     private const val RECOVER_DELAY_MS = 3_000L
 }

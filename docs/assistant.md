@@ -39,7 +39,7 @@
 | 配置 key | 环境变量 | 默认 |
 | --- | --- | --- |
 | `xiaoji.gemini.apiKey` | `XIAOJI_GEMINI_APIKEY` | （空，空时浮层提示"未配置大模型密钥"） |
-| `xiaoji.gemini.model` | `XIAOJI_GEMINI_MODEL` | `gemini-2.5-flash` |
+| `xiaoji.gemini.model` | `XIAOJI_GEMINI_MODEL` | `gemini-3.8-flash`（下线返回 404 时自动换成接口列表里最新的 Flash） |
 | `xiaoji.gemini.baseUrl` | `XIAOJI_GEMINI_BASEURL` | `https://generativelanguage.googleapis.com` |
 
 国内网络访问不了 Google，测试机需要能科学上网，或把 `baseUrl` 换成路径格式相同的中转地址。

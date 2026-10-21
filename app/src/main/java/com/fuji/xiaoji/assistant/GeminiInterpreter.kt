@@ -19,24 +19,64 @@ class GeminiInterpreter(
     private val catalog: CommandCatalog,
 ) : CommandInterpreter {
 
+    /** 实际使用的模型：配置的模型下线（404）时自动换成接口列表里最新的 Flash 模型。 */
+    @Volatile var model: String = config.geminiModel
+        private set
+
     override fun interpret(text: String): Command {
-        val url = "${config.geminiBaseUrl.trimEnd('/')}/v1beta/models/${config.geminiModel}:generateContent"
+        val started = System.currentTimeMillis()
+        val output = try {
+            generate(model, text)
+        } catch (e: ModelNotFoundException) {
+            val fallback = latestFlashModel()?.takeIf { it != model } ?: throw e.toIOException()
+            Timber.w("Gemini model %s not found, switch to %s", model, fallback)
+            model = fallback
+            generate(fallback, text)
+        }
+        Timber.i("Gemini %s %dms: %s -> %s", model, System.currentTimeMillis() - started, text, output)
+        return Command.parse(output, catalog)
+    }
+
+    private fun generate(model: String, text: String): String {
         val request = Request.Builder()
-            .url(url)
+            .url("${baseUrl()}/v1beta/models/$model:generateContent")
             .header("x-goog-api-key", config.geminiApiKey)
             .post(requestBody(CommandPrompt.system(catalog), text).toString().toRequestBody(JSON))
             .build()
-        val started = System.currentTimeMillis()
         http.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                Timber.w("Gemini HTTP %d: %s", response.code, body.take(500))
-                throw IOException("大模型请求失败（HTTP ${response.code}）")
+                Timber.w("Gemini HTTP %d (%s): %s", response.code, model, body.take(500))
+                if (response.code == 404) throw ModelNotFoundException(errorMessage(body))
+                throw IOException("大模型请求失败（HTTP ${response.code}）${errorMessage(body)?.let { "：$it" }.orEmpty()}")
             }
-            val output = outputText(body)
-            Timber.i("Gemini %dms: %s -> %s", System.currentTimeMillis() - started, text, output)
-            return Command.parse(output, catalog)
+            return outputText(body)
         }
+    }
+
+    /** 查模型列表，取最新的 Flash 模型；查不到返回 null。 */
+    private fun latestFlashModel(): String? {
+        val request = Request.Builder()
+            .url("${baseUrl()}/v1beta/models?pageSize=1000")
+            .header("x-goog-api-key", config.geminiApiKey)
+            .build()
+        return runCatching {
+            http.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    Timber.w("Gemini list models HTTP %d: %s", response.code, body.take(500))
+                    null
+                } else {
+                    pickFlashModel(body)
+                }
+            }
+        }.onFailure { Timber.w(it, "Gemini list models failed") }.getOrNull()
+    }
+
+    private fun baseUrl() = config.geminiBaseUrl.trimEnd('/')
+
+    private class ModelNotFoundException(val detail: String?) : IOException(detail) {
+        fun toIOException() = IOException("大模型请求失败（HTTP 404）${detail?.let { "：$it" }.orEmpty()}")
     }
 
     companion object {
@@ -75,6 +115,37 @@ class GeminiInterpreter(
                 )
                 .put("required", JSONArray(listOf("action", "say")))
         }
+
+        /**
+         * 从 `models.list` 的返回里挑最新的稳定版 Flash 模型（支持 generateContent，排除 lite / 预览 / 图片 / 语音等变体），
+         * 按版本号取最大的，如 `models/gemini-3.8-flash` → `gemini-3.8-flash`。
+         */
+        fun pickFlashModel(body: String): String? {
+            val models = JSONObject(body).optJSONArray("models") ?: return null
+            val excluded = listOf("lite", "preview", "exp", "image", "tts", "audio", "live", "thinking", "latest")
+            return (0 until models.length())
+                .mapNotNull { models.optJSONObject(it) }
+                .filter { model ->
+                    val methods = model.optJSONArray("supportedGenerationMethods")
+                    methods != null && (0 until methods.length()).any { methods.optString(it) == "generateContent" }
+                }
+                .map { it.optString("name").removePrefix("models/") }
+                .filter { name -> name.startsWith("gemini-") && name.contains("flash") && excluded.none { name.contains(it) } }
+                .maxByOrNull { versionOf(it) }
+        }
+
+        /** `gemini-3.8-flash` → 3008，`gemini-3.10-flash` → 3010；没有版本号的排最后。 */
+        private fun versionOf(name: String): Int {
+            val match = Regex("""gemini-(\d+)(?:\.(\d+))?""").find(name) ?: return 0
+            val major = match.groupValues[1].toIntOrNull() ?: 0
+            val minor = match.groupValues[2].toIntOrNull() ?: 0
+            return major * 1000 + minor
+        }
+
+        /** 接口错误返回里的 `error.message`，方便直接在浮层看到原因。 */
+        fun errorMessage(body: String): String? =
+            runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
+                ?.takeIf { it.isNotBlank() }?.take(120)
 
         /** 取 `candidates[0].content.parts[*].text` 拼起来；被安全策略拦截等没有内容时抛异常。 */
         fun outputText(body: String): String {

@@ -60,7 +60,7 @@ android {
         // 大模型（先直连 Gemini 跑通流程，以后换服务端 WebSocket）：密钥同样不进仓库，CI 用 XIAOJI_GEMINI_APIKEY 注入。
         // 国内网络访问不了 Google 时，baseUrl 换成可用的中转地址（路径格式与官方一致）
         buildConfigField("String", "GEMINI_API_KEY", "\"${buildValue("xiaoji.gemini.apiKey")}\"")
-        buildConfigField("String", "GEMINI_MODEL", "\"${buildValue("xiaoji.gemini.model", "gemini-2.5-flash")}\"")
+        buildConfigField("String", "GEMINI_MODEL", "\"${buildValue("xiaoji.gemini.model", "gemini-3.8-flash")}\"")
         buildConfigField("String", "GEMINI_BASE_URL", "\"${buildValue("xiaoji.gemini.baseUrl", "https://generativelanguage.googleapis.com")}\"")
     }
 

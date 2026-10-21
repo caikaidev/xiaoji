@@ -266,14 +266,7 @@ object VoiceController {
         val engine = engine
         for (action in actions) {
             when (action) {
-                Action.StartWake -> {
-                    val error = engine?.startWake()
-                    if (error != null) {
-                        dispatch(Event.Error(error))
-                        return
-                    }
-                    setStatus(Status.WAITING_WAKE)
-                }
+                Action.StartWake -> startWake(0)
                 Action.StopWake -> engine?.stopWake()
                 is Action.ShowPanel -> showPanel(action.session)
                 is Action.PlayReply -> playReply(action.session)
@@ -285,6 +278,29 @@ object VoiceController {
                 Action.ClosePanel -> _panel.value = null
                 is Action.ReportError -> reportError(action.message)
             }
+        }
+    }
+
+    /**
+     * 启动唤醒会话。上一轮刚结束（尤其是刚拉起别的 App）时 SDK 偶尔还没释放会话，start 会失败（如 10005），
+     * 所以先静默重试几次，再重置唤醒引擎，都不行才报错（报错后仍会自动恢复）。
+     */
+    private fun startWake(attempt: Int) {
+        val engine = engine ?: return
+        if (!active || machine.state != VoiceStateMachine.State.WaitingWake) return
+        if (attempt == START_RETRY_DELAYS_MS.size) {
+            engine.resetWake(AikitResources.keywordFile(appContext))?.let { Timber.w("Reset wake failed: %s", it) }
+        }
+        val error = engine.startWake()
+        if (error == null) {
+            if (attempt > 0) Timber.i("Wake session started after %d retries", attempt)
+            setStatus(Status.WAITING_WAKE)
+            return
+        }
+        if (attempt < START_RETRY_DELAYS_MS.size) {
+            handler.postDelayed({ startWake(attempt + 1) }, START_RETRY_DELAYS_MS[attempt])
+        } else {
+            dispatch(Event.Error(error))
         }
     }
 
@@ -453,5 +469,7 @@ object VoiceController {
     private const val FINAL_WAIT_MS = 4_000L
     private const val PANEL_LINGER_MS = 3_000L
     private const val ANSWER_TIMEOUT_MS = 20_000L
+    /** 启动唤醒失败后的静默重试间隔；用完后重置引擎再试最后一次。 */
+    private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
 }

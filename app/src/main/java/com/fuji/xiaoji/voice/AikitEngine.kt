@@ -93,6 +93,7 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
         return loadKeyword(keywordFile)
     }
 
+    /** 启动唤醒会话；返回 null 表示成功，否则为错误描述（含 SDK 错误码）。 */
     fun startWake(): String? {
         if (wakeHandle != null) return null
         val request = AiRequest.builder()
@@ -100,7 +101,10 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
             .param("gramLoad", true)
             .build()
         val handle = AiHelper.getInst().start(config.wakeAbility, request, null)
-        if (!handle.isSuccess) return "启动唤醒失败（${handle.code}）"
+        if (!handle.isSuccess) {
+            Timber.w("Wake session start failed: %d", handle.code)
+            return "启动唤醒失败（${handle.code}）"
+        }
         wakeHandle = handle
         wakeFirstFrame = true
         Timber.d("Wake session started")
@@ -111,7 +115,20 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
         val handle = wakeHandle ?: return
         wakeHandle = null
         val ret = AiHelper.getInst().end(handle)
-        Timber.d("Wake session ended (%d)", ret)
+        if (ret != 0) Timber.w("Wake session end failed (%d)", ret) else Timber.d("Wake session ended")
+    }
+
+    /**
+     * 唤醒会话反复启动失败时的兜底：反初始化唤醒引擎释放残留会话，再重新初始化并加载唤醒词。
+     * 返回 null 表示成功，否则为错误描述。
+     */
+    fun resetWake(keywordFile: File): String? {
+        stopWake()
+        val helper = AiHelper.getInst()
+        val unInit = runCatching { helper.engineUnInit(config.wakeAbility) }.getOrDefault(-1)
+        val init = runCatching { helper.engineInit(config.wakeAbility) }.getOrDefault(-1)
+        Timber.w("Wake engine reset: unInit=%d init=%d", unInit, init)
+        return loadKeyword(keywordFile)
     }
 
     /** 把一块录音写入唤醒会话。返回非 null 表示写入失败。 */

@@ -91,6 +91,7 @@ object VoiceController {
     private var starting = false
     private var dataLoaded = false
     private var wakeCount = 0
+    private var keywordReloads = 0
 
     /**
      * 启动语音（幂等）。[micAllowed] 为 false 表示前台服务没有拿到麦克风类型（Android 14+ 后台拉起），
@@ -169,6 +170,10 @@ object VoiceController {
         override fun onWake(result: WakeText.WakeResult) {
             handler.post {
                 if (machine.state != VoiceStateMachine.State.WaitingWake) return@post
+                if (!WakeText.matchesKeyword(result, config.keyword)) {
+                    onForeignKeyword(result)
+                    return@post
+                }
                 wakeCount++
                 _state.update {
                     it.copy(lastWake = WakeInfo(System.currentTimeMillis(), result.keyword, result.score, wakeCount))
@@ -180,6 +185,21 @@ object VoiceController {
         override fun onEngineError(code: Int, message: String) {
             handler.post { dispatch(Event.Error("${describe(code)}（$code）$message")) }
         }
+    }
+
+    /**
+     * 唤醒结果不是我们的唤醒词：说明自定义唤醒词没生效，SDK 在用资源包自带的 Demo 唤醒词。
+     * 不算唤醒，重新加载唤醒词并重启会话；重载次数有限，避免反复重试。
+     */
+    private fun onForeignKeyword(result: WakeText.WakeResult) {
+        val engine = engine ?: return
+        Timber.w("Ignore wake by foreign keyword %s (expect %s)", result.keyword, config.keyword)
+        engine.stopWake()
+        if (keywordReloads < MAX_KEYWORD_RELOADS) {
+            keywordReloads++
+            engine.reloadKeyword(AikitResources.keywordFile(appContext))?.let { Timber.w("Reload keyword failed: %s", it) }
+        }
+        engine.startWake()?.let { dispatch(Event.Error(it)) }
     }
 
     private fun onAuthResult(code: Int) {
@@ -371,6 +391,7 @@ object VoiceController {
     }
 
     // 参考主流语音助手：唤醒后约 5 秒没开口就收起，单句最长 30 秒（讯飞听写上限 60 秒）
+    private const val MAX_KEYWORD_RELOADS = 3
     private const val NO_SPEECH_TIMEOUT_MS = 5_000L
     private const val LISTEN_TIMEOUT_MS = 30_000L
     private const val FINAL_WAIT_MS = 4_000L

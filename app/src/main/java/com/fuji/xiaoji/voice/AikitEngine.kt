@@ -34,6 +34,7 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
     @Volatile private var authorized = false
     private var wakeHandle: AiHandle? = null
     private var wakeFirstFrame = true
+    private var keywordLoaded = false
 
     val isWaking: Boolean get() = wakeHandle != null
 
@@ -82,6 +83,7 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
         if (ret != 0) return "加载唤醒词失败（$ret）"
         ret = helper.specifyDataSet(config.wakeAbility, KEY_WORD, intArrayOf(0))
         if (ret != 0) return "指定唤醒词失败（$ret）"
+        keywordLoaded = true
         Timber.i("Keyword loaded from %s", keywordFile)
         return null
     }
@@ -89,6 +91,11 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
     /** 启动唤醒会话；返回 null 表示成功，否则为错误描述（含 SDK 错误码）。 */
     fun startWake(): String? {
         if (wakeHandle != null) return null
+        // 每次开会话前重新指定唤醒词：只在加载时指定一次的话，之后的会话常常只剩资源自带的"你好小迪"
+        if (keywordLoaded) {
+            val ret = AiHelper.getInst().specifyDataSet(config.wakeAbility, KEY_WORD, intArrayOf(0))
+            if (ret != 0) Timber.w("Specify keyword before start failed (%d)", ret)
+        }
         val request = AiRequest.builder()
             .param("wdec_param_nCmThreshold", "0 0:${config.wakeThreshold}")
             .param("gramLoad", true)
@@ -120,6 +127,7 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
         val helper = AiHelper.getInst()
         val unInit = runCatching { helper.engineUnInit(config.wakeAbility) }.getOrDefault(-1)
         val init = runCatching { helper.engineInit(config.wakeAbility) }.getOrDefault(-1)
+        keywordLoaded = false
         Timber.w("Wake engine reset: unInit=%d init=%d", unInit, init)
         return loadKeyword(keywordFile)
     }

@@ -180,8 +180,9 @@ object VoiceController {
             handler.post {
                 if (machine.state != VoiceStateMachine.State.WaitingWake) return@post
                 if (!WakeText.matchesKeyword(result, config.keyword)) {
-                    onForeignKeyword(result)
-                    return@post
+                    // 资源自带的 Demo 唤醒词"你好小迪"（iresid 1）。实测自定义唤醒词常常只在加载后的第一个会话生效，
+                    // 之后用户说"你好小集"也只会命中"你好小迪"，忽略它就彻底叫不醒，所以同样算作唤醒
+                    Timber.w("Wake by demo keyword %s (expect %s)", result.keyword, config.keyword)
                 }
                 wakeCount++
                 _state.update {
@@ -194,17 +195,6 @@ object VoiceController {
         override fun onEngineError(code: Int, message: String) {
             handler.post { dispatch(Event.Error("${describe(code)}（$code）$message")) }
         }
-    }
-
-    /**
-     * 唤醒结果不是我们的唤醒词：唤醒资源自带的 Demo 唤醒词"你好小迪"（`iresid` 为 1），和自定义唤醒词同时生效。
-     * 不算唤醒，重启会话继续听。不要在这里卸载重载唤醒词：实测重载后 start 会一直返回 10005，只能重置引擎。
-     */
-    private fun onForeignKeyword(result: WakeText.WakeResult) {
-        val engine = engine ?: return
-        Timber.w("Ignore wake by foreign keyword %s (expect %s)", result.keyword, config.keyword)
-        engine.stopWake()
-        startWake(0)
     }
 
     private fun onAuthResult(code: Int) {

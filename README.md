@@ -68,6 +68,10 @@ Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 - 崩溃：`logCrash`（默认开启）会在进程崩溃前把未捕获异常写入 Logcat / 文件，再交给系统原有处理。
 - 获取日志文件（上传 / 分享）：`Foundation.fileLogger?.logFiles()`（从新到旧）、`Foundation.fileLogger?.todayLogFile()`。
 
+## 海康摄像头
+
+首页「打开摄像头画面」进入海康车载终端摄像头预览（总览 / 视频1~4），带日志面板和一键导出，详见 [docs/hik-camera.md](docs/hik-camera.md)。
+
 ## 接入示例
 
 ```kotlin

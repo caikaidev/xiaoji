@@ -59,4 +59,6 @@
     <string name="perm_mic_later">稍后</string>
     <string name="perm_mic_denied">麦克风权限已被拒绝，请在应用设置的“权限”中开启麦克风。</string>
     <string name="perm_mic_open_settings">打开设置</string>
+    <string name="section_camera">海康摄像头</string>
+    <string name="action_open_camera">打开摄像头画面</string>
 </resources>

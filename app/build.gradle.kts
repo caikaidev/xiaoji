@@ -129,6 +129,8 @@ dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.kotlinx.coroutines.android)
     implementation(files("libs/AIKit.aar"))
+    // 海康车载终端 SDK（com.hikauto.sdk），摄像头取流走平板本机的 HDS 服务
+    implementation(files("libs/hiksdk.aar"))
     implementation(libs.okhttp)
     testImplementation(libs.junit)
     // Android 单测里的 org.json 是空实现，换成真实实现

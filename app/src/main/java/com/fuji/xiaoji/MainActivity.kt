@@ -25,6 +25,7 @@ import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.assistant.Assistant
 import com.fuji.xiaoji.assistant.CommandCatalog
+import com.fuji.xiaoji.camera.HikCameraActivity
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.web.WebActivity
@@ -95,6 +96,9 @@ class MainActivity : AppCompatActivity() {
                 refresh()
                 requestMicIfNeeded { requestCallIfNeeded() }
             }.start()
+        }
+        findViewById<MaterialButton>(R.id.open_camera).setOnClickListener {
+            startActivity(Intent(this, HikCameraActivity::class.java))
         }
         findViewById<MaterialButton>(R.id.check_update).setOnClickListener {
             UpdateManager.checkAndPrompt(this, silent = false)

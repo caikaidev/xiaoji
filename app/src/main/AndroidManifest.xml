@@ -14,6 +14,9 @@
     <!-- 唤醒后的听写与回应播报走讯飞在线接口 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 语音指令打电话：在本机通讯录查号码后直接拨出；没有权限时降级为打开拨号盘 -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- 唤醒时短震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -24,6 +27,14 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         tools:node="remove" />
+
+    <!-- 语音指令拉起白名单里的 App：Android 11+ 需要声明才能查到已安装的 App -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".XiaojiApp"
@@ -54,6 +65,12 @@
             android:launchMode="singleTask"
             android:taskAffinity="com.fuji.xiaoji.voice"
             android:theme="@style/Theme.Xiaoji.VoicePanel" />
+
+        <!-- 内嵌网页 -->
+        <activity
+            android:name=".web.WebActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false" />
 
         <service
             android:name=".service.XiaojiService"

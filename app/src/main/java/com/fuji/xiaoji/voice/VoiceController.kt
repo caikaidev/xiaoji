@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.fuji.xiaoji.voice.VoiceStateMachine.Action
 import com.fuji.xiaoji.voice.VoiceStateMachine.Event
 import com.fuji.xiaoji.voice.ui.VoicePanelPresenter
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +40,8 @@ object VoiceController {
         val lastWake: WakeInfo? = null,
         /** 最近一次识别出的文字。 */
         val lastQuery: String? = null,
+        /** 最近一次的回复（大模型解析后的提示语）。 */
+        val lastAnswer: String? = null,
         val error: String? = null,
     )
 
@@ -47,6 +51,10 @@ object VoiceController {
         val phase: Phase,
         val text: String = "",
         val error: String? = null,
+        /** 识别结果已交给 [queryHandler]，还在等回复。 */
+        val pending: Boolean = false,
+        /** [queryHandler] 的回复，显示在标题。 */
+        val answer: String? = null,
     ) {
         enum class Phase { REPLYING, LISTENING, DONE }
     }
@@ -54,7 +62,7 @@ object VoiceController {
     /** 当前讯飞配置摘要（密钥打码），首页调试区展示。 */
     val debugInfo: String get() = config.debugSummary()
 
-    /** 识别结果的去处，后续替换为服务端大模型（WebSocket）。 */
+    /** 识别结果的去处，由 [com.fuji.xiaoji.XiaojiApp] 设置为大模型助手。 */
     @Volatile var queryHandler: VoiceQueryHandler = VoiceQueryHandler.LOG_ONLY
 
     private val _state = MutableStateFlow(UiState())
@@ -66,6 +74,8 @@ object VoiceController {
     /** 麦克风音量（0–1），浮层动画用。 */
     private val _level = MutableStateFlow(0f)
     val level: StateFlow<Float> = _level.asStateFlow()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val handler: Handler by lazy {
         Handler(HandlerThread("xiaoji-voice").apply { start() }.looper)
@@ -337,13 +347,59 @@ object VoiceController {
     private fun finishRound(text: String?, error: String?) {
         val session = _panel.value?.session
         Timber.i("Voice round done: text=%s error=%s", text, error)
-        _panel.update { it?.copy(phase = PanelState.Phase.DONE, text = text.orEmpty(), error = error) }
-        if (text != null) {
-            _state.update { it.copy(lastQuery = text) }
-            runCatching { queryHandler.onQuery(text) }.onFailure { Timber.e(it, "Query handler failed") }
+        val hasQuery = !text.isNullOrBlank() && error == null
+        _panel.update {
+            it?.copy(phase = PanelState.Phase.DONE, text = text.orEmpty(), error = error, pending = hasQuery)
         }
-        // 结果展示一会儿后自动收起浮层（期间如果又被唤醒，会换成新一轮）
-        handler.postDelayed({ if (_panel.value?.session == session) _panel.value = null }, PANEL_LINGER_MS)
+        if (text != null) _state.update { it.copy(lastQuery = text) }
+        if (!hasQuery || session == null) {
+            closePanelLater(session, PANEL_LINGER_MS)
+            return
+        }
+        val responded = AtomicBoolean(false)
+        val respond: (VoiceAnswer) -> Unit = { answer ->
+            if (responded.compareAndSet(false, true)) handler.post { onAnswer(session, answer) }
+        }
+        try {
+            queryHandler.onQuery(text!!, respond)
+        } catch (t: Throwable) {
+            Timber.e(t, "Query handler failed")
+            respond(VoiceAnswer("处理失败：${t.message}"))
+        }
+        // 兜底：处理方迟迟不回复也要收起浮层
+        closePanelLater(session, ANSWER_TIMEOUT_MS)
+    }
+
+    /** 浮层显示回复，按需延迟执行动作；浮层已关闭或换成新一轮时丢弃。 */
+    private fun onAnswer(session: Int, answer: VoiceAnswer) {
+        val panel = _panel.value
+        if (answer.text.isNotBlank()) _state.update { it.copy(lastAnswer = answer.text) }
+        if (panel == null || panel.session != session || panel.phase != PanelState.Phase.DONE) {
+            Timber.i("Drop answer for closed panel: %s", answer.text)
+            return
+        }
+        _panel.value = panel.copy(pending = false, answer = answer.text.ifBlank { null })
+        val action = answer.action
+        if (action != null) {
+            handler.postDelayed({
+                if (_panel.value?.session != session) {
+                    Timber.i("Action cancelled by user: %s", answer.text)
+                    return@postDelayed
+                }
+                mainHandler.post {
+                    runCatching { action.run() }.onFailure { Timber.e(it, "Voice action failed") }
+                }
+                // 收起浮层，别挡住刚打开的页面
+                _panel.value = null
+            }, answer.actionDelayMs)
+        } else {
+            closePanelLater(session, PANEL_LINGER_MS)
+        }
+    }
+
+    /** 一段时间后收起浮层（期间如果又被唤醒，会换成新一轮，不受影响）。 */
+    private fun closePanelLater(session: Int?, delayMs: Long) {
+        handler.postDelayed({ if (_panel.value?.session == session) _panel.value = null }, delayMs)
     }
 
     private fun reportError(message: String) {
@@ -396,5 +452,6 @@ object VoiceController {
     private const val LISTEN_TIMEOUT_MS = 30_000L
     private const val FINAL_WAIT_MS = 4_000L
     private const val PANEL_LINGER_MS = 3_000L
+    private const val ANSWER_TIMEOUT_MS = 20_000L
     private const val RECOVER_DELAY_MS = 3_000L
 }

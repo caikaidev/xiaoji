@@ -3,15 +3,31 @@ package com.fuji.xiaoji.voice
 import timber.log.Timber
 
 /**
- * 用户说完一句话后，识别出的文字交给这里处理。
- * 后续接入服务端大模型（WebSocket）时，实现此接口并赋给 [VoiceController.queryHandler]。
+ * 用户说完一句话后，识别出的文字交给这里处理（现在由 [com.fuji.xiaoji.assistant.Assistant] 交给大模型解析成指令）。
+ * 实现此接口并赋给 [VoiceController.queryHandler]。
  */
 fun interface VoiceQueryHandler {
-    /** 在 voice 线程回调，耗时操作请自行切线程。 */
-    fun onQuery(text: String)
+    /**
+     * 在 voice 线程回调，耗时操作请自行切线程。处理完调用一次 [respond]（任意线程），浮层显示回复并执行动作；
+     * 浮层此时已被用户关掉则不执行动作。
+     */
+    fun onQuery(text: String, respond: (VoiceAnswer) -> Unit)
 
     companion object {
-        /** 默认实现：只记日志，首页和浮层会展示识别结果。 */
-        val LOG_ONLY = VoiceQueryHandler { text -> Timber.i("Voice query: %s", text) }
+        /** 默认实现：只记日志，浮层保持显示识别结果。 */
+        val LOG_ONLY = VoiceQueryHandler { text, respond ->
+            Timber.i("Voice query: %s", text)
+            respond(VoiceAnswer(""))
+        }
     }
 }
+
+/**
+ * 对一句话的回复。[text] 显示在浮层标题（为空时保持"我听到了"）；[action] 在 [actionDelayMs] 后于主线程执行，
+ * 延迟期间用户关掉浮层就取消（用于打电话前留出反悔时间）。
+ */
+class VoiceAnswer(
+    val text: String,
+    val action: Runnable? = null,
+    val actionDelayMs: Long = 0,
+)

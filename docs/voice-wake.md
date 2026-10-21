@@ -12,7 +12,7 @@
 
 流程：常驻服务里持续录音 → 听到"你好小集" → 短震动 + 弹出浮层动画（配置了回应语时先说回应语）→ 开始听写，浮层实时显示文字 →
 说完停顿 `iatVadEos` 毫秒结束；5 秒内没开口直接收起；单句最长 30 秒 → 显示识别结果 3 秒后关闭 → 回到等待唤醒。
-识别出的文字交给 `VoiceQueryHandler`，现在只记日志，后续接大模型 WebSocket。
+识别出的文字交给 `VoiceQueryHandler`，由大模型解析成指令并执行，浮层标题显示回复（见 [assistant.md](assistant.md)）。
 回应播放期间不听写，避免把自己的声音录进去。点浮层空白处或按返回键可取消。
 首页"语音助手"显示当前状态、最近一次唤醒和最近一次识别结果。
 
@@ -27,7 +27,7 @@
 | `XfAuth` | 讯飞 WebSocket 接口的 HMAC-SHA256 签名（有单测） |
 | `XfIatClient` / `IatResult` | 流式听写，动态修正结果拼接（有单测） |
 | `XfTtsClient` / `ReplyPlayer` | 合成回应语、缓存 PCM、播放；失败时提示音 |
-| `VoiceQueryHandler` | 识别结果的出口，后续接大模型 |
+| `VoiceQueryHandler` | 识别结果的出口，回复和动作交回浮层；实现见 `assistant/Assistant` |
 | `ui/VoicePanelPresenter` | 决定浮层怎么弹：前台用页面，后台用悬浮窗，锁屏用页面 + 全屏通知；不在前台时通知栏同步显示 |
 | `ui/VoicePanelActivity` / `ui/VoicePanelBinder` / `ui/VoiceWaveView` | 唤醒浮层和随音量变化的动画 |
 | `AikitEngine` | 讯飞 SDK 封装：授权、加载唤醒词、唤醒会话 |

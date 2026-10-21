@@ -5,6 +5,8 @@ import android.os.Build
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.FoundationConfig
 import com.fuji.foundation.update.UpdateConfig
+import com.fuji.xiaoji.assistant.Assistant
+import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
 
 class XiaojiApp : Application() {
@@ -24,6 +26,9 @@ class XiaojiApp : Application() {
                 ),
             )
         )
+        // 识别出的话交给大模型解析成指令并执行
+        Assistant.init(this)
+        VoiceController.queryHandler = Assistant
         Timber.i("Xiaoji started: v%s(%d) %s %s",
             BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.MANUFACTURER, Build.MODEL)
     }

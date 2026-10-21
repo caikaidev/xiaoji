@@ -21,6 +21,7 @@ import com.fuji.foundation.permission.PermissionGuide
 import com.fuji.foundation.permission.PermissionState
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.update.UpdateManager
+import com.fuji.xiaoji.camera.HikCameraActivity
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.voice.VoiceController
 import com.google.android.material.button.MaterialButton
@@ -70,6 +71,9 @@ class MainActivity : AppCompatActivity() {
                 refresh()
                 requestMicIfNeeded()
             }.start()
+        }
+        findViewById<MaterialButton>(R.id.open_camera).setOnClickListener {
+            startActivity(Intent(this, HikCameraActivity::class.java))
         }
         findViewById<MaterialButton>(R.id.check_update).setOnClickListener {
             UpdateManager.checkAndPrompt(this, silent = false)

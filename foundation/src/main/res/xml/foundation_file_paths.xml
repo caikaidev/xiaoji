@@ -3,4 +3,11 @@
     <external-files-path
         name="foundation_downloads"
         path="Download/" />
+    <!-- 日志导出 / 分享 -->
+    <external-files-path
+        name="foundation_logs"
+        path="logs/" />
+    <files-path
+        name="foundation_logs_internal"
+        path="logs/" />
 </paths>

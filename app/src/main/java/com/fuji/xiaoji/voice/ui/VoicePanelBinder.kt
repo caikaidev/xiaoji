@@ -42,9 +42,10 @@ internal class VoicePanelBinder(root: View, onClose: () -> Unit) {
                 when {
                     panel.error != null -> R.string.voice_panel_failed
                     panel.text.isEmpty() -> R.string.voice_panel_no_speech
+                    panel.pending -> R.string.voice_panel_thinking
                     else -> R.string.voice_panel_heard
                 },
-            )
+            ).let { default -> panel.answer ?: default }
         }
 
         fun textOf(context: Context, panel: PanelState): String = when (panel.phase) {

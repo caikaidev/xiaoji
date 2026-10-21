@@ -21,7 +21,8 @@ val localProperties = Properties().apply {
 fun buildValue(key: String, default: String = ""): String =
     providers.gradleProperty(key).orNull
         ?: localProperties.getProperty(key)
-        ?: System.getenv(key.uppercase().replace('.', '_'))
+        // CI 里未配置的变量会以空串传进来，视为未设置
+        ?: System.getenv(key.uppercase().replace('.', '_'))?.takeIf { it.isNotBlank() }
         ?: default
 
 android {
@@ -56,6 +57,11 @@ android {
         buildConfigField("String", "VOICE_REPLY_TEXT", "\"${buildValue("xiaoji.voice.replyText", "")}\"")
         buildConfigField("String", "VOICE_TTS_VOICE", "\"${buildValue("xiaoji.voice.ttsVoice", "xiaoyan")}\"")
         buildConfigField("int", "VOICE_IAT_VAD_EOS", buildValue("xiaoji.voice.iatVadEos", "1000"))
+        // 大模型（先直连 Gemini 跑通流程，以后换服务端 WebSocket）：密钥同样不进仓库，CI 用 XIAOJI_GEMINI_APIKEY 注入。
+        // 国内网络访问不了 Google 时，baseUrl 换成可用的中转地址（路径格式与官方一致）
+        buildConfigField("String", "GEMINI_API_KEY", "\"${buildValue("xiaoji.gemini.apiKey")}\"")
+        buildConfigField("String", "GEMINI_MODEL", "\"${buildValue("xiaoji.gemini.model", "gemini-2.5-flash")}\"")
+        buildConfigField("String", "GEMINI_BASE_URL", "\"${buildValue("xiaoji.gemini.baseUrl", "https://generativelanguage.googleapis.com")}\"")
     }
 
     signingConfigs {

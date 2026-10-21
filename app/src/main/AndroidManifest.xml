@@ -14,6 +14,9 @@
     <!-- 唤醒后的听写与回应播报走讯飞在线接口 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 语音指令打电话：在本机通讯录查号码后直接拨出；没有权限时降级为打开拨号盘 -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- 唤醒时短震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -28,13 +31,18 @@
     <!-- 海康车载终端 SDK（hiksdk.aar）声明 minSdk 30；小集仍支持 26，低版本在进入摄像头页面时提示不支持 -->
     <uses-sdk tools:overrideLibrary="com.hikauto.sdk" />
 
-    <!-- Android 11+ 包可见性：SDK 要 bindService 到海康本机服务，不声明会绑定失败 -->
     <queries>
+        <!-- Android 11+ 包可见性：SDK 要 bindService 到海康本机服务，不声明会绑定失败 -->
         <package android:name="com.hikauto.device.server" />
         <package android:name="com.hikauto.record" />
         <package android:name="com.hikauto.videoplayback" />
         <intent>
             <action android:name="com.hikauto.sdk.camera.bindCamera" />
+        </intent>
+        <!-- 语音指令拉起白名单里的 App：需要查到已安装 App 的启动页 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -68,6 +76,11 @@
             android:taskAffinity="com.fuji.xiaoji.voice"
             android:theme="@style/Theme.Xiaoji.VoicePanel" />
 
+        <!-- 内嵌网页 -->
+        <activity
+            android:name=".web.WebActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false" />
         <!-- 海康摄像头预览：配置变化不重建，避免 Surface 被销毁重建导致 HDS 重启会话 -->
         <activity
             android:name=".camera.HikCameraActivity"

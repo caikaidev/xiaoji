@@ -23,3 +23,9 @@
 # 讯飞 AIKit：JNI 回调与反射依赖类名，整体保留
 -keep class com.iflytek.aikit.** { *; }
 -dontwarn com.iflytek.aikit.**
+
+# 海康车载终端 SDK：AIDL 接口与 Parcelable 依赖类名，整体保留；摄像头页面会反射读取 HikCameraManager 的内部状态
+-keep class com.hikauto.** { *; }
+-keep class com.hikvision.** { *; }
+-dontwarn com.hikauto.**
+-dontwarn com.hikvision.**

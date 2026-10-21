@@ -28,6 +28,8 @@ Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 | 后台运行（电池优化） | `isIgnoringBatteryOptimizations` | 申请忽略电池优化，失败退回列表页 |
 | 自启动 | 小米 AppOps 10008、vivo 权限管家；其余 ROM 无接口 | 各 ROM 自启动管理页 |
 | 后台弹出页面（新增） | 小米 AppOps 10021、vivo 权限管家；其余 ROM 用 `canDrawOverlays` | 小米/vivo 权限编辑页，其余为悬浮窗设置 |
+| 悬浮窗（新增） | `canDrawOverlays` | 系统"显示在其他应用上层"设置页 |
+| 锁屏显示（新增） | 小米 AppOps 10020、vivo 权限管家；其余 ROM 无此项，视为已开启 | 小米/vivo 权限编辑页 |
 
 无法检测的项（`UNKNOWN`）引导后询问用户"已开启"，确认后不再提醒；`PermissionGuide.resetConfirmations` 可重置。
 所有跳转最终兜底到应用详情页。

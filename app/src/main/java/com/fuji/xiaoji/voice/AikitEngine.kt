@@ -11,6 +11,7 @@ import com.iflytek.aikit.core.AiStatus
 import com.iflytek.aikit.core.AuthListener
 import com.iflytek.aikit.core.BaseLibrary
 import com.iflytek.aikit.core.ErrType
+import com.iflytek.aikit.core.LogLvl
 import timber.log.Timber
 import java.io.File
 
@@ -54,6 +55,12 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
             callback.onAuth(code)
         })
         helper.registerListener(config.wakeAbility, wakeListener)
+        // SDK 自身日志写到应用日志旁边（Android/data/<包名>/files/logs/aikit），release 包也能导出排查
+        context.getExternalFilesDir(null)?.let { dir ->
+            val logFile = File(dir, "logs/aikit/aee.log").apply { parentFile?.mkdirs() }
+            val ret = runCatching { helper.setLogInfo(LogLvl.DEBUG, 1, logFile.absolutePath) }.getOrDefault(-1)
+            Timber.i("AIKit log -> %s (%d)", logFile, ret)
+        }
         val params = BaseLibrary.Params.builder()
             .appId(config.appId)
             .apiKey(config.apiKey)
@@ -75,7 +82,15 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
         if (ret != 0) return "加载唤醒词失败（$ret）"
         ret = helper.specifyDataSet(config.wakeAbility, KEY_WORD, intArrayOf(0))
         if (ret != 0) return "指定唤醒词失败（$ret）"
+        Timber.i("Keyword loaded from %s", keywordFile)
         return null
+    }
+
+    /** 重新加载唤醒词（会话需已停止）。 */
+    fun reloadKeyword(keywordFile: File): String? {
+        val ret = AiHelper.getInst().unLoadData(config.wakeAbility, KEY_WORD, 0)
+        Timber.i("Keyword unloaded (%d)", ret)
+        return loadKeyword(keywordFile)
     }
 
     fun startWake(): String? {

@@ -13,8 +13,12 @@
     <string name="foundation_perm_battery_message">请将应用设置为“不优化电池使用 / 无限制”，避免系统在后台关闭应用。</string>
     <string name="foundation_perm_autostart_title">开启自启动</string>
     <string name="foundation_perm_autostart_message">请在系统设置中允许应用自启动，保证开机或被系统清理后能自动恢复运行。</string>
+    <string name="foundation_perm_overlay_title">允许悬浮窗</string>
+    <string name="foundation_perm_overlay_message">请允许应用“悬浮窗 / 显示在其他应用上层”，保证应用在后台时也能在当前界面上弹出提示。</string>
     <string name="foundation_perm_popup_title">允许后台弹出页面</string>
     <string name="foundation_perm_popup_message">请允许应用“后台弹出界面 / 显示在其他应用上层”，保证应用在后台时也能及时弹出提醒页面。</string>
+    <string name="foundation_perm_lockscreen_title">允许锁屏显示</string>
+    <string name="foundation_perm_lockscreen_message">请在应用权限中开启“锁屏显示”，保证手机锁屏时也能弹出页面。</string>
     <string name="foundation_perm_open_failed">无法自动打开设置页面，请手动在系统设置中开启</string>
 
     <!-- 检查更新 -->

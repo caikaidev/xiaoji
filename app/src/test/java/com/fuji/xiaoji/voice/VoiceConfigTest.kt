@@ -9,7 +9,7 @@ class VoiceConfigTest {
 
     @Test
     fun mask_keepsOnlyEdgesAndLength() {
-        assertEquals("2f2e…614f（长度 32）", VoiceConfig.mask("2f2e6a0d6a66f41ad4b0ddc39c96614f"))
+        assertEquals("0123…cdef（长度 32）", VoiceConfig.mask("0123456789abcdef0123456789abcdef"))
     }
 
     @Test
@@ -20,18 +20,25 @@ class VoiceConfigTest {
 
     @Test
     fun clean_stripsWhitespaceAndQuotes() {
-        assertEquals("f5f7e706", VoiceConfig.clean(" f5f7e706\n"))
-        assertEquals("f5f7e706", VoiceConfig.clean("\"f5f7e706\""))
-        assertEquals("f5f7e706", VoiceConfig.clean("'f5f7e706'"))
+        assertEquals("a1b2c3d4", VoiceConfig.clean(" a1b2c3d4\n"))
+        assertEquals("a1b2c3d4", VoiceConfig.clean("\"a1b2c3d4\""))
+        assertEquals("a1b2c3d4", VoiceConfig.clean("'a1b2c3d4'"))
     }
 
     @Test
     fun debugSummary_neverContainsFullSecrets() {
-        val key = "2f2e6a0d6a66f41ad4b0ddc39c96614f"
-        val secret = "NGVmOTUxY2Y2ZTUxZWVkOGQ5YzM2ODg2"
-        val summary = VoiceConfig("f5f7e706", key, secret, "e867a88f2", "你好小集", 900).debugSummary()
-        assertTrue(summary.contains("f5f7e706"))
+        val key = "0123456789abcdef0123456789abcdef"
+        val secret = "U2VjcmV0U2VjcmV0U2VjcmV0U2VjcmV0"
+        val summary = VoiceConfig("a1b2c3d4", key, secret, "e867a88f2", "你好小集", 900).debugSummary()
+        assertTrue(summary.contains("a1b2c3d4"))
         assertFalse(summary.contains(key))
         assertFalse(summary.contains(secret))
+    }
+
+    @Test
+    fun debugSummary_showsReplyOffWhenBlank() {
+        val config = VoiceConfig("a1b2c3d4", "k", "s", "e867a88f2", "你好小集", 900)
+        assertTrue(config.debugSummary().contains("回应：关闭"))
+        assertTrue(config.copy(replyText = "在呢").debugSummary().contains("回应：在呢"))
     }
 }

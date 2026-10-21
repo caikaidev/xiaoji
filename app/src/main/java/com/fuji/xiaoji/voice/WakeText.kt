@@ -15,6 +15,17 @@ object WakeText {
     data class WakeResult(val keyword: String?, val score: Int?)
 
     /**
+     * 唤醒结果是否来自我们加载的唤醒词。讯飞资源包自带一套 Demo 唤醒词（"你好小迪"），
+     * 自定义唤醒词没生效时 SDK 会按它唤醒；结果里没有唤醒词时视为匹配。
+     */
+    fun matchesKeyword(result: WakeResult, keyword: String): Boolean {
+        val actual = result.keyword ?: return true
+        return normalize(actual) == normalize(keyword)
+    }
+
+    private fun normalize(text: String): String = text.filter { it.isLetter() }
+
+    /**
      * 唤醒词文件（UTF-8）：`唤醒词;nCM:门限;`。讯飞要求文件中不能出现阿拉伯数字（门限值除外），
      * 门限同时也通过会话参数设置，以参数为准。
      */

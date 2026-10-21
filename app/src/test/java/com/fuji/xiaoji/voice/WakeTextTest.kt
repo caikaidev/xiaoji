@@ -1,6 +1,8 @@
 package com.fuji.xiaoji.voice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WakeTextTest {
@@ -43,5 +45,13 @@ class WakeTextTest {
     fun parseWake_nonJson_returnsEmpty() {
         assertEquals(WakeText.WakeResult(null, null), WakeText.parseWake("func_wake_up"))
         assertEquals(WakeText.WakeResult(null, null), WakeText.parseWake("{oops"))
+    }
+
+    @Test
+    fun matchesKeyword_ignoresPunctuationAndRejectsDemoWord() {
+        assertTrue(WakeText.matchesKeyword(WakeText.WakeResult("你好小集", 1341), "你好小集"))
+        assertTrue(WakeText.matchesKeyword(WakeText.WakeResult(" 你好，小集 ", 1341), "你好小集"))
+        assertTrue(WakeText.matchesKeyword(WakeText.WakeResult(null, 1341), "你好小集"))
+        assertFalse(WakeText.matchesKeyword(WakeText.WakeResult("你好小迪", 1326), "你好小集"))
     }
 }

@@ -162,7 +162,7 @@ class MainActivity : AppCompatActivity() {
                 wake.score?.toString() ?: "-",
                 wake.count,
             )
-        }
+        } + state.lastQuery?.let { "\n" + getString(R.string.voice_query_last, it) }.orEmpty()
     }
 
     private fun refresh() {
@@ -178,7 +178,9 @@ class MainActivity : AppCompatActivity() {
         BackgroundPermission.NOTIFICATION -> R.string.perm_notification
         BackgroundPermission.BATTERY_OPTIMIZATION -> R.string.perm_battery
         BackgroundPermission.AUTO_START -> R.string.perm_autostart
+        BackgroundPermission.OVERLAY -> R.string.perm_overlay
         BackgroundPermission.BACKGROUND_POPUP -> R.string.perm_popup
+        BackgroundPermission.LOCK_SCREEN -> R.string.perm_lockscreen
     }
 
     private fun labelOf(state: PermissionState) = when (state) {

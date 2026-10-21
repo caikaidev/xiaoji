@@ -19,7 +19,7 @@ data class AssistantConfig(
     companion object {
         fun fromBuild() = AssistantConfig(
             geminiApiKey = VoiceConfig.clean(BuildConfig.GEMINI_API_KEY),
-            geminiModel = VoiceConfig.clean(BuildConfig.GEMINI_MODEL).ifEmpty { "gemini-2.5-flash" },
+            geminiModel = VoiceConfig.clean(BuildConfig.GEMINI_MODEL).ifEmpty { "gemini-3.8-flash" },
             geminiBaseUrl = VoiceConfig.clean(BuildConfig.GEMINI_BASE_URL).ifEmpty { "https://generativelanguage.googleapis.com" },
         )
     }

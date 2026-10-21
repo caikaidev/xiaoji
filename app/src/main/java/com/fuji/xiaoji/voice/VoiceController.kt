@@ -101,7 +101,6 @@ object VoiceController {
     private var starting = false
     private var dataLoaded = false
     private var wakeCount = 0
-    private var keywordReloads = 0
 
     /**
      * 启动语音（幂等）。[micAllowed] 为 false 表示前台服务没有拿到麦克风类型（Android 14+ 后台拉起），
@@ -181,8 +180,9 @@ object VoiceController {
             handler.post {
                 if (machine.state != VoiceStateMachine.State.WaitingWake) return@post
                 if (!WakeText.matchesKeyword(result, config.keyword)) {
-                    onForeignKeyword(result)
-                    return@post
+                    // 资源自带的 Demo 唤醒词"你好小迪"（iresid 1）。实测自定义唤醒词常常只在加载后的第一个会话生效，
+                    // 之后用户说"你好小集"也只会命中"你好小迪"，忽略它就彻底叫不醒，所以同样算作唤醒
+                    Timber.w("Wake by demo keyword %s (expect %s)", result.keyword, config.keyword)
                 }
                 wakeCount++
                 _state.update {
@@ -195,21 +195,6 @@ object VoiceController {
         override fun onEngineError(code: Int, message: String) {
             handler.post { dispatch(Event.Error("${describe(code)}（$code）$message")) }
         }
-    }
-
-    /**
-     * 唤醒结果不是我们的唤醒词：说明自定义唤醒词没生效，SDK 在用资源包自带的 Demo 唤醒词。
-     * 不算唤醒，重新加载唤醒词并重启会话；重载次数有限，避免反复重试。
-     */
-    private fun onForeignKeyword(result: WakeText.WakeResult) {
-        val engine = engine ?: return
-        Timber.w("Ignore wake by foreign keyword %s (expect %s)", result.keyword, config.keyword)
-        engine.stopWake()
-        if (keywordReloads < MAX_KEYWORD_RELOADS) {
-            keywordReloads++
-            engine.reloadKeyword(AikitResources.keywordFile(appContext))?.let { Timber.w("Reload keyword failed: %s", it) }
-        }
-        engine.startWake()?.let { dispatch(Event.Error(it)) }
     }
 
     private fun onAuthResult(code: Int) {
@@ -266,14 +251,7 @@ object VoiceController {
         val engine = engine
         for (action in actions) {
             when (action) {
-                Action.StartWake -> {
-                    val error = engine?.startWake()
-                    if (error != null) {
-                        dispatch(Event.Error(error))
-                        return
-                    }
-                    setStatus(Status.WAITING_WAKE)
-                }
+                Action.StartWake -> startWake(0)
                 Action.StopWake -> engine?.stopWake()
                 is Action.ShowPanel -> showPanel(action.session)
                 is Action.PlayReply -> playReply(action.session)
@@ -285,6 +263,29 @@ object VoiceController {
                 Action.ClosePanel -> _panel.value = null
                 is Action.ReportError -> reportError(action.message)
             }
+        }
+    }
+
+    /**
+     * 启动唤醒会话。上一轮刚结束（尤其是刚拉起别的 App）时 SDK 偶尔还没释放会话，start 会失败（如 10005），
+     * 所以先静默重试几次，再重置唤醒引擎，都不行才报错（报错后仍会自动恢复）。
+     */
+    private fun startWake(attempt: Int) {
+        val engine = engine ?: return
+        if (!active || machine.state != VoiceStateMachine.State.WaitingWake) return
+        if (attempt == START_RETRY_DELAYS_MS.size) {
+            engine.resetWake(AikitResources.keywordFile(appContext))?.let { Timber.w("Reset wake failed: %s", it) }
+        }
+        val error = engine.startWake()
+        if (error == null) {
+            if (attempt > 0) Timber.i("Wake session started after %d retries", attempt)
+            setStatus(Status.WAITING_WAKE)
+            return
+        }
+        if (attempt < START_RETRY_DELAYS_MS.size) {
+            handler.postDelayed({ startWake(attempt + 1) }, START_RETRY_DELAYS_MS[attempt])
+        } else {
+            dispatch(Event.Error(error))
         }
     }
 
@@ -447,11 +448,12 @@ object VoiceController {
     }
 
     // 参考主流语音助手：唤醒后约 5 秒没开口就收起，单句最长 30 秒（讯飞听写上限 60 秒）
-    private const val MAX_KEYWORD_RELOADS = 3
     private const val NO_SPEECH_TIMEOUT_MS = 5_000L
     private const val LISTEN_TIMEOUT_MS = 30_000L
     private const val FINAL_WAIT_MS = 4_000L
     private const val PANEL_LINGER_MS = 3_000L
     private const val ANSWER_TIMEOUT_MS = 20_000L
+    /** 启动唤醒失败后的静默重试间隔；用完后重置引擎再试最后一次。 */
+    private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
 }

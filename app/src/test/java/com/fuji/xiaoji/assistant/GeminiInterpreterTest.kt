@@ -2,6 +2,7 @@ package com.fuji.xiaoji.assistant
 
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class GeminiInterpreterTest {
@@ -29,5 +30,29 @@ class GeminiInterpreterTest {
     @Test(expected = IOException::class)
     fun outputText_blockedResponse_throws() {
         GeminiInterpreter.outputText("""{"promptFeedback":{"blockReason":"SAFETY"}}""")
+    }
+
+    @Test
+    fun pickFlashModel_latestStableFlash() {
+        fun model(name: String, vararg methods: String) =
+            """{"name":"models/$name","supportedGenerationMethods":[${methods.joinToString(",") { "\"$it\"" }}]}"""
+        val body = """{"models":[
+            ${model("gemini-2.5-flash", "generateContent")},
+            ${model("gemini-3.8-flash", "generateContent", "countTokens")},
+            ${model("gemini-3.10-flash-lite", "generateContent")},
+            ${model("gemini-3.9-flash-preview", "generateContent")},
+            ${model("gemini-3.8-pro", "generateContent")},
+            ${model("gemini-3.10-flash", "embedContent")},
+            ${model("gemini-3.9-flash-image", "generateContent")}
+        ]}"""
+        assertEquals("gemini-3.8-flash", GeminiInterpreter.pickFlashModel(body))
+        assertNull(GeminiInterpreter.pickFlashModel("""{"models":[]}"""))
+    }
+
+    @Test
+    fun errorMessage_fromErrorBody() {
+        val body = """{"error":{"code":404,"message":"models/gemini-2.5-flash is not found for API version v1beta","status":"NOT_FOUND"}}"""
+        assertEquals("models/gemini-2.5-flash is not found for API version v1beta", GeminiInterpreter.errorMessage(body))
+        assertNull(GeminiInterpreter.errorMessage("<html>Not Found</html>"))
     }
 }

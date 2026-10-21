@@ -86,13 +86,6 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
         return null
     }
 
-    /** 重新加载唤醒词（会话需已停止）。 */
-    fun reloadKeyword(keywordFile: File): String? {
-        val ret = AiHelper.getInst().unLoadData(config.wakeAbility, KEY_WORD, 0)
-        Timber.i("Keyword unloaded (%d)", ret)
-        return loadKeyword(keywordFile)
-    }
-
     /** 启动唤醒会话；返回 null 表示成功，否则为错误描述（含 SDK 错误码）。 */
     fun startWake(): String? {
         if (wakeHandle != null) return null

@@ -61,4 +61,15 @@
     <string name="perm_mic_open_settings">打开设置</string>
     <string name="section_camera">海康摄像头</string>
     <string name="action_open_camera">打开摄像头画面</string>
+    <string name="action_diagnostics">诊断与调试</string>
+    <string name="diagnostics_back">返回首页</string>
+    <string name="diagnostics_events">语音诊断（最近事件）</string>
+    <string name="diagnostics_refresh">刷新诊断记录</string>
+    <string name="diagnostics_export">导出语音诊断</string>
+    <string name="diagnostics_exporting">正在整理诊断…</string>
+    <string name="diagnostics_export_hint">导出设备信息、语音状态及分阶段事件，不包含录音、识别原文、联系人或密钥。完整 SDK 原始日志仍保留在设备上。</string>
+    <string name="diagnostics_export_failed">诊断导出失败，请重试</string>
+    <string name="diagnostics_action_failed">指令执行失败，请检查权限或目标应用</string>
+    <string name="diagnostics_empty">暂无诊断事件，使用语音后点击刷新。</string>
 </resources>
+

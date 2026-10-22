@@ -7,6 +7,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import com.fuji.xiaoji.diagnostics.VoiceDiagnostics
+import com.fuji.xiaoji.diagnostics.VoiceTraceJournal.Stage
 import com.fuji.xiaoji.voice.VoiceStateMachine.Action
 import com.fuji.xiaoji.voice.VoiceStateMachine.Event
 import com.fuji.xiaoji.voice.ui.VoicePanelPresenter
@@ -59,7 +61,7 @@ object VoiceController {
         enum class Phase { REPLYING, LISTENING, DONE }
     }
 
-    /** 当前讯飞配置摘要（密钥打码），首页调试区展示。 */
+    /** 当前讯飞配置摘要（密钥打码），诊断页展示。 */
     val debugInfo: String get() = config.debugSummary()
 
     /** 识别结果的去处，由 [com.fuji.xiaoji.XiaojiApp] 设置为大模型助手。 */
@@ -101,6 +103,20 @@ object VoiceController {
     private var starting = false
     private var dataLoaded = false
     private var wakeCount = 0
+    private var diagnosticStart = 0
+    private var wakeDiagnosticSession: Int? = null
+
+    /** 只写日志：等待唤醒属于启动批次，听写 / 回应属于对应轮次。 */
+    private fun diagnosticSession(): Int? = when (val current = machine.state) {
+        is VoiceStateMachine.State.Replying -> current.session
+        is VoiceStateMachine.State.Listening -> current.session
+        else -> null
+    }
+
+    private fun diagnostic(stage: Stage, event: String, session: Int? = diagnosticSession(), code: Int? = null) {
+        val journal = VoiceDiagnostics.journal
+        journal.record(session?.let(journal::session) ?: journal.startup(diagnosticStart), stage, event, code)
+    }
 
     /**
      * 启动语音（幂等）。[micAllowed] 为 false 表示前台服务没有拿到麦克风类型（Android 14+ 后台拉起），
@@ -114,6 +130,7 @@ object VoiceController {
 
     fun stop() {
         handler.post {
+            diagnostic(Stage.SESSION, "service_stop")
             active = false
             execute(machine.handle(Event.Stop))
             audio?.stop()
@@ -126,6 +143,7 @@ object VoiceController {
     /** 用户关闭浮层。 */
     fun cancelPanel() {
         handler.post {
+            diagnostic(Stage.SESSION, "user_cancel", _panel.value?.session)
             if (_panel.value?.phase == PanelState.Phase.DONE) {
                 _panel.value = null
             } else {
@@ -136,6 +154,7 @@ object VoiceController {
 
     private fun doStart(micAllowed: Boolean) {
         if (!config.isConfigured) {
+            diagnostic(Stage.INIT, "missing_config")
             Timber.w("iFlytek credentials not configured, voice disabled")
             setStatus(Status.NOT_CONFIGURED)
             return
@@ -143,10 +162,12 @@ object VoiceController {
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
+            diagnostic(Stage.RECORDING, "permission_missing")
             setStatus(Status.NO_PERMISSION)
             return
         }
         if (!micAllowed) {
+            diagnostic(Stage.RECORDING, "foreground_mic_unavailable")
             setStatus(Status.NO_MIC_ACCESS)
             return
         }
@@ -156,6 +177,9 @@ object VoiceController {
             ensureAudio()
             return
         }
+        wakeDiagnosticSession = null
+        diagnosticStart++
+        diagnostic(Stage.INIT, "begin")
         starting = true
         setStatus(Status.PREPARING)
         Timber.i("Voice config:\n%s", config.debugSummary())
@@ -163,8 +187,10 @@ object VoiceController {
             val workDir = AikitResources.prepare(appContext, config.keyword, config.wakeThreshold)
             if (reply == null) reply = ReplyPlayer(appContext, XfTtsClient(http, config), config.ttsVoice)
             val engine = engine ?: AikitEngine(config, engineCallback).also { engine = it }
+            diagnostic(Stage.AUTH, "begin")
             engine.init(appContext, workDir)
         } catch (t: Throwable) {
+            diagnostic(Stage.INIT, "failure")
             Timber.e(t, "Voice prepare failed")
             starting = false
             reportError("语音初始化失败：${t.message}")
@@ -189,16 +215,22 @@ object VoiceController {
                     it.copy(lastWake = WakeInfo(System.currentTimeMillis(), result.keyword, result.score, wakeCount))
                 }
                 dispatch(Event.Wake)
+                diagnostic(Stage.WAKE,
+                    if (WakeText.matchesKeyword(result, config.keyword)) "matched" else "demo_fallback")
             }
         }
 
         override fun onEngineError(code: Int, message: String) {
-            handler.post { dispatch(Event.Error("${describe(code)}（$code）$message")) }
+            handler.post {
+                diagnostic(Stage.WAKE, "engine_failure", code = code)
+                dispatch(Event.Error("${describe(code)}（$code）$message"))
+            }
         }
     }
 
     private fun onAuthResult(code: Int) {
         starting = false
+        diagnostic(Stage.AUTH, if (code == 0) "success" else "failure", code = code)
         if (code != 0) {
             reportError("讯飞授权失败（$code）：${describe(code)}")
             return
@@ -207,9 +239,11 @@ object VoiceController {
         if (!dataLoaded) {
             val error = engine?.loadKeyword(AikitResources.keywordFile(appContext))
             if (error != null) {
+                diagnostic(Stage.RESOURCE, "failure", code = VoiceDiagnostics.errorCode(error))
                 reportError(error)
                 return
             }
+            diagnostic(Stage.RESOURCE, "loaded")
             dataLoaded = true
             if (config.replyText.isNotBlank()) reply?.prefetch(config.replyText)
         }
@@ -219,10 +253,21 @@ object VoiceController {
 
     private fun ensureAudio() {
         if (audio?.isRunning == true) return
+        diagnostic(Stage.RECORDING, "start_requested")
+        var firstFrame = true
         audio = AudioCapture(
             effects = AudioCapture.Effects(config.noiseSuppressor, config.echoCanceler, config.autoGain),
-            onAudio = { pcm -> handler.post { onAudio(pcm) } },
-            onError = { message -> handler.post { dispatch(Event.Error(message)) } },
+            onAudio = { pcm -> handler.post {
+                if (firstFrame) {
+                    diagnostic(Stage.RECORDING, "first_frame")
+                    firstFrame = false
+                }
+                onAudio(pcm)
+            } },
+            onError = { message -> handler.post {
+                diagnostic(Stage.RECORDING, "failure", code = VoiceDiagnostics.errorCode(message))
+                dispatch(Event.Error(message))
+            } },
         ).also { it.start() }
     }
 
@@ -232,7 +277,10 @@ object VoiceController {
         when (machine.state) {
             VoiceStateMachine.State.WaitingWake -> {
                 val engine = engine ?: return
-                if (engine.isWaking) engine.write(pcm)?.let { dispatch(Event.Error(it)) }
+                if (engine.isWaking) engine.write(pcm)?.let {
+                    diagnostic(Stage.WAKE, "write_failure", code = VoiceDiagnostics.errorCode(it))
+                    dispatch(Event.Error(it))
+                }
             }
             is VoiceStateMachine.State.Listening -> {
                 _level.value = rms(pcm)
@@ -243,6 +291,19 @@ object VoiceController {
     }
 
     private fun dispatch(event: Event) {
+        // 听写事件显式携带原始 session；过期超时 / 回调单独标记，避免误判成当前轮失败。
+        when (event) {
+            is Event.ListenError -> diagnostic(Stage.IAT,
+                if (machine.state == VoiceStateMachine.State.Listening(event.session)) "failure" else "stale_error",
+                event.session, VoiceDiagnostics.errorCode(event.message))
+            is Event.ListenTimeout -> diagnostic(Stage.IAT,
+                if (machine.state == VoiceStateMachine.State.Listening(event.session)) "timeout" else "stale_timeout",
+                event.session)
+            is Event.Final -> diagnostic(Stage.IAT,
+                if (machine.state != VoiceStateMachine.State.Listening(event.session)) "stale_final"
+                else if (event.text.isBlank()) "empty_result" else "final_result", event.session)
+            else -> Unit
+        }
         Timber.d("Voice event %s in %s", event, machine.state)
         execute(machine.handle(event, LISTEN_TIMEOUT_MS))
     }
@@ -273,15 +334,22 @@ object VoiceController {
     private fun startWake(attempt: Int) {
         val engine = engine ?: return
         if (!active || machine.state != VoiceStateMachine.State.WaitingWake) return
+        diagnostic(Stage.WAKE_START, if (attempt == 0) "begin" else "retry", wakeDiagnosticSession)
         if (attempt == START_RETRY_DELAYS_MS.size) {
-            engine.resetWake(AikitResources.keywordFile(appContext))?.let { Timber.w("Reset wake failed: %s", it) }
+            diagnostic(Stage.WAKE_START, "reset_engine", wakeDiagnosticSession)
+            engine.resetWake(AikitResources.keywordFile(appContext))?.let {
+                diagnostic(Stage.WAKE_START, "reset_failure", wakeDiagnosticSession, code = VoiceDiagnostics.errorCode(it))
+                Timber.w("Reset wake failed: %s", it)
+            }
         }
         val error = engine.startWake()
         if (error == null) {
+            diagnostic(Stage.WAKE_START, "success", wakeDiagnosticSession)
             if (attempt > 0) Timber.i("Wake session started after %d retries", attempt)
             setStatus(Status.WAITING_WAKE)
             return
         }
+        diagnostic(Stage.WAKE_START, "failure", wakeDiagnosticSession, code = VoiceDiagnostics.errorCode(error))
         if (attempt < START_RETRY_DELAYS_MS.size) {
             handler.postDelayed({ startWake(attempt + 1) }, START_RETRY_DELAYS_MS[attempt])
         } else {
@@ -290,6 +358,8 @@ object VoiceController {
     }
 
     private fun showPanel(session: Int) {
+        wakeDiagnosticSession = session
+        diagnostic(Stage.SESSION, "begin", session)
         Timber.i("Wake up! session=%d", session)
         _panel.value = PanelState(session, PanelState.Phase.REPLYING, config.replyText)
         WakeHaptics.play(appContext)
@@ -307,6 +377,7 @@ object VoiceController {
     }
 
     private fun startListen(session: Int, timeoutMs: Long) {
+        diagnostic(Stage.IAT, "begin", session)
         _panel.update { it?.copy(phase = PanelState.Phase.LISTENING, text = "") }
         iat = XfIatClient(http, config, object : XfIatClient.Listener {
             override fun onPartial(text: String) {
@@ -348,6 +419,7 @@ object VoiceController {
     private fun finishRound(text: String?, error: String?) {
         val session = _panel.value?.session
         Timber.i("Voice round done: text=%s error=%s", text, error)
+        diagnostic(Stage.SESSION, if (error == null) "listen_finished" else "listen_failed", session)
         val hasQuery = !text.isNullOrBlank() && error == null
         _panel.update {
             it?.copy(phase = PanelState.Phase.DONE, text = text.orEmpty(), error = error, pending = hasQuery)
@@ -362,8 +434,10 @@ object VoiceController {
             if (responded.compareAndSet(false, true)) handler.post { onAnswer(session, answer) }
         }
         try {
+            diagnostic(Stage.ASSISTANT, "request", session)
             queryHandler.onQuery(text!!, respond)
         } catch (t: Throwable) {
+            diagnostic(Stage.ASSISTANT, "failure", session)
             Timber.e(t, "Query handler failed")
             respond(VoiceAnswer("处理失败：${t.message}"))
         }
@@ -376,19 +450,28 @@ object VoiceController {
         val panel = _panel.value
         if (answer.text.isNotBlank()) _state.update { it.copy(lastAnswer = answer.text) }
         if (panel == null || panel.session != session || panel.phase != PanelState.Phase.DONE) {
+            diagnostic(Stage.ASSISTANT, "stale_answer", session)
             Timber.i("Drop answer for closed panel: %s", answer.text)
             return
         }
+        diagnostic(Stage.ASSISTANT, "answer", session)
         _panel.value = panel.copy(pending = false, answer = answer.text.ifBlank { null })
         val action = answer.action
         if (action != null) {
             handler.postDelayed({
                 if (_panel.value?.session != session) {
+                    diagnostic(Stage.ACTION, "cancelled", session)
                     Timber.i("Action cancelled by user: %s", answer.text)
                     return@postDelayed
                 }
                 mainHandler.post {
-                    runCatching { action.run() }.onFailure { Timber.e(it, "Voice action failed") }
+                    diagnostic(Stage.ACTION, "begin", session)
+                    runCatching { action.run() }
+                        .onSuccess { diagnostic(Stage.ACTION, "dispatched", session) }
+                        .onFailure {
+                            diagnostic(Stage.ACTION, "failure", session)
+                            Timber.e(it, "Voice action failed")
+                        }
                 }
                 // 收起浮层，别挡住刚打开的页面
                 _panel.value = null
@@ -400,7 +483,12 @@ object VoiceController {
 
     /** 一段时间后收起浮层（期间如果又被唤醒，会换成新一轮，不受影响）。 */
     private fun closePanelLater(session: Int?, delayMs: Long) {
-        handler.postDelayed({ if (_panel.value?.session == session) _panel.value = null }, delayMs)
+        handler.postDelayed({
+            if (_panel.value?.session == session) {
+                diagnostic(Stage.SESSION, if (_panel.value?.pending == true) "answer_timeout" else "panel_closed", session)
+                _panel.value = null
+            }
+        }, delayMs)
     }
 
     private fun reportError(message: String) {
@@ -457,3 +545,4 @@ object VoiceController {
     private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
 }
+

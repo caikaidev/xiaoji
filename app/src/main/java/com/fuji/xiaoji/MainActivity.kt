@@ -7,8 +7,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.format.DateFormat
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -23,12 +21,10 @@ import com.fuji.foundation.permission.PermissionGuide
 import com.fuji.foundation.permission.PermissionState
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.update.UpdateManager
-import com.fuji.xiaoji.assistant.Assistant
-import com.fuji.xiaoji.assistant.CommandCatalog
+import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
 import com.fuji.xiaoji.camera.HikCameraActivity
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.voice.VoiceController
-import com.fuji.xiaoji.web.WebActivity
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.launch
 
@@ -39,9 +35,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toggleService: MaterialButton
     private lateinit var voiceStatus: TextView
     private lateinit var voiceResult: TextView
-    private lateinit var voiceDebug: TextView
-    private lateinit var assistantInput: EditText
-    private lateinit var assistantResult: TextView
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -68,18 +61,8 @@ class MainActivity : AppCompatActivity() {
         toggleService = findViewById(R.id.toggle_service)
         voiceStatus = findViewById(R.id.voice_status)
         voiceResult = findViewById(R.id.voice_result)
-        voiceDebug = findViewById(R.id.voice_debug)
-        voiceDebug.text = VoiceController.debugInfo + "\n" + Assistant.config.debugSummary()
-        assistantInput = findViewById(R.id.assistant_input)
-        assistantResult = findViewById(R.id.assistant_result)
-        findViewById<MaterialButton>(R.id.assistant_send).setOnClickListener { sendDebugQuery() }
-        assistantInput.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEND) sendDebugQuery()
-            actionId == EditorInfo.IME_ACTION_SEND
-        }
-        findViewById<MaterialButton>(R.id.open_web_test).setOnClickListener {
-            val page = CommandCatalog.DEFAULT.webPages.first()
-            WebActivity.start(this, page.url, page.name)
+        findViewById<MaterialButton>(R.id.open_diagnostics).setOnClickListener {
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
         }
 
         toggleService.setOnClickListener {
@@ -181,20 +164,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 调试：不经过语音，直接把文字交给大模型并执行结果。 */
-    private fun sendDebugQuery() {
-        val text = assistantInput.text.toString().trim()
-        if (text.isEmpty()) return
-        assistantResult.text = getString(R.string.assistant_thinking)
-        Assistant.onQuery(text) { answer ->
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                assistantResult.text = answer.text
-                answer.action?.let { assistantResult.postDelayed(it, answer.actionDelayMs) }
-            }
-        }
-    }
-
     private fun showMicSettingsDialog() {
         AlertDialog.Builder(this)
             .setTitle(R.string.perm_mic_title)
@@ -264,3 +233,4 @@ class MainActivity : AppCompatActivity() {
         private val CALL_PERMISSIONS = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS)
     }
 }
+

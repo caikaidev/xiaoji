@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/diagnostics_back" style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/diagnostics_back" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/action_diagnostics" android:textAppearance="?attr/textAppearanceHeadline5" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/section_voice_debug"
+            android:textAppearance="?attr/textAppearanceSubtitle2" />
+
+        <!-- 讯飞配置摘要（密钥打码），用于核对构建注入的值；长按可复制 -->
+        <TextView
+            android:id="@+id/voice_debug"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="2dp"
+            android:textIsSelectable="true"
+            android:textAppearance="?attr/textAppearanceCaption" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/section_assistant_debug"
+            android:textAppearance="?attr/textAppearanceSubtitle2" />
+
+        <EditText
+            android:id="@+id/assistant_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:hint="@string/assistant_input_hint"
+            android:imeOptions="actionSend"
+            android:importantForAutofill="no"
+            android:inputType="text" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/assistant_send"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_assistant_send" />
+
+        <TextView
+            android:id="@+id/assistant_result"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textIsSelectable="true"
+            android:textAppearance="?attr/textAppearanceBody2" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/open_web_test"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/action_open_web_test" />
+
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:text="@string/diagnostics_events"
+            android:textAppearance="?attr/textAppearanceSubtitle1" />
+        <TextView android:id="@+id/diagnostics_status" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textIsSelectable="true" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/diagnostics_refresh" style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/diagnostics_refresh" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/diagnostics_export_hint" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/diagnostics_export" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/diagnostics_export" />
+    </LinearLayout>
+</ScrollView>

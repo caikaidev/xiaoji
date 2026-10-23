@@ -26,3 +26,19 @@ for (const event of ['app.state', 'app.visibilityChanged', 'camera.stateChanged'
     });
 }
 window.XiaojiBridge.ready().then(result => show('双向 Bridge 已就绪，协议 v' + result.protocolVersion)).catch(error);
+
+// 预览覆盖首页后也通过 H5 调用切换和关闭，便于没有 adb 的设备联调。
+document.getElementById('camera-demo').addEventListener('click', async () => {
+    const button = document.getElementById('camera-demo');
+    button.disabled = true;
+    status.classList.remove('error');
+    try {
+        await window.XiaojiBridge.call('camera.open', {mode: 'overview'});
+        await new Promise(resolve => window.setTimeout(resolve, 2000));
+        await window.XiaojiBridge.call('camera.open', {mode: 'ch2'});
+        await new Promise(resolve => window.setTimeout(resolve, 2000));
+        await window.XiaojiBridge.call('camera.close');
+        show('已发送打开、切换、关闭请求；请核对事件日志和实际画面。');
+    } catch (value) { error(value); }
+    finally { button.disabled = false; }
+});

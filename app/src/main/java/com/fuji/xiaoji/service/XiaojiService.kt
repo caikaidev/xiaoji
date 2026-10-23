@@ -5,12 +5,21 @@ import android.app.Notification
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import com.fuji.foundation.service.KeepAlive
 import androidx.core.content.ContextCompat
 import com.fuji.foundation.service.KeepAliveNotification
 import com.fuji.foundation.service.KeepAliveService
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * 小集常驻前台服务，承载语音唤醒（[VoiceController]）。
@@ -20,11 +29,41 @@ import timber.log.Timber
  */
 class XiaojiService : KeepAliveService() {
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var recoveryPrompt: VoiceRecoveryPrompt
+    private var backgroundRestore = false
+
+    override fun onCreate() {
+        super.onCreate()
+        recoveryPrompt = VoiceRecoveryPrompt(this)
+        scope.launch {
+            VoiceController.state.map { it.status to it.audioReady }.distinctUntilChanged().collect {
+                refreshNotification()
+                updateRecoveryPrompt()
+            }
+        }
+    }
+
+    private fun updateRecoveryPrompt() {
+        val status = VoiceController.state.value.status
+        recoveryPrompt.update(backgroundRestore && status in setOf(
+            VoiceController.Status.NO_MIC_ACCESS, VoiceController.Status.NO_PERMISSION,
+        ))
+    }
+
     override fun buildNotification(): Notification =
         KeepAliveNotification.build(
             this,
             title = getString(R.string.app_name),
-            text = getString(R.string.service_notification_body),
+            text = when (VoiceController.state.value.status) {
+                VoiceController.Status.NO_MIC_ACCESS -> "语音唤醒未启用，点击打开小集恢复"
+                VoiceController.Status.NO_PERMISSION -> "缺少麦克风权限，点击打开小集授权"
+                VoiceController.Status.NOT_CONFIGURED -> "语音配置缺失，点击打开小集检查"
+                VoiceController.Status.ERROR -> "语音启动或运行异常，点击打开小集查看诊断"
+                VoiceController.Status.WAITING_WAKE -> if (VoiceController.state.value.audioReady)
+                    "语音已就绪，说“你好小集”即可唤醒" else "正在等待麦克风音频…"
+                else -> "正在准备语音唤醒…"
+            },
             smallIcon = R.drawable.ic_notification,
         )
 
@@ -45,17 +84,22 @@ class XiaojiService : KeepAliveService() {
         }
 
     override fun onKeepAliveStart(source: String?) {
+        backgroundRestore = source != KeepAlive.SOURCE_MANUAL
         val micAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             (getForegroundServiceType() and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
         Timber.d("XiaojiService running (source=%s, micAllowed=%s)", source, micAllowed)
         VoiceController.start(this, micAllowed)
+        updateRecoveryPrompt()
     }
 
     override fun onKeepAliveStop() {
+        recoveryPrompt.update(false)
         VoiceController.stop()
     }
 
     override fun onDestroy() {
+        scope.cancel()
+        recoveryPrompt.close()
         VoiceController.stop()
         super.onDestroy()
     }
@@ -63,3 +107,4 @@ class XiaojiService : KeepAliveService() {
     private fun hasRecordAudio() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 }
+

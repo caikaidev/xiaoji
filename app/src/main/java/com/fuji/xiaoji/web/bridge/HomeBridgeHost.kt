@@ -11,6 +11,8 @@ import com.fuji.xiaoji.SettingsActivity
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.camera.CameraPreviewSession
+import com.fuji.xiaoji.voice.HomeVoiceRuntime
+import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceRecognitionEvents
 import com.fuji.xiaoji.web.HomeBridge
 import com.fuji.xiaoji.web.HomePagePolicy
@@ -23,6 +25,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     private val main = Handler(Looper.getMainLooper())
     private var destroyed = false
     private var resumed = false
+    private var voiceReady = false
     private var openingSettings = false
     private val session = BridgeSession(::send, SystemClock::elapsedRealtime, ::snapshot)
     val transport = HomeBridge(
@@ -33,6 +36,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         override fun run() {
             if (destroyed) return
             session.tick()
+            deliverVoice()
             main.postDelayed(this, 500)
         }
     }
@@ -41,6 +45,14 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         session.register("bridge.ping") { _, reply -> reply(BridgeReply(JSONObject().put("pong", true))) }
         // 用真实的 Native -> H5 request/response 验证双向 RPC，不伪装成单向事件。
         session.register("bridge.pingH5") { _, reply -> session.request("bridge.ping", JSONObject(), callback = reply) }
+        session.register("voice.ready") { _, reply ->
+            voiceReady = true
+            reply(BridgeReply(accepted()))
+        }
+        session.register("voice.cancel") { _, reply ->
+            HomeVoiceRuntime.cancel()
+            reply(BridgeReply(accepted()))
+        }
         session.register("app.getState") { _, reply -> reply(BridgeReply(appState())) }
         session.register("settings.open") { _, reply -> openSettings(); reply(BridgeReply(accepted())) }
         session.register("camera.getState") { _, reply -> reply(BridgeReply(cameraState())) }
@@ -63,19 +75,52 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         activity.lifecycleScope.launch {
             VoiceRecognitionEvents.events.collect { session.event("voice.recognized", recognition(it, false)) }
         }
+        activity.lifecycleScope.launch {
+            VoiceController.panel.collect { session.event("voice.state", voiceState()) }
+        }
         main.post(ticker)
     }
 
-    fun pageStarted() { session.reset() }
+    fun pageStarted() {
+        voiceReady = false
+        HomeVoiceRuntime.pageLost()
+        session.reset()
+    }
     fun visibility(value: Boolean) {
         resumed = value
+        HomeVoiceRuntime.homeVisible = value
         if (value) openingSettings = false
         session.event("app.visibilityChanged", JSONObject().put("homeVisible", value))
     }
     fun destroy() {
         destroyed = true
+        HomeVoiceRuntime.homeVisible = false
+        HomeVoiceRuntime.pageLost()
         session.reset()
         main.removeCallbacksAndMessages(null)
+    }
+
+    private fun deliverVoice() {
+        if (!voiceReady || !session.ready || !resumed || !trusted()) return
+        if (activity.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
+        HomeVoiceRuntime.delivery.cancelOtherRound(VoiceController.panel.value?.session)
+        val command = HomeVoiceRuntime.delivery.take() ?: return
+        val params = JSONObject().put("commandId", command.id).put("text", command.text)
+            .put("remainingMs", (command.deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+        session.request("voice.handle", params) { reply ->
+            if (!resumed || !trusted()) HomeVoiceRuntime.complete(command.id, null, "NOT_FOREGROUND")
+            else HomeVoiceRuntime.complete(command.id, reply.result, reply.error?.code)
+        }
+    }
+
+    private fun voiceState() = JSONObject().apply {
+        val state = VoiceController.panel.value
+        put("active", state != null)
+        if (state != null) {
+            put("round", state.session).put("phase", state.phase.name)
+            put("text", state.text).put("pending", state.pending)
+            put("answer", state.answer ?: JSONObject.NULL).put("error", state.error ?: JSONObject.NULL)
+        }
     }
 
     private fun openSettings() {
@@ -104,10 +149,11 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     }
     private fun snapshot() {
         session.event("app.state", appState())
+        session.event("voice.state", voiceState())
         session.event("camera.stateChanged", cameraState())
         VoiceRecognitionEvents.latest?.let { session.event("voice.recognized", recognition(it, true)) }
     }
-    private fun appState() = JSONObject().put("homeVisible", resumed).put("voiceOwner", "native")
+    private fun appState() = JSONObject().put("homeVisible", resumed).put("voiceOwner", if (HomeVoiceRuntime.enabled) "h5" else "native")
         .put("camera", cameraState()).put("backgroundVehicleChannel", "not_configured")
     private fun cameraState(state: CameraPreviewSession.State = CameraPreviewController.state.value) = JSONObject()
         .put("phase", state.phase).put("mode", state.mode.name.lowercase(Locale.ROOT)).put("visible", state.visible)

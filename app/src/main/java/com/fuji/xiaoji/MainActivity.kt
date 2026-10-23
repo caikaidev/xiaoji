@@ -18,10 +18,13 @@ class MainActivity : AppHostActivity() {
     private lateinit var webView: WebView
     private val page = HomePagePolicy(BuildConfig.HOME_URL, BuildConfig.HOME_ALLOWED_HOSTS)
     private var bridgeHost: HomeBridgeHost? = null
+    private var webDisposed = false
+    private var rendererRecoveries = 0
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        rendererRecoveries = savedInstanceState?.getInt("home.rendererRecoveries") ?: 0
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         val root = findViewById<ViewGroup>(R.id.home_root)
@@ -54,7 +57,21 @@ class MainActivity : AppHostActivity() {
             bridgeHost = HomeBridgeHost(this, webView)
             webView.addJavascriptInterface(bridgeHost!!.transport, HomeBridge.NAME)
         }
-        webView.webViewClient = HomeWebViewClient(this, page) { bridgeHost?.pageStarted() }
+        webView.webViewClient = HomeWebViewClient(this, page,
+            pageStarted = { bridgeHost?.pageStarted() },
+            rendererGone = {
+                Timber.w("首页渲染进程退出，重建次数=%d", rendererRecoveries)
+                disposeWebView()
+                if (rendererRecoveries++ == 0) window.decorView.post { if (!isFinishing && !isDestroyed) recreate() }
+                else {
+                    val retry = android.widget.Button(this).apply {
+                        text = "页面异常，点击重新加载"
+                        setOnClickListener { rendererRecoveries = 0; recreate() }
+                    }
+                    root.addView(retry)
+                }
+            },
+        )
         if (BuildConfig.HOME_URL.isNotBlank() && page.bridgeEnabled) {
             Timber.w("首页远程 URL 未通过 HTTPS 域名白名单校验，使用本地 Mock")
         }
@@ -70,22 +87,30 @@ class MainActivity : AppHostActivity() {
     override fun onResume() {
         super.onResume()
         bridgeHost?.visibility(true)
-        webView.onResume()
+        if (!webDisposed) webView.onResume()
     }
 
     override fun onPause() {
         bridgeHost?.visibility(false)
-        webView.onPause()
+        if (!webDisposed) webView.onPause()
         super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("home.rendererRecoveries", rendererRecoveries)
         outState.putString(STATE_SOURCE, page.entryUrl)
-        outState.putBundle(STATE_WEB, Bundle().also { webView.saveState(it) })
+        if (!webDisposed) outState.putBundle(STATE_WEB, Bundle().also { webView.saveState(it) })
         super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
+        disposeWebView()
+        super.onDestroy()
+    }
+
+    private fun disposeWebView() {
+        if (webDisposed) return
+        webDisposed = true
         // 不调用全局 pauseTimers，也不停止语音服务。
         bridgeHost?.destroy()
         bridgeHost = null
@@ -96,7 +121,6 @@ class MainActivity : AppHostActivity() {
         webView.webChromeClient = null
         webView.removeAllViews()
         webView.destroy()
-        super.onDestroy()
     }
 
     companion object {

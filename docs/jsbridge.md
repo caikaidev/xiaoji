@@ -7,7 +7,7 @@
 - 服务端负责转向/倒车优先级、恢复策略、车辆通道映射，推送明确的预览指令。
 - Native 常驻层负责连接保活/重连、鉴权、去重、过期检查及设备操作；后台拉起页面还需设备系统授权和实测。
 - H5 负责 UI、手动操作、业务展示；通过 Bridge 调用同一个 Native 设备执行器，不直接操作海康 SDK。
-- 语音唤醒、录音、识别保留在 Native。识别文本可以交给 H5 展示；后台业务执行不能等待 H5 就绪。
+- 语音唤醒、录音、识别保留在 Native。语音交互在唤醒后恢复首页，等待 H5 决策；转向/倒车等后台车况执行不能等待 H5。
 
 ```mermaid
 flowchart TD
@@ -15,8 +15,8 @@ flowchart TD
     W --> C[共用相机执行器]
     H[H5 界面] <--> B[双向 Bridge]
     B --> C
-    V[原生语音识别] --> N[当前原生处理器]
-    V --> B
+    V[原生语音识别] --> B
+    B --> N[经 H5 明确委托的原生处理器]
     C --> K[海康预览]
 ```
 
@@ -120,11 +120,43 @@ H5 手动操作只允许首页或预览可见且未锁屏。预览覆盖 H5 后�
 
 ## 语音处理归属
 
-`VoiceRecognitionEvents.forwardingTo(Assistant)` 只在原有识别处理入口旁发布事件，随后仍调用一次现有 Assistant；不改 VoiceController/讯飞生命周期。相同文本的两次识别有不同 eventId，不会被当作同一条。
+本地 Bridge 模式下，`HomeVoiceRuntime` 是唯一语音入口。讯飞唤醒回调通过原展示层请求恢复 `MainActivity`；录音、提示音、识别仍按原流程运行，不等待网页。首页使用 singleTask，已存在时复用 WebView，并清除其上方设置/预览页面；只有页面不存在或渲染进程退出时才重建。渲染进程连续异常仅自动重建一次，之后显示重试按钮。
 
-事件中的 `handledBy=native`、`actionable=false` 表示**观察事件**，H5 不应再将它作为指令执行。握手重发的最新识别带 `replayed=true`，更不能触发动作。没有 H5 时语音处理照常运行，事件不是持久消息队列。
+H5 先注册 `voice.handle`，完成 `bridge.ready` 后调用 `voice.ready`。Native 只在首页 resumed、设备未锁屏、可信页面与语音处理器均就绪时投递：
 
-若下一阶段将 LLM/策略移交 H5 或服务端，必须先引入明确的处理权切换与幂等 commandId。不能先同时发给两边、超时后再执行一次原生动作。鉴于后台要求，建议最终语音业务也由 Native 与服务端的稳定通道完成，H5 展示状态；前台专属的 H5 策略可另行通过双向 RPC 接入。
+```javascript
+XiaojiBridge.handle('voice.handle', command => ({
+  commandId: command.commandId,
+  action: 'camera.open',
+  mode: 'ch1'
+}));
+await XiaojiBridge.ready();
+await XiaojiBridge.call('voice.ready');
+```
+
+| 名称 | 语义 |
+| --- | --- |
+| Native → H5 `voice.handle` | `{commandId,text,remainingMs}`；返回携带相同 commandId 的声明式决策 |
+| H5 → Native `voice.ready` | 本页已安装处理器；页面重载后必须重新调用 |
+| H5 → Native `voice.cancel` | 取消当前语音轮次及待执行回复 |
+| Native → H5 `voice.state` | 当前轮次的 active/round/phase/text/pending/answer/error，握手时同步快照 |
+
+决策白名单：`{action:'reply',text}`、`{action:'camera.open',mode}`、`{action:'camera.close'}`、`{action:'native.assistant'}`。H5 处理器只返回决策，不应先调用相机接口再返回同一个动作。Native 校验回执、轮次与前台条件，再通过已有 VoiceAnswer 路径执行；不接受任意 Intent、代码或文件操作。
+
+Mock 精确识别“打开摄像头/打开总览”“打开视频一～四（或 1～4）”“关闭摄像头/关闭预览”；其他文本明确委托已有 Assistant，保留原有 App/电话等能力。委托后只执行一次，不能把它理解成失败回退。电话原有延迟取消通过首页“取消本轮语音”按钮完成。
+
+交付语义：
+
+- 最多一轮待交付指令，识别时生成 UUID；同文本的下一轮仍是不同 commandId。
+- 从识别结束起最多等待 15 秒；投递后的 H5 RPC 最多 5 秒，同时受总截止时间约束。原语音回复窗口在本地模式延长至 45 秒，留出页面就绪及既有 Assistant 请求时间。
+- 未投递指令保留在应用内存，可跨 Activity 重建等待；进程死亡即丢弃，不持久化重放。
+- 已投递指令遇到超时、重载、取消或被新轮次替代后不重投；迟到/重复回执不能执行。此处保证单进程内至多一次消费，不承诺跨崩溃 exactly-once。
+- Native Assistant 异步回复与延迟动作还会校验页面代次、语音轮次、首页可见及锁屏状态；页面离开时不强行后台执行。
+- H5 失败后明确显示错误，不自动交给 Assistant 再执行。事件快照仅恢复显示，不触发历史动作。
+
+后台启动是否成功取决于系统权限、ROM 和当前状态。`startActivity` 无异常不代表拉起成功；本实现以首页可见并握手完成为准，否则超时结束。保留语音通知供用户点击恢复首页，不新增全屏通知或自动解锁。通知权限被拒绝时也不承诺可见提示。锁屏时等待用户解锁；这条语音路径不代替后台车况通道。
+
+有效远程 URL 模式未开放 Bridge，继续走原生语音浮层及 `VoiceRecognitionEvents.forwardingTo(Assistant)`；其 `voice.recognized` 仍是只读观察语义，不能当作新命令。正式远程 H5 接入需另行配置 Bridge 信任模型。
 
 Mock 的「打开、切换并自动关闭」按钮会请求总览、约 2 秒后切换 ch2、再约 2 秒后关闭，用于验证原生预览覆盖 H5 时的 Bridge 控制。计时只用于联调，不是车况时限保证。
 
@@ -132,6 +164,15 @@ Mock 的「打开、切换并自动关闭」按钮会请求总览、约 2 秒后
 
 - 仍仅本地可信页面注入 Bridge；远程模式不注入，不能因“内部 H5”就跳过来源、子 frame、脚本供应链与域名校验。
 - 固定资源白名单增加 xiaoji-bridge.js；原网络/file/content/iframe/CSP 限制保持。
-- 7 项 Node SDK 测试：`node --test scripts/tests/bridge.test.cjs`，覆盖握手、20 次调用、超时、错误、旧会话、订阅取消、反向 RPC、重复请求、卸载和超限消息。
+- 8 项 Node SDK/Mock 测试：`node --test scripts/tests/bridge.test.cjs`，覆盖握手、20 次调用、超时、错误、旧会话、订阅取消、反向 RPC、重复请求、卸载和超限消息。
 - 新增 JVM 协议与相机状态测试，随 `./gradlew test` 执行。
 - 必须在 Android 14/16 海康设备验证：真实 Bridge 双向调用、release 混淆、切换相机不重建、预览覆盖 H5 后关闭、快速 open/close、无帧/启动失败、真实语音事件、后台/锁屏行为。Node/JVM 测试不能替代这些验收。
+
+### 语音恢复验收补充（Android 14 / 16，均待真机）
+
+1. 首页前台唤醒；切其他 App 后唤醒；设置/预览页中唤醒：识别继续，恢复同一首页，不重复创建 WebView。
+2. 销毁首页后唤醒，识别先于 H5 ready 完成：只在 ready 后交付一次；加载超过 15 秒不得补执行。
+3. 无后台拉起权限/锁屏：检查通知引导与超时提示；点击通知并解锁后，在有效期内可继续，过期要求重新说。
+4. 处理期间取消、再次唤醒、重载、退出首页：旧结果不执行；相同文本的新轮次可独立处理。
+5. 杀死 WebView renderer：已投递操作取消；未投递操作在有效期内等待重建；连续异常有重试入口。
+6. Mock 摄像头指令及既有 Assistant App/电话能力；电话延迟期间取消；相机真实出帧及权限拒绝仍单独验收。

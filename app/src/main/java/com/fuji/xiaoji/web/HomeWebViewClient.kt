@@ -10,7 +10,8 @@ import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 
 /** 本地模式拒绝外部导航、子资源以及 AssetLoader 未命中的请求，不交给网络兜底。 */
-class HomeWebViewClient(context: Context, private val page: HomePagePolicy, private val pageStarted: () -> Unit = {}) : WebViewClient() {
+class HomeWebViewClient(context: Context, private val page: HomePagePolicy, private val pageStarted: () -> Unit = {},
+    private val rendererGone: () -> Unit = {}) : WebViewClient() {
     private val assets = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context.applicationContext))
         .build()
@@ -44,6 +45,11 @@ class HomeWebViewClient(context: Context, private val page: HomePagePolicy, priv
             view.removeJavascriptInterface(HomeBridge.NAME)
             view.stopLoading()
         }
+    }
+
+    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+        rendererGone()
+        return true
     }
 
     private fun blocked() = WebResourceResponse(

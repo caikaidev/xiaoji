@@ -6,6 +6,7 @@ import com.fuji.foundation.Foundation
 import com.fuji.foundation.FoundationConfig
 import com.fuji.foundation.update.UpdateConfig
 import com.fuji.xiaoji.assistant.Assistant
+import com.fuji.xiaoji.voice.HomeVoiceRuntime
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceRecognitionEvents
 import timber.log.Timber
@@ -27,9 +28,11 @@ class XiaojiApp : Application() {
                 ),
             )
         )
-        // 识别出的话交给大模型解析成指令并执行
+        // 本地 H5 决策并明确委托执行；无 Bridge 的远程模式保留原生流程。
         Assistant.init(this)
-        VoiceController.queryHandler = VoiceRecognitionEvents.forwardingTo(Assistant)
+        HomeVoiceRuntime.init(this)
+        VoiceController.queryHandler = if (HomeVoiceRuntime.enabled) HomeVoiceRuntime
+            else VoiceRecognitionEvents.forwardingTo(Assistant)
         Timber.i("Xiaoji started: v%s(%d) %s %s",
             BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.MANUFACTURER, Build.MODEL)
     }

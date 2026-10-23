@@ -442,7 +442,7 @@ object VoiceController {
             respond(VoiceAnswer("处理失败：${t.message}"))
         }
         // 兜底：处理方迟迟不回复也要收起浮层
-        closePanelLater(session, ANSWER_TIMEOUT_MS)
+        closePanelLater(session, if (HomeVoiceRuntime.enabled) 45_000L else ANSWER_TIMEOUT_MS)
     }
 
     /** 浮层显示回复，按需延迟执行动作；浮层已关闭或换成新一轮时丢弃。 */
@@ -545,4 +545,5 @@ object VoiceController {
     private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
 }
+
 

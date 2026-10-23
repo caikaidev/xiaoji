@@ -90,7 +90,6 @@
             android:name=".camera.HikCameraActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|navigation"
             android:exported="false"
-            android:launchMode="singleTop"
             android:theme="@style/Theme.Xiaoji.Camera" />
 
         <service

@@ -33,5 +33,5 @@
 
 # 本地首页通过固定名称调用此方法，release 混淆时保留 JS 接口。
 -keepclassmembers class com.fuji.xiaoji.web.HomeBridge {
-    @android.webkit.JavascriptInterface public void openSettings();
+    @android.webkit.JavascriptInterface public <methods>;
 }

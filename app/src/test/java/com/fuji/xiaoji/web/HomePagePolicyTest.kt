@@ -15,7 +15,7 @@ class HomePagePolicyTest {
 
     @Test fun localAllowsOnlyPackagedHomeResources() {
         val policy = HomePagePolicy()
-        listOf("index.html", "mock.js", "mock.css").forEach {
+        listOf("index.html", "mock.js", "mock.css", "xiaoji-bridge.js").forEach {
             assertTrue(policy.allowsResource("https://appassets.androidplatform.net/assets/home/$it"))
         }
         listOf(

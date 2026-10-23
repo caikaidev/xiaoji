@@ -28,6 +28,7 @@ class HomePagePolicy(remoteUrl: String = "", allowedHosts: String = "") {
         const val LOCAL_URL = "https://$LOCAL_HOST/assets/home/index.html"
         private val LOCAL_PATHS = setOf(
             "/assets/home/index.html", "/assets/home/mock.js", "/assets/home/mock.css",
+            "/assets/home/xiaoji-bridge.js",
         )
 
         fun isLocalPage(url: String?): Boolean = parse(url)?.let {

@@ -10,7 +10,7 @@ import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 
 /** 本地模式拒绝外部导航、子资源以及 AssetLoader 未命中的请求，不交给网络兜底。 */
-class HomeWebViewClient(context: Context, private val page: HomePagePolicy) : WebViewClient() {
+class HomeWebViewClient(context: Context, private val page: HomePagePolicy, private val pageStarted: () -> Unit = {}) : WebViewClient() {
     private val assets = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context.applicationContext))
         .build()
@@ -38,6 +38,7 @@ class HomeWebViewClient(context: Context, private val page: HomePagePolicy) : We
     }
 
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+        pageStarted()
         // 防御程序直接 loadUrl 或异常导航；不能只依赖导航回调判断来源。
         if (url == null || !page.allowsNavigation(url)) {
             view.removeJavascriptInterface(HomeBridge.NAME)

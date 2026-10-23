@@ -1,15 +1,14 @@
 package com.fuji.xiaoji
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.Lifecycle
 import com.fuji.xiaoji.web.HomeBridge
+import com.fuji.xiaoji.web.bridge.HomeBridgeHost
 import com.fuji.xiaoji.web.HomePagePolicy
 import com.fuji.xiaoji.web.HomeWebViewClient
 import timber.log.Timber
@@ -18,7 +17,7 @@ import timber.log.Timber
 class MainActivity : AppHostActivity() {
     private lateinit var webView: WebView
     private val page = HomePagePolicy(BuildConfig.HOME_URL, BuildConfig.HOME_ALLOWED_HOSTS)
-    private var openingSettings = false
+    private var bridgeHost: HomeBridgeHost? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,21 +50,11 @@ class MainActivity : AppHostActivity() {
             // 本地模式完全禁止网络回退，所有内容必须由 AssetLoader 提供。
             blockNetworkLoads = page.bridgeEnabled
         }
-        webView.webViewClient = HomeWebViewClient(this, page)
         if (page.bridgeEnabled) {
-            webView.addJavascriptInterface(HomeBridge {
-                runOnUiThread {
-                    // JS 在 WebView 工作线程回调；切回主线程后再检查页面和生命周期。
-                    if (!isFinishing && !isDestroyed && !openingSettings &&
-                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                        HomePagePolicy.isLocalPage(webView.url)
-                    ) {
-                        openingSettings = true
-                        startActivity(Intent(this, SettingsActivity::class.java))
-                    }
-                }
-            }, HomeBridge.NAME)
+            bridgeHost = HomeBridgeHost(this, webView)
+            webView.addJavascriptInterface(bridgeHost!!.transport, HomeBridge.NAME)
         }
+        webView.webViewClient = HomeWebViewClient(this, page) { bridgeHost?.pageStarted() }
         if (BuildConfig.HOME_URL.isNotBlank() && page.bridgeEnabled) {
             Timber.w("首页远程 URL 未通过 HTTPS 域名白名单校验，使用本地 Mock")
         }
@@ -80,11 +69,12 @@ class MainActivity : AppHostActivity() {
 
     override fun onResume() {
         super.onResume()
-        openingSettings = false
+        bridgeHost?.visibility(true)
         webView.onResume()
     }
 
     override fun onPause() {
+        bridgeHost?.visibility(false)
         webView.onPause()
         super.onPause()
     }
@@ -97,6 +87,8 @@ class MainActivity : AppHostActivity() {
 
     override fun onDestroy() {
         // 不调用全局 pauseTimers，也不停止语音服务。
+        bridgeHost?.destroy()
+        bridgeHost = null
         webView.stopLoading()
         webView.removeJavascriptInterface(HomeBridge.NAME)
         (webView.parent as? ViewGroup)?.removeView(webView)

@@ -39,6 +39,8 @@ object VoiceController {
 
     data class UiState(
         val status: Status = Status.IDLE,
+        /** 本次录音已收到首帧；与唤醒会话状态一起用于展示就绪。 */
+        val audioReady: Boolean = false,
         val lastWake: WakeInfo? = null,
         /** 最近一次识别出的文字。 */
         val lastQuery: String? = null,
@@ -136,7 +138,7 @@ object VoiceController {
             audio?.stop()
             audio = null
             handler.removeCallbacksAndMessages(null)
-            _state.update { it.copy(status = Status.IDLE) }
+            _state.update { it.copy(status = Status.IDLE, audioReady = false) }
         }
     }
 
@@ -254,6 +256,7 @@ object VoiceController {
 
     private fun ensureAudio() {
         if (audio?.isRunning == true) return
+        _state.update { it.copy(audioReady = false) }
         diagnostic(Stage.RECORDING, "start_requested")
         var firstFrame = true
         audio = AudioCapture(
@@ -262,10 +265,12 @@ object VoiceController {
                 if (firstFrame) {
                     diagnostic(Stage.RECORDING, "first_frame")
                     firstFrame = false
+                    _state.update { it.copy(audioReady = true) }
                 }
                 onAudio(pcm)
             } },
             onError = { message -> handler.post {
+                _state.update { it.copy(audioReady = false) }
                 diagnostic(Stage.RECORDING, "failure", code = VoiceDiagnostics.errorCode(message))
                 dispatch(Event.Error(message))
             } },
@@ -546,5 +551,6 @@ object VoiceController {
     private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
 }
+
 
 

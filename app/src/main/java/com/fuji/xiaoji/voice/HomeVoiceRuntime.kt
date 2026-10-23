@@ -23,17 +23,10 @@ object HomeVoiceRuntime : VoiceQueryHandler {
     private lateinit var app: Context
     private var wakeRound: Int? = null
     private var pageGeneration = 0
+    private var cancelAccepted: (() -> Unit)? = null
 
     fun init(context: Context) {
         app = context.applicationContext
-        if (!enabled) return
-        main.post(object : Runnable {
-            override fun run() {
-                delivery.cancelOtherRound(VoiceController.panel.value?.session)
-                delivery.tick()
-                main.postDelayed(this, 250)
-            }
-        })
     }
 
     fun homeIntent(context: Context) = Intent(context, MainActivity::class.java)
@@ -41,7 +34,10 @@ object HomeVoiceRuntime : VoiceQueryHandler {
 
     /** 只请求拉起，不把 startActivity 返回当作成功；成功以首页可见和 H5 就绪为准。 */
     fun wake(round: Int) {
+        cancelAccepted?.invoke()
+        cancelAccepted = null
         wakeRound = round
+        delivery.cancelOtherRound(round)
         runCatching { app.startActivity(homeIntent(app)) }
             .onSuccess { Timber.i("语音请求恢复 H5 首页，等待页面可见") }
             .onFailure { Timber.w(it, "语音恢复首页失败，请点击语音通知") }
@@ -51,7 +47,7 @@ object HomeVoiceRuntime : VoiceQueryHandler {
         val round = VoiceController.panel.value?.session ?: return
         main.post {
             if (VoiceController.panel.value?.session != round) return@post
-            delivery.offer(text, round) { code ->
+            val command = delivery.offer(text, round) { code ->
                 this.respond = null
                 Timber.w("语音 H5 交付结束：%s", code)
                 respond(VoiceAnswer(when (code) {
@@ -61,6 +57,10 @@ object HomeVoiceRuntime : VoiceQueryHandler {
                 }))
             }
             this.respond = respond
+            // 单次截止检查，即使没有 Activity 也能结束；空闲时不轮询应用进程。
+            main.postDelayed({
+                if (delivery.current?.id == command.id) delivery.tick()
+            }, 15_000)
         }
     }
 
@@ -76,6 +76,7 @@ object HomeVoiceRuntime : VoiceQueryHandler {
         val reply: (VoiceAnswer) -> Unit = { answer ->
             main.post {
                 if (VoiceController.panel.value?.session == command.round && generation == pageGeneration) {
+                    cancelAccepted = null
                     if (!homeVisible || locked()) callback(VoiceAnswer("首页已离开或设备已锁屏，本轮操作取消"))
                     else callback(VoiceAnswer(answer.text, answer.action?.let { action -> Runnable {
                         if (homeVisible && !locked() && wakeRound == command.round && generation == pageGeneration) action.run()
@@ -85,6 +86,7 @@ object HomeVoiceRuntime : VoiceQueryHandler {
         }
         if (!delivery.accept(id)) return
         respond = null
+        cancelAccepted = { callback(VoiceAnswer("页面或语音轮次已变化，本轮操作取消")) }
         when (result.optString("action")) {
             "native.assistant" -> Assistant.onQuery(command.text, reply)
             "reply" -> reply(VoiceAnswer(result.optString("text").take(1000)))
@@ -105,11 +107,14 @@ object HomeVoiceRuntime : VoiceQueryHandler {
     }
 
     fun pageLost() {
+        cancelAccepted?.invoke()
+        cancelAccepted = null
         pageGeneration++
         delivery.pageLost()
     }
 
     fun cancel() {
+        cancelAccepted = null
         pageGeneration++
         delivery.fail("CANCELLED")
         VoiceController.cancelPanel()

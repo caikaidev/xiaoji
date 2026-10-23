@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.webkit.WebView
-import androidx.lifecycle.lifecycleScope
 import com.fuji.xiaoji.MainActivity
 import com.fuji.xiaoji.SettingsActivity
 import com.fuji.xiaoji.camera.CameraMode
@@ -16,12 +15,17 @@ import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceRecognitionEvents
 import com.fuji.xiaoji.web.HomeBridge
 import com.fuji.xiaoji.web.HomePagePolicy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Locale
 
 /** WebView 适配层：固定接收函数、主线程调度、页面信任校验和能力白名单。 */
 class HomeBridgeHost(private val activity: MainActivity, private val web: WebView) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val main = Handler(Looper.getMainLooper())
     private var destroyed = false
     private var resumed = false
@@ -69,13 +73,13 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
             CameraPreviewController.close()
             reply(BridgeReply(accepted().put("state", cameraState())))
         }
-        activity.lifecycleScope.launch {
+        scope.launch {
             CameraPreviewController.state.collect { session.event("camera.stateChanged", cameraState(it)) }
         }
-        activity.lifecycleScope.launch {
+        scope.launch {
             VoiceRecognitionEvents.events.collect { session.event("voice.recognized", recognition(it, false)) }
         }
-        activity.lifecycleScope.launch {
+        scope.launch {
             VoiceController.panel.collect { session.event("voice.state", voiceState()) }
         }
         main.post(ticker)
@@ -94,6 +98,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     }
     fun destroy() {
         destroyed = true
+        scope.cancel()
         HomeVoiceRuntime.homeVisible = false
         HomeVoiceRuntime.pageLost()
         session.reset()

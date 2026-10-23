@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'none'; child-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>Xiaoji</title>
+    <link rel="stylesheet" href="mock.css">
+    <script src="mock.js" defer></script>
+</head>
+<body>
+    <main>
+        <span class="badge">本地 Mock</span>
+        <h1>Xiaoji</h1>
+        <p>当前页面为 App 内置的本地 Mock 首页，用于验证 H5 加载与原生页面跳转。</p>
+        <button id="open-settings" type="button">打开设置</button>
+        <p id="status" role="status" aria-live="polite">等待打开设置</p>
+        <p class="hint">返回后此计数应保留，可连续验证 20 次：<strong id="open-count">0</strong></p>
+    </main>
+</body>
+</html>

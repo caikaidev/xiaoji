@@ -1,0 +1,128 @@
+package com.fuji.xiaoji
+
+import android.content.Intent
+import android.os.Bundle
+import android.text.format.DateFormat
+import android.widget.TextView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.fuji.foundation.permission.BackgroundPermission
+import com.fuji.foundation.permission.BackgroundPermissions
+import com.fuji.foundation.permission.PermissionGuide
+import com.fuji.foundation.permission.PermissionState
+import com.fuji.foundation.service.KeepAlive
+import com.fuji.foundation.update.UpdateManager
+import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
+import com.fuji.xiaoji.camera.HikCameraActivity
+import com.fuji.xiaoji.service.XiaojiService
+import com.fuji.xiaoji.voice.VoiceController
+import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.launch
+
+class SettingsActivity : AppHostActivity() {
+
+    private lateinit var serviceStatus: TextView
+    private lateinit var permissionStatus: TextView
+    private lateinit var toggleService: MaterialButton
+    private lateinit var voiceStatus: TextView
+    private lateinit var voiceResult: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_settings)
+        findViewById<MaterialButton>(R.id.settings_back).setOnClickListener { finish() }
+        serviceStatus = findViewById(R.id.service_status)
+        permissionStatus = findViewById(R.id.permission_status)
+        toggleService = findViewById(R.id.toggle_service)
+        voiceStatus = findViewById(R.id.voice_status)
+        voiceResult = findViewById(R.id.voice_result)
+        findViewById<MaterialButton>(R.id.open_diagnostics).setOnClickListener {
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
+        }
+
+        toggleService.setOnClickListener {
+            if (KeepAlive.isRunning(this, XiaojiService::class.java)) {
+                KeepAlive.stop(this, XiaojiService::class.java)
+            } else {
+                KeepAlive.start(this, XiaojiService::class.java)
+            }
+            toggleService.postDelayed({ refresh() }, 300)
+        }
+        findViewById<MaterialButton>(R.id.check_permissions).setOnClickListener {
+            PermissionGuide.resetConfirmations(this)
+            PermissionGuide(this) {
+                refresh()
+                requestMicIfNeeded { requestCallIfNeeded() }
+            }.start()
+        }
+        findViewById<MaterialButton>(R.id.open_camera).setOnClickListener {
+            startActivity(Intent(this, HikCameraActivity::class.java))
+        }
+        findViewById<MaterialButton>(R.id.check_update).setOnClickListener {
+            UpdateManager.checkAndPrompt(this, silent = false)
+        }
+        findViewById<MaterialButton>(R.id.update_settings).setOnClickListener {
+            UpdateManager.showUrlSettingsDialog(this)
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                VoiceController.state.collect { render(it) }
+            }
+        }
+    }
+
+    private fun render(state: VoiceController.UiState) {
+        val statusText = getString(
+            when (state.status) {
+                VoiceController.Status.IDLE -> R.string.voice_idle
+                VoiceController.Status.NOT_CONFIGURED -> R.string.voice_not_configured
+                VoiceController.Status.NO_PERMISSION -> R.string.voice_no_permission
+                VoiceController.Status.NO_MIC_ACCESS -> R.string.voice_no_mic_access
+                VoiceController.Status.PREPARING -> R.string.voice_preparing
+                VoiceController.Status.WAITING_WAKE -> R.string.voice_waiting_wake
+                VoiceController.Status.ERROR -> R.string.voice_error
+            }
+        )
+        voiceStatus.text = if (state.error != null) "$statusText\n${state.error}" else statusText
+        val wake = state.lastWake
+        voiceResult.text = if (wake == null) {
+            getString(R.string.voice_wake_none)
+        } else {
+            getString(
+                R.string.voice_wake_last,
+                DateFormat.format("HH:mm:ss", wake.atMillis),
+                wake.keyword ?: "-",
+                wake.score?.toString() ?: "-",
+                wake.count,
+            )
+        } + state.lastQuery?.let { "\n" + getString(R.string.voice_query_last, it) }.orEmpty() +
+            state.lastAnswer?.let { "\n" + getString(R.string.voice_answer_last, it) }.orEmpty()
+    }
+
+    override fun refresh() {
+        val running = KeepAlive.isRunning(this, XiaojiService::class.java)
+        serviceStatus.text = getString(if (running) R.string.service_running else R.string.service_stopped)
+        toggleService.setText(if (running) R.string.action_stop_service else R.string.action_start_service)
+        permissionStatus.text = BackgroundPermissions.checkAll(this).entries.joinToString("\n") { (permission, state) ->
+            "${getString(labelOf(permission))}：${getString(labelOf(state))}"
+        }
+    }
+
+    private fun labelOf(permission: BackgroundPermission) = when (permission) {
+        BackgroundPermission.NOTIFICATION -> R.string.perm_notification
+        BackgroundPermission.BATTERY_OPTIMIZATION -> R.string.perm_battery
+        BackgroundPermission.AUTO_START -> R.string.perm_autostart
+        BackgroundPermission.OVERLAY -> R.string.perm_overlay
+        BackgroundPermission.BACKGROUND_POPUP -> R.string.perm_popup
+        BackgroundPermission.LOCK_SCREEN -> R.string.perm_lockscreen
+    }
+
+    private fun labelOf(state: PermissionState) = when (state) {
+        PermissionState.GRANTED -> R.string.perm_state_granted
+        PermissionState.DENIED -> R.string.perm_state_denied
+        PermissionState.UNKNOWN -> R.string.perm_state_unknown
+    }
+
+}

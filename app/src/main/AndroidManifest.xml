@@ -76,6 +76,8 @@
             android:taskAffinity="com.fuji.xiaoji.voice"
             android:theme="@style/Theme.Xiaoji.VoicePanel" />
 
+        <activity android:name=".SettingsActivity" android:exported="false" />
+
         <activity android:name=".diagnostics.DiagnosticsActivity" android:exported="false" />
 
         <!-- 内嵌网页 -->
@@ -102,4 +104,5 @@
     </application>
 
 </manifest>
+
 

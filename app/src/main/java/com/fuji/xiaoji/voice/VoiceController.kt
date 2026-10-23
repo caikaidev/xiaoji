@@ -206,17 +206,18 @@ object VoiceController {
             handler.post {
                 if (machine.state != VoiceStateMachine.State.WaitingWake) return@post
                 if (!WakeText.matchesKeyword(result, config.keyword)) {
-                    // 资源自带的 Demo 唤醒词"你好小迪"（iresid 1）。实测自定义唤醒词常常只在加载后的第一个会话生效，
-                    // 之后用户说"你好小集"也只会命中"你好小迪"，忽略它就彻底叫不醒，所以同样算作唤醒
-                    Timber.w("Wake by demo keyword %s (expect %s)", result.keyword, config.keyword)
+                    // IVW_KEYWORD_1 已换成讯飞提供的去掉 Demo 唤醒词"你好小迪"的版本，正常不会再出现；
+                    // 万一命中别的词也不算唤醒，只记诊断，继续等待
+                    Timber.w("Ignore wake by unexpected keyword %s (expect %s)", result.keyword, config.keyword)
+                    diagnostic(Stage.WAKE, "unexpected_keyword")
+                    return@post
                 }
                 wakeCount++
                 _state.update {
                     it.copy(lastWake = WakeInfo(System.currentTimeMillis(), result.keyword, result.score, wakeCount))
                 }
                 dispatch(Event.Wake)
-                diagnostic(Stage.WAKE,
-                    if (WakeText.matchesKeyword(result, config.keyword)) "matched" else "demo_fallback")
+                diagnostic(Stage.WAKE, "matched")
             }
         }
 

@@ -16,6 +16,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import com.fuji.xiaoji.R
+import com.fuji.xiaoji.voice.HomeVoiceRuntime
 import com.fuji.xiaoji.voice.VoiceController.PanelState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +26,7 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
- * 决定唤醒浮层怎么展示：
+ * 本地 H5 模式恢复首页并保留通知；无 Bridge 的远程模式沿用以下浮层逻辑：
  *  - 小集在前台：浮层页面
  *  - 后台且未锁屏：有悬浮窗权限时直接在当前界面上加悬浮窗（不依赖后台启动页面），没有则尝试页面
  *  - 锁屏：浮层页面（showWhenLocked），并带全屏通知兜底
@@ -58,6 +59,15 @@ internal class VoicePanelPresenter(
     }
 
     private fun showOnMain(session: Int) {
+        if (HomeVoiceRuntime.enabled) {
+            // 首页承载语音状态；不再同时弹出原生 Activity/悬浮窗挡住 H5。
+            removeOverlay()
+            notifySession = session
+            fullScreen = false
+            HomeVoiceRuntime.wake(session)
+            render(panel.value)
+            return
+        }
         val foreground = isAppInForeground()
         val locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val useOverlay = !foreground && !locked && Settings.canDrawOverlays(context)
@@ -176,7 +186,8 @@ internal class VoicePanelPresenter(
     private fun canUseFullScreenIntent(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent()
 
-    private fun pageIntent(): Intent = Intent(context, VoicePanelActivity::class.java)
+    private fun pageIntent(): Intent = if (HomeVoiceRuntime.enabled) HomeVoiceRuntime.homeIntent(context)
+        else Intent(context, VoicePanelActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     private fun isAppInForeground(): Boolean {
@@ -191,3 +202,4 @@ internal class VoicePanelPresenter(
         const val NOTIFICATION_TIMEOUT_MS = 60_000L
     }
 }
+

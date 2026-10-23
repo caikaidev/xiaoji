@@ -59,6 +59,7 @@
         android:theme="@style/Theme.Xiaoji">
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTask"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -76,6 +77,8 @@
             android:taskAffinity="com.fuji.xiaoji.voice"
             android:theme="@style/Theme.Xiaoji.VoicePanel" />
 
+        <activity android:name=".SettingsActivity" android:exported="false" />
+
         <activity android:name=".diagnostics.DiagnosticsActivity" android:exported="false" />
 
         <!-- 内嵌网页 -->
@@ -88,7 +91,6 @@
             android:name=".camera.HikCameraActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|navigation"
             android:exported="false"
-            android:launchMode="singleTop"
             android:theme="@style/Theme.Xiaoji.Camera" />
 
         <service
@@ -102,4 +104,5 @@
     </application>
 
 </manifest>
+
 

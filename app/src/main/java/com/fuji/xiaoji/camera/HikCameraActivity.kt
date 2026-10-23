@@ -34,6 +34,8 @@ class HikCameraActivity : AppCompatActivity() {
     private lateinit var logText: TextView
     private val modeButtons = mutableMapOf<CameraMode, MaterialButton>()
 
+    private var ownsCamera = false
+    private var commandToken = 0L
     private var supported = false
     private var startedAt = 0L
     private var noFrameWarned = 0
@@ -62,6 +64,10 @@ class HikCameraActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        commandToken = intent.getLongExtra(CameraPreviewController.EXTRA_TOKEN, -1)
+        val requestedMode = CameraPreviewController.attach(this, commandToken)
+        if (requestedMode == null) { finish(); return }
+        ownsCamera = true
         setContentView(R.layout.activity_hik_camera)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -83,26 +89,45 @@ class HikCameraActivity : AppCompatActivity() {
         if (!supported) {
             Toast.makeText(this, "当前设备不支持海康摄像头（需要 Android 11+ 的海康车载终端）", Toast.LENGTH_LONG).show()
         }
-        selectMode(CameraMode.OVERVIEW)
+        selectMode(requestedMode)
+        if (!supported) CameraPreviewController.update(this, error = "UNSUPPORTED_DEVICE")
     }
 
     override fun onStart() {
         super.onStart()
+        if (!ownsCamera) return
         HikLog.addListener(logListener)
         status.post(ticker)
     }
 
     override fun onStop() {
         super.onStop()
+        if (!ownsCamera) return
         HikLog.removeListener(logListener)
         status.removeCallbacks(ticker)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (ownsCamera) CameraPreviewController.update(this, visible = true)
+    }
+
+    override fun onPause() {
+        if (ownsCamera) CameraPreviewController.update(this, visible = false)
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        if (!ownsCamera) {
+            CameraPreviewController.detach(this, commandToken)
+            super.onDestroy()
+            return
+        }
         HikLog.i("关闭海康摄像头页面: ${HikCameraSource.statsLine()}")
         if (HikCameraSource.sink === cameraView) HikCameraSource.sink = null
         HikCameraSource.stop()
         cameraView.release()
+        CameraPreviewController.detach(this, commandToken)
         super.onDestroy()
     }
 
@@ -133,8 +158,13 @@ class HikCameraActivity : AppCompatActivity() {
             )
         }
 
+    fun applyRequestedMode(mode: CameraMode) {
+        if (ownsCamera && !isFinishing) selectMode(mode)
+    }
+
     private fun selectMode(mode: CameraMode) {
         cameraView.mode = mode
+        CameraPreviewController.selected(this, mode)
         modeButtons.forEach { (m, button) ->
             button.alpha = if (m == mode) 1f else 0.55f
         }
@@ -181,6 +211,7 @@ class HikCameraActivity : AppCompatActivity() {
     }
 
     private fun updateStatus() {
+        CameraPreviewController.update(this, frameReady = cameraView.currentFrame != null)
         val now = SystemClock.elapsedRealtime()
         val callbacks = HikCameraSource.callbacks.get()
         val delivered = HikCameraSource.delivered.get()
@@ -225,3 +256,4 @@ class HikCameraActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
+

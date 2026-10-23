@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'none'; child-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>Xiaoji</title>
+    <link rel="stylesheet" href="mock.css">
+    <script src="xiaoji-bridge.js" defer></script>
+    <script src="mock.js" defer></script>
+</head>
+<body>
+    <main>
+        <span class="badge">本地 Mock</span>
+        <h1>Xiaoji</h1>
+        <p>当前页面为 App 内置的本地 Mock 首页，用于验证 H5 加载与原生页面跳转。</p>
+        <button id="open-settings" type="button">打开设置</button>
+        <button id="ping-h5" type="button">双向通信测试</button>
+        <h2>摄像头接口</h2>
+        <p class="hint">通道编号尚未绑定左 / 右 / 后方，请先核对设备映射。</p>
+        <div class="actions">
+            <button id="camera-overview" type="button">总览</button>
+            <button id="camera-ch1" type="button">视频 1</button>
+            <button id="camera-ch2" type="button">视频 2</button>
+            <button id="camera-ch3" type="button">视频 3</button>
+            <button id="camera-ch4" type="button">视频 4</button>
+            <button id="camera-close" type="button">关闭预览</button>
+            <button id="camera-demo" type="button">打开、切换并自动关闭</button>
+            <button id="camera-state" type="button">读取预览状态</button>
+        </div>
+        <p id="status" role="status" aria-live="polite">等待打开设置</p>
+        <p class="hint">返回后此计数应保留，可连续验证 20 次：<strong id="open-count">0</strong></p>
+        <h2>语音交互</h2>
+        <p id="voice-state" role="status">等待语音唤醒</p>
+        <button id="voice-cancel" type="button">取消本轮语音</button>
+        <h2>原生事件</h2>
+        <p class="hint">可说“打开摄像头”“打开视频一”“关闭摄像头”；其他指令明确委托原生 Assistant。页面不可用时不会自动重复执行。</p>
+        <pre id="events" aria-live="polite"></pre>
+    </main>
+</body>
+</html>

@@ -25,6 +25,11 @@ fun buildValue(key: String, default: String = ""): String =
         ?: System.getenv(key.uppercase().replace('.', '_'))?.takeIf { it.isNotBlank() }
         ?: default
 
+// 转义 URL 配置中的字符，避免生成无效的 BuildConfig 字符串。
+fun quotedBuildValue(key: String): String = "\"" + buildValue(key)
+    .replace("\\", "\\\\").replace("\"", "\\\"")
+    .replace("\n", "\\n").replace("\r", "\\r") + "\""
+
 android {
     namespace = "com.fuji.xiaoji"
     compileSdk {
@@ -37,6 +42,10 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.0.1"
+
+        // 首页留空时使用本地 Mock；远程页面必须同时配置 HTTPS 域名白名单，且不注入 Bridge。
+        buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url"))
+        buildConfigField("String", "HOME_ALLOWED_HOSTS", quotedBuildValue("xiaoji.home.allowedHosts"))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -127,6 +136,7 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.activity)
+    implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.coroutines.android)
     implementation(files("libs/AIKit.aar"))
     // 海康车载终端 SDK（com.hikauto.sdk），摄像头取流走平板本机的 HDS 服务
@@ -138,3 +148,4 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
+

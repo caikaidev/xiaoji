@@ -3,6 +3,10 @@
 Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 基础能力参考 [DuShan](https://github.com/caikaidev/DuShan) 迁移，并抽成独立的 `:foundation` Library，便于后续在其他 App 中复用。
 
+## 首页
+
+启动首页为本地 H5 Mock，通过双向 JSBridge 打开原生设置及相机预览，接收原生状态；语音唤醒后恢复首页，H5 就绪后接收并决定本轮指令。原首页功能及诊断入口保留在设置页，详见 [H5 首页实现与设备验收](docs/h5-home.md) 和 [双向 Bridge v1](docs/jsbridge.md)。
+
 ## 模块
 
 | 模块 | 说明 |
@@ -103,3 +107,4 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 ## 发布（GitHub Actions + 1Password）
 - 工作流：`.github/workflows/android-release.yml`，向 main 提 PR、合入 main、推送 `v*` tag（如 `v0.0.1`）或在 Actions 页面手动运行时打包；未配置 Secret 时以 debug 签名产出，产物名为 `{APK 文件名}-apk` 与 `{APK 文件名}-aab`。
 - 前置：仓库 Secret `OP_SERVICE_ACCOUNT_TOKEN`（1Password 服务账号 Token，`ops_...`）；1Password Vault `Android-Release-CI` 下的 Item `release-signing`，字段 `keystore_base64`、`store_password`、`key_alias`、`key_password`。
+

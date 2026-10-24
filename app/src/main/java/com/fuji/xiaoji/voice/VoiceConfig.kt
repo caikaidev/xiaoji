@@ -10,6 +10,7 @@ data class VoiceConfig(
     val apiKey: String,
     val apiSecret: String,
     val wakeAbility: String,
+    /** 单个唤醒词或逗号分隔的词表，保留旧配置 key。 */
     val keyword: String,
     /** 唤醒门限，越大越不容易误唤醒，也越难唤醒。 */
     val wakeThreshold: Int,
@@ -26,6 +27,9 @@ data class VoiceConfig(
     /** 听写后端点：说完后静音多久（毫秒）判定为说完，讯飞取值 1000–10000。 */
     val iatVadEos: Int = 1000,
 ) {
+    val keywordLabel: String get() = WakeText.parseKeywords(keyword)
+        .joinToString("或") { "“$it”" }.ifEmpty { "（未配置）" }
+
     val isConfigured: Boolean get() = appId.isNotBlank() && apiKey.isNotBlank() && apiSecret.isNotBlank()
 
     /** 构建时注入的原始值里带了空白 / 引号（已自动去除），用于提示配置问题。 */
@@ -41,7 +45,7 @@ data class VoiceConfig(
         appendLine("APIKey：${mask(apiKey)}")
         appendLine("APISecret：${mask(apiSecret)}")
         appendLine("唤醒能力 ID：$wakeAbility")
-        appendLine("唤醒词：$keyword，门限 $wakeThreshold")
+        appendLine("唤醒词：$keywordLabel，门限 $wakeThreshold")
         append(if (replyText.isBlank()) "回应：关闭（只显示动画）" else "回应：$replyText（发音人 $ttsVoice）")
         append("，说完判定 ${iatVadEos}ms")
         if (trimmedKeys.isNotEmpty()) {
@@ -88,3 +92,4 @@ data class VoiceConfig(
         )
     }
 }
+

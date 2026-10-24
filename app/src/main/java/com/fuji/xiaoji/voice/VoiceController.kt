@@ -24,7 +24,7 @@ import timber.log.Timber
 
 /**
  * 语音主流程，跑在常驻服务里：
- * 录音 → 离线唤醒"你好小集" → 弹出浮层并回应"在呢" → 讯飞在线听写 → 浮层显示文字、交给 [queryHandler] → 回到等待唤醒。
+ * 录音 → 离线匹配配置的唤醒词 → 弹出浮层并回应"在呢" → 讯飞在线听写 → 浮层显示文字、交给 [queryHandler] → 回到等待唤醒。
  *
  * 由常驻服务调用 [start] / [stop]；所有状态在单独的 voice 线程中变更，首页通过 [state]、浮层通过 [panel] 观察。
  */
@@ -65,6 +65,9 @@ object VoiceController {
 
     /** 当前讯飞配置摘要（密钥打码），诊断页展示。 */
     val debugInfo: String get() = config.debugSummary()
+
+    /** 用户提示与运行时词表使用同一配置。 */
+    val keywordLabel: String get() = config.keywordLabel
 
     /** 识别结果的去处，由 [com.fuji.xiaoji.XiaojiApp] 设置为大模型助手。 */
     @Volatile var queryHandler: VoiceQueryHandler = VoiceQueryHandler.LOG_ONLY
@@ -551,6 +554,7 @@ object VoiceController {
     private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
 }
+
 
 
 

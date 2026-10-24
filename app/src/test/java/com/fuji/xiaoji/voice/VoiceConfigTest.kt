@@ -8,6 +8,15 @@ import org.junit.Test
 class VoiceConfigTest {
 
     @Test
+    fun keywordLabel_followsConfiguredWords() {
+        val config = VoiceConfig("a", "k", "s", "e867a88f2", "你好小集,小集小集", 900)
+        assertEquals("“你好小集”或“小集小集”", config.keywordLabel)
+        assertTrue(config.debugSummary().contains("唤醒词：“你好小集”或“小集小集”，门限 900"))
+        assertEquals("“小集小集”", config.copy(keyword = "小集小集").keywordLabel)
+        assertEquals("（未配置）", config.copy(keyword = "").keywordLabel)
+    }
+
+    @Test
     fun mask_keepsOnlyEdgesAndLength() {
         assertEquals("0123…cdef（长度 32）", VoiceConfig.mask("0123456789abcdef0123456789abcdef"))
     }
@@ -42,3 +51,4 @@ class VoiceConfigTest {
         assertTrue(config.copy(replyText = "在呢").debugSummary().contains("回应：在呢"))
     }
 }
+

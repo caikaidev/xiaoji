@@ -8,6 +8,47 @@ import org.junit.Test
 class WakeTextTest {
 
     @Test
+    fun twoKeywords_keepFileAndThresholdOrderAligned() {
+        val config = "你好小集,小集小集"
+        assertEquals("你好小集;nCM:900;\n小集小集;nCM:900;\n", WakeText.buildKeywordFile(config, 900))
+        assertEquals("0 0:900|0 1:900", WakeText.buildThresholdParam(config, 900))
+        assertTrue(WakeText.matchesKeyword(WakeText.WakeResult("你好小集", 1910), config))
+        assertTrue(WakeText.matchesKeyword(WakeText.WakeResult("小集，小集", 1765), config))
+        assertFalse(WakeText.matchesKeyword(WakeText.WakeResult("你好小迪", 2000), config))
+        assertFalse(WakeText.matchesKeyword(WakeText.WakeResult("你好小集小集小集", 2000), config))
+    }
+
+    @Test
+    fun duplicateAndEmptyEntries_doNotShiftThresholdIndexes() {
+        val config = " 你好小集，\n小集小集,,你好;小集1\r\n"
+        assertEquals(listOf("你好小集", "小集小集"), WakeText.parseKeywords(config))
+        assertEquals("你好小集;nCM:1000;\n小集小集;nCM:1000;\n", WakeText.buildKeywordFile(config, 1000))
+        assertEquals("0 0:1000|0 1:1000", WakeText.buildThresholdParam(config, 1000))
+    }
+
+    @Test
+    fun singleKeywordOverride_remainsSupported() {
+        assertEquals("0 0:900", WakeText.buildThresholdParam("小集小集", 900))
+        assertTrue(WakeText.matchesKeyword(WakeText.WakeResult("小集小集", 1765), "小集小集"))
+        assertFalse(WakeText.matchesKeyword(WakeText.WakeResult("你好小集", 1910), "小集小集"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun keywordFile_rejectsEmptyList() {
+        WakeText.buildKeywordFile(" ,，123;\n", 900)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun thresholdParam_rejectsEmptyList() {
+        WakeText.buildThresholdParam(" ,，123;\n", 900)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun thresholdParam_rejectsInvalidThreshold() {
+        WakeText.buildThresholdParam("你好小集,小集小集", 0)
+    }
+
+    @Test
     fun keywordFile_usesIflytekFormat() {
         assertEquals("你好小集;nCM:900;\n", WakeText.buildKeywordFile("你好小集", 900))
     }
@@ -55,3 +96,4 @@ class WakeTextTest {
         assertFalse(WakeText.matchesKeyword(WakeText.WakeResult("你好小迪", 1326), "你好小集"))
     }
 }
+

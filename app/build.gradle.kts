@@ -26,7 +26,7 @@ fun buildValue(key: String, default: String = ""): String =
         ?: default
 
 // 转义 URL 配置中的字符，避免生成无效的 BuildConfig 字符串。
-fun quotedBuildValue(key: String): String = "\"" + buildValue(key)
+fun quotedBuildValue(key: String, default: String = ""): String = "\"" + buildValue(key, default)
     .replace("\\", "\\\\").replace("\"", "\\\"")
     .replace("\n", "\\n").replace("\r", "\\r") + "\""
 
@@ -56,7 +56,8 @@ android {
         buildConfigField("String", "IFLYTEK_API_SECRET", "\"${buildValue("xiaoji.iflytek.apiSecret")}\"")
         // 唤醒（ivw）能力 ID，与 assets/aikit_resources/ivw 中的资源对应
         buildConfigField("String", "IFLYTEK_WAKE_ABILITY", "\"${buildValue("xiaoji.iflytek.wakeAbility", "e867a88f2")}\"")
-        buildConfigField("String", "VOICE_KEYWORD", "\"${buildValue("xiaoji.voice.keyword", "你好小集")}\"")
+        // 多个唤醒词以逗号分隔，仍支持通过原配置 key 指定单个词。
+        buildConfigField("String", "VOICE_KEYWORD", quotedBuildValue("xiaoji.voice.keyword", "你好小集,小集小集"))
         buildConfigField("int", "VOICE_WAKE_THRESHOLD", buildValue("xiaoji.voice.wakeThreshold", "900"))
         // 录音前处理：系统降噪 / 回声消除 / 自动增益（设备支持时生效）。自动增益会把底噪一起放大，默认关闭
         buildConfigField("boolean", "VOICE_NOISE_SUPPRESSOR", buildValue("xiaoji.voice.noiseSuppressor", "true"))
@@ -148,4 +149,5 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
+
 

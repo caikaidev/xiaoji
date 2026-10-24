@@ -96,8 +96,10 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
             val ret = AiHelper.getInst().specifyDataSet(config.wakeAbility, KEY_WORD, intArrayOf(0))
             if (ret != 0) Timber.w("Specify keyword before start failed (%d)", ret)
         }
+        val thresholds = WakeText.buildThresholdParam(config.keyword, config.wakeThreshold)
+        Timber.i("Wake thresholds: %s", thresholds)
         val request = AiRequest.builder()
-            .param("wdec_param_nCmThreshold", "0 0:${config.wakeThreshold}")
+            .param("wdec_param_nCmThreshold", thresholds)
             .param("gramLoad", true)
             .build()
         val handle = AiHelper.getInst().start(config.wakeAbility, request, null)
@@ -166,3 +168,4 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
         private const val KEY_AUDIO = "wav"
     }
 }
+

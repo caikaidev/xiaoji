@@ -14,26 +14,43 @@ object WakeText {
     /** 唤醒结果的关键信息：唤醒词与得分（得分越高越确定，用来调门限）。 */
     data class WakeResult(val keyword: String?, val score: Int?)
 
+    /** 兼容单词配置；多个词以中英文逗号或换行分隔，清理后去重并保持顺序。 */
+    fun parseKeywords(value: String): List<String> = value
+        .split(',', '，', '\n', '\r')
+        .map(::normalize)
+        .filter { it.isNotEmpty() }
+        .distinct()
+
     /**
      * 唤醒结果是否来自我们加载的唤醒词。讯飞资源包自带一套 Demo 唤醒词（"你好小迪"），
      * 自定义唤醒词没生效时 SDK 会按它唤醒；结果里没有唤醒词时视为匹配。
      */
     fun matchesKeyword(result: WakeResult, keyword: String): Boolean {
+        val words = parseKeywords(keyword)
+        if (words.isEmpty()) return false
         val actual = result.keyword ?: return true
-        return normalize(actual) == normalize(keyword)
+        return normalize(actual) in words
     }
 
     private fun normalize(text: String): String = text.filter { it.isLetter() }
 
     /**
      * 唤醒词文件（UTF-8）：`唤醒词;nCM:门限;`。讯飞要求文件中不能出现阿拉伯数字（门限值除外），
-     * 门限同时也通过会话参数设置，以参数为准。
+     * 每个词独占一行；词序与会话门限参数保持一致，以会话参数为准。
      */
     fun buildKeywordFile(keyword: String, threshold: Int): String {
-        val word = keyword.filterNot { it.isWhitespace() || it == ';' || it.isDigit() }
-        require(word.isNotEmpty()) { "唤醒词为空" }
+        val words = parseKeywords(keyword)
+        require(words.isNotEmpty()) { "唤醒词为空" }
         require(threshold > 0) { "唤醒门限必须大于 0" }
-        return "$word;nCM:$threshold;\n"
+        return words.joinToString("") { "$it;nCM:$threshold;\n" }
+    }
+
+    /** 文件索引固定为 0，词索引按生成词表的顺序从 0 开始。 */
+    fun buildThresholdParam(keyword: String, threshold: Int): String {
+        val words = parseKeywords(keyword)
+        require(words.isNotEmpty()) { "唤醒词为空" }
+        require(threshold > 0) { "唤醒门限必须大于 0" }
+        return words.indices.joinToString("|") { "0 $it:$threshold" }
     }
 
     /** 讯飞结果可能是 UTF-8 也可能是 GBK：先按严格 UTF-8 解，失败再按 GBK。 */
@@ -65,3 +82,4 @@ object WakeText {
         }.getOrDefault(WakeResult(null, null))
     }
 }
+

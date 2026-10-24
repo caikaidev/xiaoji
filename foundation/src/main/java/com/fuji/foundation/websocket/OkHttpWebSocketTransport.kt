@@ -6,6 +6,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import java.net.ProtocolException
 import java.security.cert.CertificateException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLHandshakeException
@@ -33,7 +34,7 @@ class OkHttpWebSocketTransport : WebSocketTransport {
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) = listener.onUnsupportedMessage()
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 // 对端已声明关闭，不再等待其无限期完成关闭握手；管理器随即回收连接。
-                webSocket.close(code, null)
+                webSocket.close(if (code == 1005) 1000 else code, null)
                 listener.onClosed(code)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = listener.onClosed(code)
@@ -43,15 +44,16 @@ class OkHttpWebSocketTransport : WebSocketTransport {
                 val tls = generateSequence(t) { it.cause }.take(8).any {
                     it is SSLHandshakeException || it is SSLPeerUnverifiedException || it is CertificateException
                 }
-                val permanentHttp = code != null && code in 300..499 && code !in setOf(408, 429)
+                val permanentHttp = code != null && code in 200..499 && code !in setOf(408, 429)
+                val protocol = t is ProtocolException && (code == null || code < 500 && code !in setOf(408, 429))
                 val problem = when {
                     tls -> WebSocketProblem.TLS
                     code == 401 || code == 403 -> WebSocketProblem.AUTHENTICATION
-                    permanentHttp -> WebSocketProblem.PROTOCOL
+                    permanentHttp || protocol -> WebSocketProblem.PROTOCOL
                     else -> WebSocketProblem.TRANSPORT
                 }
                 // 不透传异常 message / 服务端 reason，可能包含 URL、Token 或业务消息。
-                listener.onFailure(problem, code, !tls && !permanentHttp)
+                listener.onFailure(problem, code, !tls && !permanentHttp && !protocol)
             }
         })
         return object : WebSocketTransport.Connection {

@@ -28,7 +28,10 @@ class OkHttpWebSocketTransportTest {
             val received = LinkedBlockingQueue<String>()
             server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("hello") }
-                override fun onMessage(webSocket: WebSocket, text: String) { received.offer(text) }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    received.offer(text)
+                    webSocket.close(1000, "done")
+                }
             }))
             server.start()
             val events = Events()
@@ -39,12 +42,14 @@ class OkHttpWebSocketTransportTest {
                 assertEquals("hello", events.next())
                 assertTrue(connection.send("client"))
                 assertEquals("client", received.poll(5, TimeUnit.SECONDS))
+                assertEquals("close:1000", events.next())
             } finally { connection.cancel() }
         }
     }
 
     @Test fun unauthorizedAndTransientHttpFailuresAreClassified() {
-        for ((code, expected) in listOf(401 to "AUTHENTICATION:401:false",
+        for ((code, expected) in listOf(200 to "PROTOCOL:200:false", 302 to "PROTOCOL:302:false",
+            101 to "PROTOCOL:101:false", 401 to "AUTHENTICATION:401:false",
             403 to "AUTHENTICATION:403:false", 404 to "PROTOCOL:404:false",
             429 to "TRANSPORT:429:true", 503 to "TRANSPORT:503:true")) {
             MockWebServer().use { server ->

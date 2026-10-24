@@ -67,7 +67,7 @@ android {
         buildConfigField("boolean", "VOICE_ECHO_CANCELER", buildValue("xiaoji.voice.echoCanceler", "true"))
         buildConfigField("boolean", "VOICE_AUTO_GAIN", buildValue("xiaoji.voice.autoGain", "false"))
         // 唤醒后的回应（讯飞在线合成）与听写（讯飞语音听写流式版）
-        buildConfigField("String", "VOICE_REPLY_TEXT", "\"${buildValue("xiaoji.voice.replyText", "")}\"")
+        buildConfigField("String", "VOICE_REPLY_TEXT", "\"${buildValue("xiaoji.voice.replyText", "在的")}\"")
         buildConfigField("String", "VOICE_TTS_VOICE", "\"${buildValue("xiaoji.voice.ttsVoice", "xiaoyan")}\"")
         buildConfigField("int", "VOICE_IAT_VAD_EOS", buildValue("xiaoji.voice.iatVadEos", "1000"))
         // 大模型（先直连 Gemini 跑通流程，以后换服务端 WebSocket）：密钥同样不进仓库，CI 用 XIAOJI_GEMINI_APIKEY 注入。
@@ -147,6 +147,8 @@ dependencies {
     implementation(files("libs/hiksdk.aar"))
     implementation(libs.okhttp)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
     // Android 单测里的 org.json 是空实现，换成真实实现
     testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)

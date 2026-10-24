@@ -34,7 +34,7 @@ object DiagnosticsExporter {
             panelPhase=${panel?.phase ?: "none"}
             websocket=${ServerWebSocket.state.value}
             hasError=${state.error != null}
-            导出范围：最近三个日志文件各末尾 1 MiB 中的 VoiceDiag / WsDiag 事件，以及当前进程最近 300 条事件。
+            导出范围：最近三个日志文件各末尾 1 MiB 中的 VoiceDiag / WsDiag / WsVoiceDiag 事件，以及当前进程最近 300 条事件。
             阶段：AUTH=授权，WAKE_START=会话启动，RECORDING=录音，IAT=听写。
             关联：start-N 表示初始化批次；round-N 表示一次唤醒，进程前缀区分重启。
             不含录音、识别原文、联系人、配置密钥、原始 SDK 日志。文件事件可能与内存事件重复。
@@ -78,7 +78,7 @@ object DiagnosticsExporter {
         val bytes = ByteArray((length - input.filePointer).coerceAtLeast(0).toInt())
         input.readFully(bytes)
         bytes.toString(Charsets.UTF_8).lineSequence()
-            .filter { it.contains("/${VoiceDiagnostics.TAG}: t=") || it.contains("/WsDiag: state=") }.joinToString("\n")
+            .filter { it.contains("/${VoiceDiagnostics.TAG}: t=") || it.contains("/WsDiag: state=") || it.contains("/WsVoiceDiag: event=") }.joinToString("\n")
     }
 
     fun share(context: Context, file: File) {

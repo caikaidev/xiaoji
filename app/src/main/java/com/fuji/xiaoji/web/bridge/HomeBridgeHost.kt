@@ -6,6 +6,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.webkit.WebView
 import com.fuji.xiaoji.MainActivity
+import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.SettingsActivity
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPreviewController
@@ -158,8 +159,9 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         session.event("camera.stateChanged", cameraState())
         VoiceRecognitionEvents.latest?.let { session.event("voice.recognized", recognition(it, true)) }
     }
-    private fun appState() = JSONObject().put("homeVisible", resumed).put("voiceOwner", if (HomeVoiceRuntime.enabled) "h5" else "native")
+    private fun appState() = JSONObject().put("homeVisible", resumed).put("voiceOwner", if (ServerWebSocket.configuration(activity).url.isNotBlank()) "native" else if (HomeVoiceRuntime.enabled) "h5" else "native")
         .put("camera", cameraState()).put("backgroundVehicleChannel", "not_configured")
+        .put("voiceBackend", if (ServerWebSocket.configuration(activity).url.isNotBlank()) "websocket" else "gemini")
     private fun cameraState(state: CameraPreviewSession.State = CameraPreviewController.state.value) = JSONObject()
         .put("phase", state.phase).put("mode", state.mode.name.lowercase(Locale.ROOT)).put("visible", state.visible)
         .put("frameReady", state.frameReady).put("error", state.error ?: JSONObject.NULL)
@@ -168,3 +170,4 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         .put("handledBy", "native").put("replayed", replayed).put("actionable", false)
     private fun accepted() = JSONObject().put("accepted", true)
 }
+

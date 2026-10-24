@@ -85,7 +85,10 @@ class WebSocketManager(
         reconcile()
     }
 
-    @Synchronized fun send(text: String): WebSocketSendResult {
+    @Synchronized fun send(text: String, expectedConnectionId: Long? = null): WebSocketSendResult {
+        if (expectedConnectionId != null && state.value.connectionId != expectedConnectionId) {
+            return WebSocketSendResult.NOT_CONNECTED
+        }
         val current = socket ?: return WebSocketSendResult.NOT_CONNECTED
         if (state.value.status != WebSocketStatus.CONNECTED) return WebSocketSendResult.NOT_CONNECTED
         val size = text.toByteArray(Charsets.UTF_8).size

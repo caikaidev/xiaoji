@@ -13,7 +13,7 @@ import com.fuji.foundation.websocket.WebSocketConfig
 object WebSocketSettingsDialog {
     fun show(context: Context) {
         val config = ServerWebSocket.configuration(context)
-        val enabled = CheckBox(context).apply { text = "启用服务器连接"; isChecked = config.enabled }
+        val enabled = CheckBox(context).apply { text = "启用服务器连接"; isChecked = config.enabled || config.url.isBlank() }
         val insecure = CheckBox(context).apply { text = "允许明文 ws（仅限受信任的局域网）"; isChecked = config.allowInsecure }
         val url = EditText(context).apply {
             hint = "wss://服务器地址/路径"
@@ -29,7 +29,7 @@ object WebSocketSettingsDialog {
             addView(url)
             addView(insecure)
             addView(TextView(context).apply {
-                text = "地址留空时不连接。保存后对运行中的服务立即生效；服务停止时请先启动服务。当前仅维护连接，业务指令尚未接入。"
+                text = "地址留空时不连接。保存后对运行中的服务立即生效；服务停止时请先启动服务。有地址时语音走服务器；清空地址则走原有 Gemini 流程。"
             })
         }
         val dialog = AlertDialog.Builder(context).setTitle("WebSocket 设置").setView(content)

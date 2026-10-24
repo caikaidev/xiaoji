@@ -223,6 +223,14 @@ class WebSocketManagerTest {
         assertEquals(WebSocketStatus.CONNECTED, f.manager.state.value.status)
     }
 
+    @Test fun sendCannotCrossConnectionGeneration() = runTest {
+        val f = Fixture(this); f.start(); f.socket.listener.onOpen()
+        val oldId = f.manager.state.value.connectionId
+        f.manager.networkChanged("cell"); f.socket.listener.onOpen()
+        assertEquals(WebSocketSendResult.NOT_CONNECTED, f.manager.send("old request", oldId))
+        assertTrue(f.socket.sent.isEmpty())
+    }
+
     @Test fun configurationRejectsUnsafeAndMalformedUrls() {
         assertNotNull(WebSocketConfig("ws://host/ws").validationError())
         assertNull(WebSocketConfig("ws://192.168.1.2/ws", allowInsecure = true).validationError())

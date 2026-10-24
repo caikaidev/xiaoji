@@ -135,6 +135,7 @@ object VoiceController {
 
     fun stop() {
         handler.post {
+            queryHandler.cancelPending()
             diagnostic(Stage.SESSION, "service_stop")
             active = false
             execute(machine.handle(Event.Stop))
@@ -148,6 +149,7 @@ object VoiceController {
     /** 用户关闭浮层。 */
     fun cancelPanel() {
         handler.post {
+            queryHandler.cancelPending()
             diagnostic(Stage.SESSION, "user_cancel", _panel.value?.session)
             if (_panel.value?.phase == PanelState.Phase.DONE) {
                 _panel.value = null
@@ -330,7 +332,7 @@ object VoiceController {
                 Action.EndListenInput -> endListenInput()
                 Action.StopListen -> stopListen()
                 is Action.Finish -> finishRound(action.text, action.error)
-                Action.ClosePanel -> _panel.value = null
+                Action.ClosePanel -> { queryHandler.cancelPending(); _panel.value = null }
                 is Action.ReportError -> reportError(action.message)
             }
         }
@@ -367,6 +369,7 @@ object VoiceController {
     }
 
     private fun showPanel(session: Int) {
+        queryHandler.cancelPending()
         wakeDiagnosticSession = session
         diagnostic(Stage.SESSION, "begin", session)
         Timber.i("Wake up! session=%d", session)
@@ -457,12 +460,13 @@ object VoiceController {
     /** 浮层显示回复，按需延迟执行动作；浮层已关闭或换成新一轮时丢弃。 */
     private fun onAnswer(session: Int, answer: VoiceAnswer) {
         val panel = _panel.value
-        if (answer.text.isNotBlank()) _state.update { it.copy(lastAnswer = answer.text) }
         if (panel == null || panel.session != session || panel.phase != PanelState.Phase.DONE) {
             diagnostic(Stage.ASSISTANT, "stale_answer", session)
             Timber.i("Drop answer for closed panel: %s", answer.text)
             return
         }
+        if (!answer.isValid()) { discardInvalidAnswer(session); return }
+        if (answer.text.isNotBlank()) _state.update { it.copy(lastAnswer = answer.text) }
         diagnostic(Stage.ASSISTANT, "answer", session)
         _panel.value = panel.copy(pending = false, answer = answer.text.ifBlank { null })
         val action = answer.action
@@ -474,6 +478,11 @@ object VoiceController {
                     return@postDelayed
                 }
                 mainHandler.post {
+                    if (_panel.value?.session != session) return@post
+                    if (!answer.isValid()) {
+                        handler.post { discardInvalidAnswer(session) }
+                        return@post
+                    }
                     diagnostic(Stage.ACTION, "begin", session)
                     runCatching { action.run() }
                         .onSuccess { diagnostic(Stage.ACTION, "dispatched", session) }
@@ -481,19 +490,26 @@ object VoiceController {
                             diagnostic(Stage.ACTION, "failure", session)
                             Timber.e(it, "Voice action failed")
                         }
+                    handler.post { if (_panel.value?.session == session) _panel.value = null }
                 }
-                // 收起浮层，别挡住刚打开的页面
-                _panel.value = null
             }, answer.actionDelayMs)
         } else {
             closePanelLater(session, PANEL_LINGER_MS)
         }
     }
 
+    private fun discardInvalidAnswer(session: Int) {
+        if (_panel.value?.session != session) return
+        diagnostic(Stage.ASSISTANT, "invalidated_answer", session)
+        _panel.update { it?.copy(pending = false, answer = "连接状态已变化，本轮操作已取消") }
+        closePanelLater(session, PANEL_LINGER_MS)
+    }
+
     /** 一段时间后收起浮层（期间如果又被唤醒，会换成新一轮，不受影响）。 */
     private fun closePanelLater(session: Int?, delayMs: Long) {
         handler.postDelayed({
             if (_panel.value?.session == session) {
+                queryHandler.cancelPending()
                 diagnostic(Stage.SESSION, if (_panel.value?.pending == true) "answer_timeout" else "panel_closed", session)
                 _panel.value = null
             }
@@ -554,6 +570,7 @@ object VoiceController {
     private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
 }
+
 
 
 

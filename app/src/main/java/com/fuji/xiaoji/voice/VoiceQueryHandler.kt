@@ -13,6 +13,9 @@ fun interface VoiceQueryHandler {
      */
     fun onQuery(text: String, respond: (VoiceAnswer) -> Unit)
 
+    /** 取消尚未完成的处理；实现方不得在取消后执行迟到响应。 */
+    fun cancelPending() {}
+
     companion object {
         /** 默认实现：只记日志，浮层保持显示识别结果。 */
         val LOG_ONLY = VoiceQueryHandler { text, respond ->
@@ -30,4 +33,7 @@ class VoiceAnswer(
     val text: String,
     val action: Runnable? = null,
     val actionDelayMs: Long = 0,
+    /** 回复展示与动作执行前再次校验会话、配置和连接是否仍有效。 */
+    val isValid: () -> Boolean = { true },
 )
+

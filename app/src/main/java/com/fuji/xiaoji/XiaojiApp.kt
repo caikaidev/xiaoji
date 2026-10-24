@@ -6,6 +6,9 @@ import com.fuji.foundation.Foundation
 import com.fuji.foundation.FoundationConfig
 import com.fuji.foundation.update.UpdateConfig
 import com.fuji.xiaoji.assistant.Assistant
+import com.fuji.xiaoji.websocket.ServerWebSocket
+import com.fuji.xiaoji.websocket.ServerVoiceHandler
+import com.fuji.xiaoji.voice.RoutingVoiceQueryHandler
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceRecognitionEvents
@@ -31,10 +34,15 @@ class XiaojiApp : Application() {
         // 本地 H5 决策并明确委托执行；无 Bridge 的远程模式保留原生流程。
         Assistant.init(this)
         HomeVoiceRuntime.init(this)
-        VoiceController.queryHandler = if (HomeVoiceRuntime.enabled) HomeVoiceRuntime
+        ServerVoiceHandler.init(this)
+        val fallback = if (HomeVoiceRuntime.enabled) HomeVoiceRuntime
             else VoiceRecognitionEvents.forwardingTo(Assistant)
+        VoiceController.queryHandler = RoutingVoiceQueryHandler(
+            { ServerWebSocket.configuration(this).url.isNotBlank() }, ServerVoiceHandler, fallback,
+        )
         Timber.i("Xiaoji started: v%s(%d) %s %s",
             BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.MANUFACTURER, Build.MODEL)
     }
 }
+
 

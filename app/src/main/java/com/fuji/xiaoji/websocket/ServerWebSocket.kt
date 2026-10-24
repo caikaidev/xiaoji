@@ -10,9 +10,12 @@ import com.fuji.foundation.websocket.WebSocketProblem
 import com.fuji.foundation.websocket.WebSocketState
 import com.fuji.foundation.websocket.WebSocketStatus
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.voice.VoiceController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 
 /** 由 XiaojiService 持有运行权；Activity / WebView 只能观察，不自行创建连接。 */
@@ -30,6 +33,8 @@ object ServerWebSocket {
     )
     val state = manager.state
     val messages = manager.messages
+    private val mutableRevision = MutableStateFlow(0L)
+    val revision = mutableRevision.asStateFlow()
     private var running = false
     private var monitor: DefaultNetworkMonitor? = null
 
@@ -44,9 +49,14 @@ object ServerWebSocket {
 
     fun save(context: Context, config: WebSocketConfig) {
         require(config.validationError() == null)
+        val changed = !configuration(context).sameAs(config)
         context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).edit()
             .putString("url", config.url).putBoolean("enabled", config.enabled)
             .putBoolean("allow_insecure", config.allowInsecure).apply()
+        if (changed) {
+            mutableRevision.value++
+            VoiceController.cancelPanel()
+        }
         if (running) applyConfiguration(context)
     }
 
@@ -70,6 +80,7 @@ object ServerWebSocket {
     }
 
     fun stop() {
+        mutableRevision.value++
         running = false
         monitor?.stop()
         monitor = null
@@ -83,7 +94,7 @@ object ServerWebSocket {
         manager.reconnect()
     }
 
-    fun send(text: String) = manager.send(text)
+    fun send(text: String, expectedConnectionId: Long? = null) = manager.send(text, expectedConnectionId)
 
     fun statusText(value: WebSocketState = state.value): String {
         val label = when (value.status) {

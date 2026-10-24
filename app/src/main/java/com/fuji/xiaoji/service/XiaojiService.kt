@@ -61,7 +61,7 @@ class XiaojiService : KeepAliveService() {
                 VoiceController.Status.NOT_CONFIGURED -> "语音配置缺失，点击打开小集检查"
                 VoiceController.Status.ERROR -> "语音启动或运行异常，点击打开小集查看诊断"
                 VoiceController.Status.WAITING_WAKE -> if (VoiceController.state.value.audioReady)
-                    "语音已就绪，说“你好小集”即可唤醒" else "正在等待麦克风音频…"
+                    "语音已就绪，说${VoiceController.keywordLabel}即可唤醒" else "正在等待麦克风音频…"
                 else -> "正在准备语音唤醒…"
             },
             smallIcon = R.drawable.ic_notification,
@@ -107,4 +107,5 @@ class XiaojiService : KeepAliveService() {
     private fun hasRecordAudio() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 }
+
 

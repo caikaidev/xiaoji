@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.widget.TextView
 import com.fuji.xiaoji.R
+import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceController.PanelState
 
 /**
@@ -53,9 +54,10 @@ internal class VoicePanelBinder(root: View, onClose: () -> Unit) {
             PanelState.Phase.LISTENING -> panel.text.ifEmpty { context.getString(R.string.voice_panel_hint) }
             PanelState.Phase.DONE -> when {
                 panel.error != null -> panel.error
-                panel.text.isEmpty() -> context.getString(R.string.voice_panel_retry_hint)
+                panel.text.isEmpty() -> context.getString(R.string.voice_panel_retry_hint, VoiceController.keywordLabel)
                 else -> panel.text
             }
         }
     }
 }
+

@@ -86,7 +86,8 @@ class SettingsActivity : AppHostActivity() {
                 VoiceController.Status.PREPARING -> R.string.voice_preparing
                 VoiceController.Status.WAITING_WAKE -> R.string.voice_waiting_wake
                 VoiceController.Status.ERROR -> R.string.voice_error
-            }
+            },
+            VoiceController.keywordLabel,
         )
         voiceStatus.text = if (state.error != null) "$statusText\n${state.error}" else statusText
         val wake = state.lastWake
@@ -129,3 +130,4 @@ class SettingsActivity : AppHostActivity() {
     }
 
 }
+

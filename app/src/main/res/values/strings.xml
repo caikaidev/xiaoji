@@ -26,7 +26,7 @@
     <string name="voice_no_permission">语音：缺少麦克风权限</string>
     <string name="voice_no_mic_access">语音：后台启动无法使用麦克风，请打开一次小集</string>
     <string name="voice_preparing">语音：正在初始化（首次需联网激活）</string>
-    <string name="voice_waiting_wake">语音：请说“你好小集”</string>
+    <string name="voice_waiting_wake">语音：请说%1$s</string>
     <string name="voice_wake_none">最近一次唤醒：无</string>
     <string name="voice_wake_last">最近一次唤醒：%1$s　%2$s（得分 %3$s）\n本次运行共唤醒 %4$d 次</string>
     <string name="voice_query_last">最近一次识别：%1$s</string>
@@ -37,7 +37,7 @@
     <string name="voice_panel_hint">请说出你的问题</string>
     <string name="voice_panel_heard">我听到了</string>
     <string name="voice_panel_no_speech">没听清</string>
-    <string name="voice_panel_retry_hint">再说一次"你好小集"试试</string>
+    <string name="voice_panel_retry_hint">再说一次%1$s试试</string>
     <string name="voice_panel_failed">出错了</string>
     <string name="voice_panel_thinking">正在处理…</string>
     <string name="voice_answer_last">最近一次回复：%1$s</string>
@@ -54,7 +54,7 @@
     <string name="web_retry">重试</string>
     <string name="voice_error">语音：出错，稍后自动重试</string>
     <string name="perm_mic_title">需要麦克风权限</string>
-    <string name="perm_mic_message">小集需要麦克风来听“你好小集”。唤醒词在手机本地识别；唤醒后你说的话会发送到讯飞做语音转文字。</string>
+    <string name="perm_mic_message">小集需要麦克风来识别唤醒词。唤醒词在手机本地识别；唤醒后你说的话会发送到讯飞做语音转文字。</string>
     <string name="perm_mic_grant">去授权</string>
     <string name="perm_mic_later">稍后</string>
     <string name="perm_mic_denied">麦克风权限已被拒绝，请在应用设置的“权限”中开启麦克风。</string>
@@ -72,4 +72,5 @@
     <string name="diagnostics_action_failed">指令执行失败，请检查权限或目标应用</string>
     <string name="diagnostics_empty">暂无诊断事件，使用语音后点击刷新。</string>
 </resources>
+
 

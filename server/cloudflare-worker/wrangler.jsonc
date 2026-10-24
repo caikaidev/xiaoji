@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "xiaoji-voice",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-08-01",
+  "vars": { "MODE": "mock" },
+  "observability": { "enabled": false }
+}

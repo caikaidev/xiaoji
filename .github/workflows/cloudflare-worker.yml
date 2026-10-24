@@ -1,0 +1,32 @@
+name: Cloudflare Worker tests
+on:
+  pull_request:
+    paths:
+      - 'server/cloudflare-worker/**'
+      - '.github/workflows/cloudflare-worker.yml'
+  push:
+    branches: [main, feat/websocket-connection-manager]
+    paths:
+      - 'server/cloudflare-worker/**'
+      - '.github/workflows/cloudflare-worker.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server/cloudflare-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/cloudflare-worker/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx wrangler deploy --dry-run
+        env:
+          WRANGLER_SEND_METRICS: 'false'

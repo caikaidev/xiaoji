@@ -8,7 +8,7 @@
     <string name="section_permissions">后台运行权限</string>
     <string name="action_check_permissions">重新检查权限</string>
     <string name="perm_notification">通知</string>
-    <string name="perm_battery">后台运行（忽略电池优化）</string>
+    <string name="perm_battery">忽略系统电池优化</string>
     <string name="perm_autostart">自启动</string>
     <string name="perm_overlay">悬浮窗</string>
     <string name="perm_popup">后台弹出页面</string>
@@ -71,6 +71,10 @@
     <string name="diagnostics_export_failed">诊断导出失败，请重试</string>
     <string name="diagnostics_action_failed">指令执行失败，请检查权限或目标应用</string>
     <string name="diagnostics_empty">暂无诊断事件，使用语音后点击刷新。</string>
+    <string name="action_background_power_settings">设置后台持续运行</string>
+    <string name="perm_background_power">后台高耗电持续运行</string>
+    <string name="perm_state_manually_confirmed">用户已确认（系统无法验证）</string>
+    <string name="perm_state_background_restricted">系统已限制后台活动，请解除限制</string>
 </resources>
 
 

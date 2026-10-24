@@ -10,7 +10,7 @@
     <string name="foundation_perm_notification_title">开启通知权限</string>
     <string name="foundation_perm_notification_message">应用需要通过常驻通知保持后台运行，请允许发送通知。</string>
     <string name="foundation_perm_battery_title">允许后台运行</string>
-    <string name="foundation_perm_battery_message">请将应用设置为“不优化电池使用 / 无限制”，避免系统在后台关闭应用。</string>
+    <string name="foundation_perm_battery_message">持续语音唤醒需要后台运行，请允许应用忽略电池优化。开启后可能增加耗电；厂商的后台高耗电限制还需单独检查。</string>
     <string name="foundation_perm_autostart_title">开启自启动</string>
     <string name="foundation_perm_autostart_message">请在系统设置中允许应用自启动，保证开机或被系统清理后能自动恢复运行。</string>
     <string name="foundation_perm_overlay_title">允许悬浮窗</string>
@@ -42,5 +42,7 @@
     <string name="foundation_update_url_saved">已保存</string>
     <string name="foundation_action_save">保存</string>
     <string name="foundation_action_cancel">取消</string>
+    <string name="foundation_perm_power_title">允许后台高耗电持续运行</string>
+    <string name="foundation_perm_power_message">请在应用详情的“电池 / 耗电管理”中选择“无限制 / 允许后台活动”。部分设备（如 vivo）还需在系统设置 → 电池 → 后台耗电管理中允许本应用后台高耗电。\n\n不同设备名称和路径可能不同，没有此项可点“稍后”。系统无法统一查询厂商开关，请核实后再点“已开启”；这只是您的手动确认。持续语音唤醒可能增加耗电，开启后仍不能保证应用永不被系统清理。</string>
 </resources>
 

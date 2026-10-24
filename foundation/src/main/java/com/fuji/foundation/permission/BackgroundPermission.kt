@@ -2,6 +2,7 @@ package com.fuji.foundation.permission
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Context
@@ -21,8 +22,11 @@ enum class BackgroundPermission {
     /** 通知权限（Android 13+ 运行时权限），前台服务通知依赖它展示。 */
     NOTIFICATION,
 
-    /** 忽略电池优化 / 后台运行无限制。 */
+    /** Android 标准电池优化豁免，不代表厂商后台高耗电开关。 */
     BATTERY_OPTIMIZATION,
+
+    /** 后台高耗电 / 持续运行；厂商开关没有统一查询接口。 */
+    BACKGROUND_POWER,
 
     /** 国产 ROM 的"自启动 / 关联启动"。 */
     AUTO_START,
@@ -60,6 +64,7 @@ object BackgroundPermissions {
     fun check(context: Context, permission: BackgroundPermission): PermissionState = when (permission) {
         BackgroundPermission.NOTIFICATION -> checkNotification(context)
         BackgroundPermission.BATTERY_OPTIMIZATION -> checkBatteryOptimization(context)
+        BackgroundPermission.BACKGROUND_POWER -> checkBackgroundPower(context)
         BackgroundPermission.AUTO_START -> checkAutoStart(context)
         BackgroundPermission.OVERLAY -> checkOverlay(context)
         BackgroundPermission.BACKGROUND_POPUP -> checkBackgroundPopup(context)
@@ -86,6 +91,8 @@ object BackgroundPermissions {
                 // 部分设备只支持列表页（DuShan 线上设备即如此）
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
             )
+            // 从应用详情进入电池 / 耗电管理，避免依赖版本易变的厂商私有 Activity。
+            BackgroundPermission.BACKGROUND_POWER -> listOf(appDetailsIntent(pkg))
             BackgroundPermission.AUTO_START -> autoStartIntents(pkg)
             BackgroundPermission.OVERLAY -> listOf(
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg")),
@@ -132,6 +139,19 @@ object BackgroundPermissions {
         } else {
             PermissionState.DENIED
         }
+    }
+
+    /** 未被 Android 限制，不等于厂商已允许后台高耗电，仍需用户确认。 */
+    private fun checkBackgroundPower(context: Context): PermissionState = try {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && manager?.isBackgroundRestricted == true) {
+            PermissionState.DENIED
+        } else {
+            PermissionState.UNKNOWN
+        }
+    } catch (e: RuntimeException) {
+        Timber.d(e, "Background power check unavailable")
+        PermissionState.UNKNOWN
     }
 
     private fun checkAutoStart(context: Context): PermissionState = when (Rom.current) {

@@ -133,7 +133,28 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/action_update_settings" />
+        <TextView
+            android:id="@+id/websocket_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:textAppearance="?attr/textAppearanceBody2" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/websocket_settings"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="WebSocket 设置" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/websocket_reconnect"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="重新连接 WebSocket" />
     </LinearLayout>
 </ScrollView>
+
 
 

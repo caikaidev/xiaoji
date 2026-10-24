@@ -9,6 +9,7 @@ import com.fuji.foundation.service.KeepAlive
 import androidx.core.content.ContextCompat
 import com.fuji.foundation.service.KeepAliveNotification
 import com.fuji.foundation.service.KeepAliveService
+import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
@@ -88,18 +89,21 @@ class XiaojiService : KeepAliveService() {
         val micAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             (getForegroundServiceType() and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
         Timber.d("XiaojiService running (source=%s, micAllowed=%s)", source, micAllowed)
+        ServerWebSocket.start(this)
         VoiceController.start(this, micAllowed)
         updateRecoveryPrompt()
     }
 
     override fun onKeepAliveStop() {
         recoveryPrompt.update(false)
+        ServerWebSocket.stop()
         VoiceController.stop()
     }
 
     override fun onDestroy() {
         scope.cancel()
         recoveryPrompt.close()
+        ServerWebSocket.stop()
         VoiceController.stop()
         super.onDestroy()
     }
@@ -107,5 +111,6 @@ class XiaojiService : KeepAliveService() {
     private fun hasRecordAudio() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 }
+
 
 

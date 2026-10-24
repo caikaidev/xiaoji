@@ -47,6 +47,9 @@ android {
         buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url"))
         buildConfigField("String", "HOME_ALLOWED_HOSTS", quotedBuildValue("xiaoji.home.allowedHosts"))
 
+        // 服务端 WebSocket 默认留空，可在设置页覆盖。
+        buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url"))
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 讯飞 AIKit 密钥：本地写在 local.properties，CI 用 Secrets 注入环境变量
@@ -149,5 +152,6 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
+
 
 

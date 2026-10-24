@@ -165,6 +165,8 @@ class PermissionGuide(
             R.string.foundation_perm_notification_title to R.string.foundation_perm_notification_message
         BackgroundPermission.BATTERY_OPTIMIZATION ->
             R.string.foundation_perm_battery_title to R.string.foundation_perm_battery_message
+        BackgroundPermission.BACKGROUND_POWER ->
+            R.string.foundation_perm_power_title to R.string.foundation_perm_power_message
         BackgroundPermission.AUTO_START ->
             R.string.foundation_perm_autostart_title to R.string.foundation_perm_autostart_message
         BackgroundPermission.OVERLAY ->
@@ -199,6 +201,11 @@ class PermissionGuide(
         /** 用户手动确认已开启（针对无法检测的项）。 */
         fun markConfirmed(context: Context, permission: BackgroundPermission) {
             prefs(context).edit().putBoolean("confirmed_${permission.name}", true).apply()
+        }
+
+        /** 仅重查指定项目，不影响其他权限的确认记录。 */
+        fun resetConfirmation(context: Context, permission: BackgroundPermission) {
+            prefs(context).edit().remove("confirmed_${permission.name}").apply()
         }
 
         /** 清除手动确认记录，例如在设置页提供"重新检查权限"入口时调用。 */

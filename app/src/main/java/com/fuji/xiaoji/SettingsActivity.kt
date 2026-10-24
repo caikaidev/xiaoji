@@ -57,6 +57,13 @@ class SettingsActivity : AppHostActivity() {
                 requestMicIfNeeded { requestCallIfNeeded() }
             }.start()
         }
+        findViewById<MaterialButton>(R.id.background_power_settings).setOnClickListener {
+            PermissionGuide.resetConfirmation(this, BackgroundPermission.BACKGROUND_POWER)
+            PermissionGuide(
+                this,
+                listOf(BackgroundPermission.BATTERY_OPTIMIZATION, BackgroundPermission.BACKGROUND_POWER),
+            ) { refresh() }.start()
+        }
         findViewById<MaterialButton>(R.id.open_camera).setOnClickListener {
             runCatching { CameraPreviewController.open(this, CameraMode.OVERVIEW) }.onFailure {
                 android.widget.Toast.makeText(this, "摄像头页面暂不可用，请稍后重试", android.widget.Toast.LENGTH_SHORT).show()
@@ -109,13 +116,21 @@ class SettingsActivity : AppHostActivity() {
         serviceStatus.text = getString(if (running) R.string.service_running else R.string.service_stopped)
         toggleService.setText(if (running) R.string.action_stop_service else R.string.action_start_service)
         permissionStatus.text = BackgroundPermissions.checkAll(this).entries.joinToString("\n") { (permission, state) ->
-            "${getString(labelOf(permission))}：${getString(labelOf(state))}"
+            val stateText = when {
+                state == PermissionState.UNKNOWN && PermissionGuide.isConfirmed(this, permission) ->
+                    getString(R.string.perm_state_manually_confirmed)
+                permission == BackgroundPermission.BACKGROUND_POWER && state == PermissionState.DENIED ->
+                    getString(R.string.perm_state_background_restricted)
+                else -> getString(labelOf(state))
+            }
+            "${getString(labelOf(permission))}：$stateText"
         }
     }
 
     private fun labelOf(permission: BackgroundPermission) = when (permission) {
         BackgroundPermission.NOTIFICATION -> R.string.perm_notification
         BackgroundPermission.BATTERY_OPTIMIZATION -> R.string.perm_battery
+        BackgroundPermission.BACKGROUND_POWER -> R.string.perm_background_power
         BackgroundPermission.AUTO_START -> R.string.perm_autostart
         BackgroundPermission.OVERLAY -> R.string.perm_overlay
         BackgroundPermission.BACKGROUND_POPUP -> R.string.perm_popup

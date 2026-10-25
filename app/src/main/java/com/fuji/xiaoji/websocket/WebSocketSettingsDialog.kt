@@ -9,6 +9,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import com.fuji.foundation.websocket.WebSocketConfig
+import com.fuji.xiaoji.BuildConfig
+import timber.log.Timber
 
 object WebSocketSettingsDialog {
     fun show(context: Context) {
@@ -36,10 +38,16 @@ object WebSocketSettingsDialog {
             .setNegativeButton("取消", null).setPositiveButton("保存", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val cleanedUrl = WebSocketConfig.cleanUrlInput(url.text.toString())
+                val rawUrl = url.text.toString()
+                val cleanedUrl = WebSocketConfig.cleanUrlInput(rawUrl)
                 if (cleanedUrl != url.text.toString()) url.setText(cleanedUrl)
                 val updated = WebSocketConfig(cleanedUrl, enabled.isChecked, insecure.isChecked)
                 val error = updated.validationError()
+                Timber.tag("WsDiag").i(
+                    "url_save build=%s before={%s} after={%s} valid=%s",
+                    BuildConfig.BUILD_ID, WebSocketConfig.inputDiagnostics(rawUrl),
+                    WebSocketConfig.inputDiagnostics(cleanedUrl), error == null,
+                )
                 if (error != null) url.error = error else {
                     ServerWebSocket.save(context, updated)
                     dialog.dismiss()

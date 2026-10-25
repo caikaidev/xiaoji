@@ -241,6 +241,28 @@ class WebSocketManagerTest {
         assertNotNull(WebSocketConfig(WebSocketConfig.cleanUrlInput("wss://host/ws?token=abc\u200bdef")).validationError())
     }
 
+    @Test fun allControlCharactersRejectedAsWhitespaceAreCleaned() {
+        val expected = "wss://xiaoji.cainiuniu.win/ws?token=abcdef"
+        ((0..31) + (127..159)).forEach { code ->
+            val raw = "wss://xiaoji.cainiuniu.win/ws?token=abc${code.toChar()}def"
+            assertNotNull(WebSocketConfig(raw).validationError())
+            val cleaned = WebSocketConfig.cleanUrlInput(raw)
+            assertEquals(expected, cleaned)
+            assertNull(WebSocketConfig(cleaned).validationError())
+        }
+    }
+
+    @Test fun inputDiagnosticsOnlyExposeInvisibleCharacterMetadata() {
+        val input = "wss://private.example/ws?token=SECRET\u0085\u200b\n"
+        val diagnostic = WebSocketConfig.inputDiagnostics(input)
+        assertTrue(diagnostic.contains("unusual=3"))
+        assertTrue(diagnostic.contains("U+0085"))
+        assertTrue(diagnostic.contains("U+200B"))
+        assertFalse(diagnostic.contains("SECRET"))
+        assertFalse(diagnostic.contains("private"))
+        assertTrue(WebSocketConfig.inputDiagnostics("\n".repeat(100)).length < 200)
+    }
+
     @Test fun customDomainWithTokenIsAcceptedByValidatorAndTransportParser() {
         val token = "0123456789abcdef".repeat(4)
         val url = "wss://xiaoji.cainiuniu.win/ws?token=$token"

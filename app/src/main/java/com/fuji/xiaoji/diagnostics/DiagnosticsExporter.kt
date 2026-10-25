@@ -78,7 +78,8 @@ object DiagnosticsExporter {
         val bytes = ByteArray((length - input.filePointer).coerceAtLeast(0).toInt())
         input.readFully(bytes)
         bytes.toString(Charsets.UTF_8).lineSequence()
-            .filter { it.contains("/${VoiceDiagnostics.TAG}: t=") || it.contains("/WsDiag: state=") || it.contains("/WsVoiceDiag: event=") }.joinToString("\n")
+            .filter { it.contains("/${VoiceDiagnostics.TAG}: t=") || it.contains("/WsDiag: state=") ||
+                it.contains("/WsDiag: url_save ") || it.contains("/WsVoiceDiag: event=") }.joinToString("\n")
     }
 
     fun share(context: Context, file: File) {

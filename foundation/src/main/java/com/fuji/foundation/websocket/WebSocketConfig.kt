@@ -15,7 +15,7 @@ class WebSocketConfig(
     fun validationError(): String? {
         if (url.isBlank()) return null
         // 校验本身不修改地址；用户输入由设置页清理空白，提示中不能回显凭据。
-        val whitespace = url.indexOfFirst { it.isWhitespace() || it.isISOControl() }
+        val whitespace = url.indexOfFirst { isInputWhitespace(it) }
         if (whitespace >= 0) return "地址第 ${whitespace + 1} 个字符是空格或换行，请删除后重试"
         val invisible = url.indexOfFirst { Character.getType(it) == Character.FORMAT.toInt() }
         if (invisible >= 0) return "地址第 ${invisible + 1} 个字符是不可见字符，请重新输入该位置"
@@ -44,8 +44,21 @@ class WebSocketConfig(
     override fun toString() = "WebSocketConfig(enabled=$enabled, configured=${url.isNotBlank()})"
 
     companion object {
-        /** 清理粘贴时带入的空格、换行和制表符，不解码或改写 %20、+ 等有效字符。 */
-        fun cleanUrlInput(input: String): String = input.filterNot { it.isWhitespace() }
+        private fun isInputWhitespace(char: Char) = char.isWhitespace() || char.isISOControl()
+
+        /** 与校验共用字符范围，包含 C0/C1 控制字符；不解码或改写 %20、+ 等有效字符。 */
+        fun cleanUrlInput(input: String): String = input.filterNot { isInputWhitespace(it) }
+
+        /** 只记录空白/控制/格式字符的位置和编码，绝不输出地址或令牌字符。 */
+        fun inputDiagnostics(input: String): String {
+            val unusual = input.withIndex().filter {
+                isInputWhitespace(it.value) || Character.getType(it.value) == Character.FORMAT.toInt()
+            }
+            val samples = unusual.take(8).joinToString(",") {
+                "${it.index + 1}:U+${it.value.code.toString(16).uppercase().padStart(4, '0')}"
+            }
+            return "length=${input.length}, unusual=${unusual.size}, positions=[$samples]"
+        }
     }
 }
 

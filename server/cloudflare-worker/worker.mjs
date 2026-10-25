@@ -86,27 +86,41 @@ async function boundedJson(response) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-export async function geminiResult(text, env, controller, fetcher = fetch) {
+// baseUrl 填 API 根路径（通常以 /v1 结尾），不能包含密钥或完整接口路径。
+export function openAIConfig(env) {
+  const base = new URL(env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1');
+  if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash ||
+      base.pathname.replace(/\/+$/, '').endsWith('/chat/completions')) throw Error('CONFIG');
+  if (!validText(env.OPENAI_MODEL, 200) || !validText(env.OPENAI_API_KEY, 4096) ||
+      /[\r\n]/.test(env.OPENAI_API_KEY)) throw Error('CONFIG');
+  const jsonMode = env.OPENAI_JSON_MODE ?? 'true';
+  if (!['true', 'false'].includes(jsonMode)) throw Error('CONFIG');
+  return { endpoint: base.href.replace(/\/+$/, '') + '/chat/completions',
+    model: env.OPENAI_MODEL.trim(), key: env.OPENAI_API_KEY.trim(), jsonMode: jsonMode === 'true' };
+}
+
+export async function openAIResult(text, env, controller, fetcher = fetch) {
+  const config = openAIConfig(env);
   const timer = setTimeout(() => controller.abort(), 9000);
   try {
-    const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent`, {
+    const response = await fetcher(config.endpoint, {
       method: 'POST', redirect: 'error', signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: INSTRUCTION }] },
-        contents: [{ role: 'user', parts: [{ text }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 2048 } })
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.key}` },
+      body: JSON.stringify({ model: config.model, stream: false,
+        messages: [{ role: 'system', content: INSTRUCTION }, { role: 'user', content: text }],
+        ...(config.jsonMode ? { response_format: { type: 'json_object' } } : {}) })
     });
     if (!response.ok) { await response.body?.cancel(); throw Error('UPSTREAM'); }
     const body = await boundedJson(response);
-    const candidate = body.candidates?.[0];
-    if (candidate?.finishReason !== 'STOP') throw Error('UPSTREAM');
-    const output = candidate.content?.parts?.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
-    return validateResult(JSON.parse(output));
+    const choice = body.choices?.[0];
+    if (choice?.finish_reason !== 'stop' || choice.message?.refusal || choice.message?.tool_calls?.length ||
+        typeof choice.message?.content !== 'string') throw Error('UPSTREAM');
+    return validateResult(JSON.parse(choice.message.content));
   } finally { clearTimeout(timer); }
 }
 
 // 单连接内去重和限流；不宣称跨连接/跨节点的全局配额保证。
-export function attachSession(socket, env, query = geminiResult) {
+export function attachSession(socket, env, query = openAIResult) {
   let closed = false;
   let active;
   const seen = new Set();
@@ -134,7 +148,7 @@ export function attachSession(socket, env, query = geminiResult) {
     const controller = new AbortController();
     active = controller;
     try {
-      const result = env.MODE === 'gemini' ? await query(request.payload.text, env, controller) : mockResult(request.payload.text);
+      const result = env.MODE === 'openai' ? await query(request.payload.text, env, controller) : mockResult(request.payload.text);
       if (!controller.signal.aborted) send(envelope(id, { result: validateResult(result) }));
       else if (!closed) send(failure(id, 'TIMEOUT'));
     } catch {
@@ -159,8 +173,10 @@ export default {
     if (url.pathname !== '/ws') return new Response('Not found', { status: 404 });
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('WebSocket required', { status: 426 });
     const mode = env.MODE || 'mock';
-    if (!['mock', 'gemini'].includes(mode) || !/^[a-zA-Z0-9_-]{32,256}$/.test(env.ACCESS_TOKEN || '') ||
-        (mode === 'gemini' && (!env.GEMINI_API_KEY || !/^[a-zA-Z0-9._-]+$/.test(env.GEMINI_MODEL || '')))) return new Response('Service not configured', { status: 503 });
+    if (!['mock', 'openai'].includes(mode) || !/^[a-zA-Z0-9_-]{32,256}$/.test(env.ACCESS_TOKEN || '')) return new Response('Service not configured', { status: 503 });
+    if (mode === 'openai') {
+      try { openAIConfig(env); } catch { return new Response('Service not configured', { status: 503 }); }
+    }
     // 当前 App 只需填地址；也预留 Bearer 支持供后续客户端使用。
     const authorization = request.headers.get('Authorization');
     const token = authorization ? authorization.replace(/^Bearer /, '') : url.searchParams.get('token');

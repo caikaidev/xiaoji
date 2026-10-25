@@ -6,6 +6,8 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
+    <!-- 厂商权限确认与询问记录只对当前安装有效，换设备必须重新核验。 -->
+    <exclude domain="sharedpref" path="foundation_permission_checklist.xml"/>
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.fuji.xiaoji.permission.PermissionGuardActivity
-import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.service.XiaojiService

@@ -52,10 +52,12 @@ class SettingsActivity : AppHostActivity() {
             toggleService.postDelayed({ refresh() }, 300)
         }
         findViewById<MaterialButton>(R.id.check_permissions).setOnClickListener {
-            startActivity(Intent(this, StartupPermissionActivity::class.java))
+            startActivity(Intent(this, StartupPermissionActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         findViewById<MaterialButton>(R.id.background_power_settings).setOnClickListener {
-            startActivity(Intent(this, StartupPermissionActivity::class.java))
+            startActivity(Intent(this, StartupPermissionActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         findViewById<MaterialButton>(R.id.open_camera).setOnClickListener {
             runCatching { CameraPreviewController.open(this, CameraMode.OVERVIEW) }.onFailure {

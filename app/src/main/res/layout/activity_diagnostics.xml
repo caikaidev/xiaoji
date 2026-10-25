@@ -85,4 +85,3 @@
             android:layout_height="wrap_content" android:text="@string/diagnostics_export" />
     </LinearLayout>
 </ScrollView>
-

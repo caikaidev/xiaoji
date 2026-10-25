@@ -36,7 +36,9 @@ object WebSocketSettingsDialog {
             .setNegativeButton("取消", null).setPositiveButton("保存", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val updated = WebSocketConfig(url.text.toString().trim(), enabled.isChecked, insecure.isChecked)
+                val cleanedUrl = WebSocketConfig.cleanUrlInput(url.text.toString())
+                if (cleanedUrl != url.text.toString()) url.setText(cleanedUrl)
+                val updated = WebSocketConfig(cleanedUrl, enabled.isChecked, insecure.isChecked)
                 val error = updated.validationError()
                 if (error != null) url.error = error else {
                     ServerWebSocket.save(context, updated)

@@ -14,7 +14,7 @@ class WebSocketConfig(
 
     fun validationError(): String? {
         if (url.isBlank()) return null
-        // 不自动删改地址内部字符，避免改变签名或令牌；提示中也不能回显凭据。
+        // 校验本身不修改地址；用户输入由设置页清理空白，提示中不能回显凭据。
         val whitespace = url.indexOfFirst { it.isWhitespace() || it.isISOControl() }
         if (whitespace >= 0) return "地址第 ${whitespace + 1} 个字符是空格或换行，请删除后重试"
         val invisible = url.indexOfFirst { Character.getType(it) == Character.FORMAT.toInt() }
@@ -42,6 +42,11 @@ class WebSocketConfig(
         allowInsecure == other.allowInsecure && headers == other.headers
 
     override fun toString() = "WebSocketConfig(enabled=$enabled, configured=${url.isNotBlank()})"
+
+    companion object {
+        /** 清理粘贴时带入的空格、换行和制表符，不解码或改写 %20、+ 等有效字符。 */
+        fun cleanUrlInput(input: String): String = input.filterNot { it.isWhitespace() }
+    }
 }
 
 enum class WebSocketStatus { STOPPED, DISABLED, NOT_CONFIGURED, WAITING_NETWORK, CONNECTING, CONNECTED, RETRY_WAIT, BLOCKED }

@@ -231,6 +231,16 @@ class WebSocketManagerTest {
         assertTrue(f.socket.sent.isEmpty())
     }
 
+    @Test fun pastedUrlWhitespaceIsRemovedWithoutRewritingEncodedToken() {
+        val pasted = " \twss://xiaoji.cainiuniu.win/\nws?token=abc\r\ndef\u00a0ghi\u3000&signature=a%20b+c%2Fd \n"
+        val cleaned = WebSocketConfig.cleanUrlInput(pasted)
+        assertEquals("wss://xiaoji.cainiuniu.win/ws?token=abcdefghi&signature=a%20b+c%2Fd", cleaned)
+        assertNull(WebSocketConfig(cleaned).validationError())
+        assertEquals(cleaned, WebSocketConfig.cleanUrlInput(cleaned))
+        assertEquals("", WebSocketConfig.cleanUrlInput(" \t\r\n\u00a0"))
+        assertNotNull(WebSocketConfig(WebSocketConfig.cleanUrlInput("wss://host/ws?token=abc\u200bdef")).validationError())
+    }
+
     @Test fun customDomainWithTokenIsAcceptedByValidatorAndTransportParser() {
         val token = "0123456789abcdef".repeat(4)
         val url = "wss://xiaoji.cainiuniu.win/ws?token=$token"

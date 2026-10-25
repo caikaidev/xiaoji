@@ -7,5 +7,5 @@ enum class ChecklistState(val complete: Boolean) {
 
 object ChecklistPolicy {
     fun canContinue(items: List<Pair<Boolean, ChecklistState>>): Boolean =
-        items.all { (required, state) -> !required || state.complete }
+        items.none { (required, state) -> required && !state.complete }
 }

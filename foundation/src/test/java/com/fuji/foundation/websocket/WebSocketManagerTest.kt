@@ -231,6 +231,35 @@ class WebSocketManagerTest {
         assertTrue(f.socket.sent.isEmpty())
     }
 
+    @Test fun customDomainWithTokenIsAcceptedByValidatorAndTransportParser() {
+        val token = "0123456789abcdef".repeat(4)
+        val url = "wss://xiaoji.cainiuniu.win/ws?token=$token"
+        assertNull(WebSocketConfig(url, enabled = true).validationError())
+        val request = okhttp3.Request.Builder().url(url).build()
+        assertEquals("xiaoji.cainiuniu.win", request.url.host)
+        assertEquals("/ws", request.url.encodedPath)
+        assertEquals(token, request.url.queryParameter("token"))
+    }
+
+    @Test fun malformedPasteExplainsProblemWithoutExposingToken() {
+        val prefix = "wss://xiaoji.cainiuniu.win/ws?token="
+        val cases = listOf(
+            prefix + "private token" to "空格或换行",
+            prefix + "private\ntoken" to "空格或换行",
+            prefix + "private\u00a0token" to "空格或换行",
+            prefix + "private\u200btoken" to "不可见字符",
+            "`" + prefix + "private-token`" to "引号",
+            "\"" + prefix + "private-token\"" to "引号",
+            "wss：//xiaoji.cainiuniu.win/ws" to "半角",
+            prefix + "private%token" to "非法字符",
+        )
+        cases.forEach { (url, hint) ->
+            val error = WebSocketConfig(url).validationError().orEmpty()
+            assertTrue(error, error.contains(hint))
+            assertFalse(error.contains("private"))
+        }
+    }
+
     @Test fun configurationRejectsUnsafeAndMalformedUrls() {
         assertNotNull(WebSocketConfig("ws://host/ws").validationError())
         assertNull(WebSocketConfig("ws://192.168.1.2/ws", allowInsecure = true).validationError())

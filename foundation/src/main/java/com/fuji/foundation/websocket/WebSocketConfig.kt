@@ -1,6 +1,7 @@
 package com.fuji.foundation.websocket
 
 import java.net.URI
+import java.net.URISyntaxException
 
 /** 不输出地址、查询参数或鉴权头，避免签名 URL / Token 进入日志。 */
 class WebSocketConfig(
@@ -13,7 +14,19 @@ class WebSocketConfig(
 
     fun validationError(): String? {
         if (url.isBlank()) return null
-        val uri = runCatching { URI(url) }.getOrNull() ?: return "地址格式无效"
+        // 不自动删改地址内部字符，避免改变签名或令牌；提示中也不能回显凭据。
+        val whitespace = url.indexOfFirst { it.isWhitespace() || it.isISOControl() }
+        if (whitespace >= 0) return "地址第 ${whitespace + 1} 个字符是空格或换行，请删除后重试"
+        val invisible = url.indexOfFirst { Character.getType(it) == Character.FORMAT.toInt() }
+        if (invisible >= 0) return "地址第 ${invisible + 1} 个字符是不可见字符，请重新输入该位置"
+        if (url.first() in "\"'`“”‘’" || url.last() in "\"'`“”‘’") return "请只粘贴地址，不要包含引号或反引号"
+        if (url.startsWith("wss：") || url.startsWith("ws：")) return "协议后的冒号请使用英文半角 :"
+        val uri = try {
+            URI(url)
+        } catch (error: URISyntaxException) {
+            val position = if (error.index >= 0) "第 ${error.index + 1} 个字符附近" else "中"
+            return "地址${position}有非法字符，请检查符号或 % 编码"
+        }
         if (uri.scheme !in setOf("ws", "wss") || uri.host.isNullOrBlank()) return "请输入完整的 ws:// 或 wss:// 地址"
         if (uri.scheme == "ws" && !allowInsecure) return "明文 ws 仅用于受信任的局域网测试，请明确允许"
         if (uri.rawUserInfo != null || uri.rawFragment != null) return "地址不支持用户名密码或片段"

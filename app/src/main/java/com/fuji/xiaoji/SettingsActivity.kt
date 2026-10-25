@@ -7,10 +7,10 @@ import android.widget.TextView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.fuji.foundation.permission.BackgroundPermission
-import com.fuji.foundation.permission.BackgroundPermissions
-import com.fuji.foundation.permission.PermissionGuide
-import com.fuji.foundation.permission.PermissionState
+import com.fuji.xiaoji.permission.StartupPermissions
+import com.fuji.xiaoji.permission.StartupPermissionActivity
+import com.fuji.foundation.permission.checklist.PermissionChecklist
+import com.fuji.foundation.permission.checklist.ChecklistState
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
@@ -33,6 +33,7 @@ class SettingsActivity : AppHostActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (permissionGateBlocked) return
         setContentView(R.layout.activity_settings)
         findViewById<MaterialButton>(R.id.settings_back).setOnClickListener { finish() }
         serviceStatus = findViewById(R.id.service_status)
@@ -47,24 +48,18 @@ class SettingsActivity : AppHostActivity() {
         toggleService.setOnClickListener {
             if (KeepAlive.isRunning(this, XiaojiService::class.java)) {
                 KeepAlive.stop(this, XiaojiService::class.java)
-            } else {
+            } else if (StartupPermissions.requireReady(this)) {
                 KeepAlive.start(this, XiaojiService::class.java)
             }
             toggleService.postDelayed({ refresh() }, 300)
         }
         findViewById<MaterialButton>(R.id.check_permissions).setOnClickListener {
-            PermissionGuide.resetConfirmations(this)
-            PermissionGuide(this) {
-                refresh()
-                requestMicIfNeeded { requestCallIfNeeded() }
-            }.start()
+            startActivity(Intent(this, StartupPermissionActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         findViewById<MaterialButton>(R.id.background_power_settings).setOnClickListener {
-            PermissionGuide.resetConfirmation(this, BackgroundPermission.BACKGROUND_POWER)
-            PermissionGuide(
-                this,
-                listOf(BackgroundPermission.BATTERY_OPTIMIZATION, BackgroundPermission.BACKGROUND_POWER),
-            ) { refresh() }.start()
+            startActivity(Intent(this, StartupPermissionActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         findViewById<MaterialButton>(R.id.open_camera).setOnClickListener {
             runCatching { CameraPreviewController.open(this, CameraMode.OVERVIEW) }.onFailure {
@@ -129,37 +124,19 @@ class SettingsActivity : AppHostActivity() {
     }
 
     override fun refresh() {
+        if (!::serviceStatus.isInitialized || permissionGateBlocked) return
         val running = KeepAlive.isRunning(this, XiaojiService::class.java)
         serviceStatus.text = getString(if (running) R.string.service_running else R.string.service_stopped)
         toggleService.setText(if (running) R.string.action_stop_service else R.string.action_start_service)
-        permissionStatus.text = BackgroundPermissions.checkAll(this).entries.joinToString("\n") { (permission, state) ->
-            val stateText = when {
-                state == PermissionState.UNKNOWN && PermissionGuide.isConfirmed(this, permission) ->
-                    getString(R.string.perm_state_manually_confirmed)
-                permission == BackgroundPermission.BACKGROUND_POWER && state == PermissionState.DENIED ->
-                    getString(R.string.perm_state_background_restricted)
-                else -> getString(labelOf(state))
+        permissionStatus.text = StartupPermissions.requirements.joinToString("\n") { item ->
+            val state = when (PermissionChecklist.state(this, item)) {
+                ChecklistState.GRANTED -> "已检测通过"
+                ChecklistState.CONFIRMED -> "已手动确认，系统无法核验"
+                ChecklistState.NOT_APPLICABLE -> "无需申请"
+                ChecklistState.DENIED -> "未开启"
+                ChecklistState.UNKNOWN -> "待手动确认"
             }
-            "${getString(labelOf(permission))}：$stateText"
+            "${item.title}：$state"
         }
     }
-
-    private fun labelOf(permission: BackgroundPermission) = when (permission) {
-        BackgroundPermission.NOTIFICATION -> R.string.perm_notification
-        BackgroundPermission.BATTERY_OPTIMIZATION -> R.string.perm_battery
-        BackgroundPermission.BACKGROUND_POWER -> R.string.perm_background_power
-        BackgroundPermission.AUTO_START -> R.string.perm_autostart
-        BackgroundPermission.OVERLAY -> R.string.perm_overlay
-        BackgroundPermission.BACKGROUND_POPUP -> R.string.perm_popup
-        BackgroundPermission.LOCK_SCREEN -> R.string.perm_lockscreen
-    }
-
-    private fun labelOf(state: PermissionState) = when (state) {
-        PermissionState.GRANTED -> R.string.perm_state_granted
-        PermissionState.DENIED -> R.string.perm_state_denied
-        PermissionState.UNKNOWN -> R.string.perm_state_unknown
-    }
-
 }
-
-

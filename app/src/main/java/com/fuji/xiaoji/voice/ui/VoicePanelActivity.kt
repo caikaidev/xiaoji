@@ -3,7 +3,7 @@ package com.fuji.xiaoji.voice.ui
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
+import com.fuji.xiaoji.permission.PermissionGuardActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -15,10 +15,11 @@ import kotlinx.coroutines.launch
  * 唤醒后的语音浮层页面：小集在前台、或锁屏时使用（后台未锁屏时优先用悬浮窗，见 [VoicePanelPresenter]）。
  * 浮层的开关由 [VoiceController.panel] 驱动；点空白处或返回键关闭本轮。
  */
-class VoicePanelActivity : AppCompatActivity() {
+class VoicePanelActivity : PermissionGuardActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (permissionGateBlocked) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -51,3 +52,4 @@ class VoicePanelActivity : AppCompatActivity() {
         overridePendingTransition(0, android.R.anim.fade_out)
     }
 }
+

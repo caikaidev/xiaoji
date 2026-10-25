@@ -9,6 +9,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.assistant.Assistant
 import com.fuji.xiaoji.assistant.CommandCatalog
@@ -75,6 +76,10 @@ class DiagnosticsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        val ready = StartupPermissions.ready(this)
+        send.isEnabled = ready
+        input.isEnabled = ready
+        findViewById<MaterialButton>(R.id.open_web_test).isEnabled = ready
     }
 
     private fun refresh() {
@@ -85,6 +90,7 @@ class DiagnosticsActivity : AppCompatActivity() {
 
     /** 仍通过原 Assistant 执行；离开诊断页后取消待执行动作，避免返回首页后突然拨号。 */
     private fun sendQuery() {
+        if (!StartupPermissions.ready(this)) return
         val text = input.text.toString().trim()
         if (text.isEmpty() || !send.isEnabled) return
         val token = ++request
@@ -99,7 +105,7 @@ class DiagnosticsActivity : AppCompatActivity() {
                     send.isEnabled = true
                 } else {
                     actions.postDelayed({
-                        if (token == request && !isFinishing && !isDestroyed) {
+                        if (token == request && !isFinishing && !isDestroyed && StartupPermissions.ready(this)) {
                             runCatching { action.run() }.onFailure {
                                 result.setText(R.string.diagnostics_action_failed)
                             }
@@ -120,3 +126,4 @@ class DiagnosticsActivity : AppCompatActivity() {
 
     private fun Sequence<String>.takeLastLines(count: Int): String = toList().takeLast(count).joinToString("\n")
 }
+

@@ -17,7 +17,7 @@ import android.webkit.WebViewClient
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
+import com.fuji.xiaoji.permission.PermissionGuardActivity
 import com.fuji.xiaoji.R
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
@@ -27,7 +27,7 @@ import timber.log.Timber
  * 内嵌网页：语音指令"打开 xx 网页"和调试页都用它。
  * http / https 在页内打开；tel:、intent:、其他 App 的 scheme 交给系统；返回键先后退网页，退到底再关闭。
  */
-class WebActivity : AppCompatActivity() {
+class WebActivity : PermissionGuardActivity() {
 
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
@@ -40,6 +40,7 @@ class WebActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (permissionGateBlocked) return
         setContentView(R.layout.activity_web)
         toolbar = findViewById(R.id.web_toolbar)
         webView = findViewById(R.id.web_view)
@@ -87,6 +88,7 @@ class WebActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (permissionGateBlocked || !::webView.isInitialized) return
         setIntent(intent)
         toolbar.title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         load(intent)
@@ -102,23 +104,25 @@ class WebActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        if (::webView.isInitialized) webView.saveState(outState)
     }
 
     override fun onResume() {
         super.onResume()
-        webView.onResume()
+        if (!permissionGateBlocked && ::webView.isInitialized) webView.onResume()
     }
 
     override fun onPause() {
-        webView.onPause()
+        if (::webView.isInitialized) webView.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
         // 先从界面上拿掉再销毁，避免泄漏
-        (webView.parent as? ViewGroup)?.removeView(webView)
-        webView.destroy()
+        if (::webView.isInitialized) {
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.destroy()
+        }
         super.onDestroy()
     }
 
@@ -175,3 +179,4 @@ class WebActivity : AppCompatActivity() {
         }
     }
 }
+

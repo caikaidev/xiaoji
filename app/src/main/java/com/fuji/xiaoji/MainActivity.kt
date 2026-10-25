@@ -24,6 +24,7 @@ class MainActivity : AppHostActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (permissionGateBlocked) return
         rendererRecoveries = savedInstanceState?.getInt("home.rendererRecoveries") ?: 0
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
@@ -86,20 +87,21 @@ class MainActivity : AppHostActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (permissionGateBlocked || !::webView.isInitialized) return
         bridgeHost?.visibility(true)
-        if (!webDisposed) webView.onResume()
+        if (::webView.isInitialized && !webDisposed) webView.onResume()
     }
 
     override fun onPause() {
         bridgeHost?.visibility(false)
-        if (!webDisposed) webView.onPause()
+        if (::webView.isInitialized && !webDisposed) webView.onPause()
         super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("home.rendererRecoveries", rendererRecoveries)
         outState.putString(STATE_SOURCE, page.entryUrl)
-        if (!webDisposed) outState.putBundle(STATE_WEB, Bundle().also { webView.saveState(it) })
+        if (::webView.isInitialized && !webDisposed) outState.putBundle(STATE_WEB, Bundle().also { webView.saveState(it) })
         super.onSaveInstanceState(outState)
     }
 
@@ -109,7 +111,7 @@ class MainActivity : AppHostActivity() {
     }
 
     private fun disposeWebView() {
-        if (webDisposed) return
+        if (webDisposed || !::webView.isInitialized) return
         webDisposed = true
         // 不调用全局 pauseTimers，也不停止语音服务。
         bridgeHost?.destroy()
@@ -128,3 +130,4 @@ class MainActivity : AppHostActivity() {
         private const val STATE_SOURCE = "home.source"
     }
 }
+

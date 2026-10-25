@@ -10,7 +10,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
+import com.fuji.xiaoji.permission.PermissionGuardActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
  * 海康车载摄像头预览：总览（四合一）/ 视频1~4（裁剪象限）/ 重连，带日志面板和一键导出，
  * 方便在只能远程装包、没有 adb 的真机上排查。
  */
-class HikCameraActivity : AppCompatActivity() {
+class HikCameraActivity : PermissionGuardActivity() {
 
     private lateinit var cameraView: HikCameraView
     private lateinit var status: TextView
@@ -64,6 +64,7 @@ class HikCameraActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (permissionGateBlocked) return
         commandToken = intent.getLongExtra(CameraPreviewController.EXTRA_TOKEN, -1)
         val requestedMode = CameraPreviewController.attach(this, commandToken)
         if (requestedMode == null) { finish(); return }
@@ -109,6 +110,7 @@ class HikCameraActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (permissionGateBlocked) return
         if (ownsCamera) CameraPreviewController.update(this, visible = true)
     }
 
@@ -256,4 +258,5 @@ class HikCameraActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
+
 

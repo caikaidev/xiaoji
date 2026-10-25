@@ -131,6 +131,16 @@ android {
     }
 }
 
+// CI 将 API 凭据写入 BuildConfig；app 的编译、测试和压缩输出可能包含这些值。
+// GitHub 缓存可被 PR 读取，不能只靠 cache-read-only 保护内容。
+// 保守地禁止 CI 的 app 任务读写 Build Cache；foundation 与依赖转换仍可复用。
+// 不改变本地开发的缓存行为，也不缓存工作区、APK 或签名目录。
+if (System.getenv("GITHUB_ACTIONS") == "true") {
+    tasks.configureEach {
+        outputs.doNotCacheIf("CI app 输出可能包含注入的凭据") { true }
+    }
+}
+
 dependencies {
     implementation(project(":foundation"))
     implementation(libs.androidx.core.ktx)

@@ -9,6 +9,9 @@ on:
       - 'v*' # 推送类似 v0.0.1 的 tag 自动触发
   workflow_dispatch: # 支持在 GitHub 控制台手动运行
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build Release APK & AAB
@@ -28,7 +31,14 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
+
+      # 统一由 setup-gradle 缓存依赖、转换结果及 Gradle 本地任务输出缓存。
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          # main 与同仓 PR 可写；PR 缓存受 refs/pull/<n>/merge 作用域隔离，
+          # 连续提交可复用自己的缓存，main 不读取 PR 缓存。
+          cache-read-only: ${{ !(github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) }}
 
       - name: Grant Execute Permission for gradlew
         run: chmod +x gradlew
@@ -71,7 +81,7 @@ jobs:
 
       # 3. 执行 Gradle 云端编译签名
       - name: Build Release APK and AAB
-        run: ./gradlew test assembleRelease bundleRelease --no-daemon --stacktrace
+        run: ./gradlew test assembleRelease bundleRelease --no-daemon --stacktrace --console=plain
         env:
           SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
           # 讯飞 AIKit 密钥：仓库 Settings → Secrets and variables → Actions，Secrets 或 Variables 均可（优先 Secrets）；

@@ -36,6 +36,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
+          # PR 不额外启动 Gradle 清理缓存；main 成功构建时清理，控制共享缓存增长。
+          cache-cleanup: ${{ github.ref == 'refs/heads/main' && 'on-success' || 'never' }}
           # main 与同仓 PR 可写；PR 缓存受 refs/pull/<n>/merge 作用域隔离，
           # 连续提交可复用自己的缓存，main 不读取 PR 缓存。
           cache-read-only: ${{ !(github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) }}

@@ -1,14 +1,28 @@
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Properties
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
 }
 
-// APK 命名用的打包时间（yyyyMMdd-HHmm），时区取构建机的系统时区
-val buildTimestamp: String = SimpleDateFormat("yyyyMMdd-HHmm").format(Date())
+// 固化到 APK 中，显示的是构建时间而非设备当前时间；统一使用北京时间。
+val buildDate = Date()
+fun formatBuildDate(pattern: String): String = SimpleDateFormat(pattern, Locale.ROOT).apply {
+    timeZone = TimeZone.getTimeZone("Asia/Shanghai")
+}.format(buildDate)
+val buildTimestamp: String = formatBuildDate("yyyyMMdd-HHmmss")
+val buildTimeLabel: String = formatBuildDate("yyyy-MM-dd HH:mm:ss") + " UTC+08:00"
+// CI 重跑用 attempt 区分；本地使用随机标识，避免同一秒构建重号。
+val ciRunId = providers.environmentVariable("GITHUB_RUN_ID").orNull?.takeIf { it.matches(Regex("[0-9]+")) }
+val ciRunAttempt = providers.environmentVariable("GITHUB_RUN_ATTEMPT").orNull?.takeIf { it.matches(Regex("[0-9]+")) } ?: "1"
+val buildId = if (ciRunId != null) "gh-$ciRunId-$ciRunAttempt" else "local-$buildTimestamp-${UUID.randomUUID()}"
+val buildCommit = providers.environmentVariable("GITHUB_SHA").orNull
+    ?.takeIf { it.matches(Regex("[0-9a-fA-F]{40,64}")) }?.take(12) ?: "local"
 
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
@@ -42,6 +56,10 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.0.1"
+
+        buildConfigField("String", "BUILD_TIME", "\"$buildTimeLabel\"")
+        buildConfigField("String", "BUILD_ID", "\"$buildId\"")
+        buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
 
         // 首页留空时使用本地 Mock；远程页面必须同时配置 HTTPS 域名白名单，且不注入 Bridge。
         buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url"))

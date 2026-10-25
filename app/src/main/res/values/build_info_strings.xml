@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_build_info_title">应用信息</string>
+    <string name="app_build_info_format">版本：%1$s（%2$d · %3$s）\n构建时间：%4$s\n构建编号：%5$s\n代码提交：%6$s</string>
+</resources>

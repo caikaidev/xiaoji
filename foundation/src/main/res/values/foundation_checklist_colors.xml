@@ -1,0 +1,18 @@
+<resources>
+    <color name="foundation_checklist_background">#F3F5F9</color>
+    <color name="foundation_checklist_surface">#FFFFFF</color>
+    <color name="foundation_checklist_text">#19283F</color>
+    <color name="foundation_checklist_muted">#526278</color>
+    <color name="foundation_checklist_border">#DCE3ED</color>
+    <color name="foundation_checklist_primary">#245ACB</color>
+    <color name="foundation_checklist_on_primary">#FFFFFF</color>
+    <color name="foundation_checklist_primary_soft">#EAF0FF</color>
+    <color name="foundation_checklist_success">#216542</color>
+    <color name="foundation_checklist_success_soft">#E8F5ED</color>
+    <color name="foundation_checklist_success_border">#AACDB8</color>
+    <color name="foundation_checklist_manual">#805000</color>
+    <color name="foundation_checklist_manual_soft">#FFF2D9</color>
+    <color name="foundation_checklist_manual_border">#E3C58D</color>
+    <color name="foundation_checklist_disabled">#E0E5ED</color>
+    <color name="foundation_checklist_disabled_text">#536074</color>
+</resources>

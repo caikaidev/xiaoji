@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingTop="16dp" android:paddingBottom="20dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/foundation_checklist_heading" android:textSize="28sp" android:textStyle="bold"
+        android:textColor="@color/foundation_checklist_text" android:accessibilityHeading="true" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:text="@string/foundation_checklist_intro" android:textSize="14sp"
+        android:lineSpacingExtra="3dp" android:textColor="@color/foundation_checklist_muted" />
+    <TextView android:id="@+id/foundation_checklist_progress"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp"
+        android:textSize="15sp" android:textStyle="bold" android:textColor="@color/foundation_checklist_primary"
+        android:accessibilityLiveRegion="polite" />
+    <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/foundation_checklist_progress_bar"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+        android:importantForAccessibility="no" app:trackThickness="6dp" app:trackCornerRadius="3dp"
+        app:indicatorColor="@color/foundation_checklist_primary" app:trackColor="@color/foundation_checklist_border" />
+</LinearLayout>

@@ -1,20 +1,26 @@
 <resources>
-    <string name="foundation_checklist_title">启动前准备</string>
-    <string name="foundation_checklist_progress">必需项已完成 %1$d/%2$d。请逐项开启后启动。</string>
+    <string name="foundation_checklist_title">启动准备</string>
+    <string name="foundation_checklist_progress">已完成 %1$d / %2$d 项必需设置</string>
     <string name="foundation_checklist_start">完成并继续</string>
     <string name="foundation_checklist_diagnostics">诊断与日志</string>
     <string name="foundation_checklist_exit">退出</string>
-    <string name="foundation_checklist_required">%1$s · 必需</string>
-    <string name="foundation_checklist_optional">%1$s · 可选</string>
-    <string name="foundation_checklist_granted">✓ 已检测通过</string>
-    <string name="foundation_checklist_confirmed">✓ 已手动确认（系统不支持自动核验）</string>
+    <string name="foundation_checklist_required">必需权限</string>
+    <string name="foundation_checklist_optional">可选权限</string>
+    <string name="foundation_checklist_granted">已检测通过</string>
+    <string name="foundation_checklist_confirmed">已手动确认 · 系统无法核验</string>
     <string name="foundation_checklist_not_applicable">本设备无需申请</string>
-    <string name="foundation_checklist_denied">未开启</string>
+    <string name="foundation_checklist_denied">等待开启</string>
     <string name="foundation_checklist_unknown">无法自动核验，请前往设置完成后手动确认</string>
-    <string name="foundation_checklist_open">去开启</string>
+    <string name="foundation_checklist_open">去设置</string>
     <string name="foundation_checklist_settings">查看设置</string>
     <string name="foundation_checklist_confirm">我已完成设置</string>
     <string name="foundation_checklist_confirm_message">请确认已按照说明完成设置。此项目只能记录您的确认，无法自动验证系统开关。</string>
     <string name="foundation_checklist_cancel">取消</string>
     <string name="foundation_checklist_open_failed">无法打开设置，请在系统设置中查找本应用</string>
+    <string name="foundation_checklist_heading">完成设置，即可开始</string>
+    <string name="foundation_checklist_intro">请逐项开启所需权限。每完成一项，都会为你记录进度。</string>
+    <string name="foundation_checklist_remaining">还需完成 %1$d 项设置</string>
+    <string name="foundation_checklist_ready">准备完成，可以继续</string>
+    <string name="foundation_checklist_checkmark">✓</string>
+    <string name="foundation_checklist_step">%1$02d</string>
 </resources>

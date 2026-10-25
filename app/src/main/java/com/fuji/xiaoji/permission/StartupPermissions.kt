@@ -1,0 +1,51 @@
+package com.fuji.xiaoji.permission
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import com.fuji.foundation.permission.BackgroundPermission
+import com.fuji.foundation.permission.checklist.PermissionAccess
+import com.fuji.foundation.permission.checklist.PermissionChecklist
+import com.fuji.foundation.permission.checklist.PermissionRequirement
+import com.fuji.foundation.service.KeepAlive
+import com.fuji.foundation.service.KeepAliveNotification
+import com.fuji.xiaoji.service.XiaojiService
+import com.fuji.xiaoji.voice.VoiceController
+
+/** 启动权限的唯一配置入口；列表顺序即展示顺序，默认全部必需。 */
+object StartupPermissions {
+    val requirements = listOf(
+        PermissionRequirement("microphone", "麦克风", "用于语音唤醒、听写和语音指令。请选择使用应用时允许。",
+            PermissionAccess.Runtime(Manifest.permission.RECORD_AUDIO)),
+        PermissionRequirement("camera", "相机", "用于相机相关功能，是本版本启动的必需权限。海康设备连接与取流仍需单独验证。",
+            PermissionAccess.Runtime(Manifest.permission.CAMERA)),
+        PermissionRequirement("notification", "允许通知", "展示运行状态，并在开机后提供点击恢复语音的入口。请开启通知总开关和常驻服务通知。",
+            PermissionAccess.Background(BackgroundPermission.NOTIFICATION, listOf(KeepAliveNotification.CHANNEL_ID))),
+        PermissionRequirement("battery_optimization", "忽略系统电池优化", "减少系统省电策略对后台运行的影响，此设置与厂商后台高耗电分开。",
+            PermissionAccess.Background(BackgroundPermission.BATTERY_OPTIMIZATION)),
+        PermissionRequirement("background_power", "允许后台高耗电／后台运行", "在应用电池设置中允许持续后台运行或选择不限制。若没有独立开关，请核对系统后台限制后确认。",
+            PermissionAccess.Background(BackgroundPermission.BACKGROUND_POWER)),
+        PermissionRequirement("overlay", "显示在其他应用上层", "用于在其他应用上显示小集的恢复提示。请允许悬浮窗。",
+            PermissionAccess.Background(BackgroundPermission.OVERLAY)),
+        PermissionRequirement("background_popup", "允许后台弹出界面", "用于后台唤醒后打开小集界面。部分系统需要在权限管理中单独开启。",
+            PermissionAccess.Background(BackgroundPermission.BACKGROUND_POPUP)),
+        PermissionRequirement("auto_start", "允许自启动", "用于重启后的恢复流程。请在自启动管理中允许小集；没有独立开关时核对后台运行设置后确认。",
+            PermissionAccess.Background(BackgroundPermission.AUTO_START)),
+        PermissionRequirement("lock_screen", "允许锁屏显示", "用于锁屏时展示恢复或唤醒界面。小米、vivo 等系统可能需要单独开启。",
+            PermissionAccess.Background(BackgroundPermission.LOCK_SCREEN)),
+    ).also(PermissionChecklist::validate)
+
+    fun ready(context: Context) = PermissionChecklist.ready(context, requirements)
+
+    /** 不保留可回退的业务页面；权限补齐后统一重新进入首页。 */
+    fun requireReady(activity: Activity): Boolean {
+        if (ready(activity)) return true
+        VoiceController.stop()
+        KeepAlive.stop(activity, XiaojiService::class.java)
+        activity.startActivity(Intent(activity, StartupPermissionActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        activity.finish()
+        return false
+    }
+}

@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.diagnostics.VoiceDiagnostics
 import com.fuji.xiaoji.diagnostics.VoiceTraceJournal.Stage
 import com.fuji.xiaoji.voice.VoiceStateMachine.Action
@@ -134,6 +135,9 @@ object VoiceController {
     }
 
     fun stop() {
+        // 立即使迟到回复失效，并撤回已排队到主线程的业务动作。
+        _panel.value = null
+        mainHandler.removeCallbacksAndMessages(null)
         handler.post {
             diagnostic(Stage.SESSION, "service_stop")
             active = false
@@ -474,6 +478,10 @@ object VoiceController {
                     return@postDelayed
                 }
                 mainHandler.post {
+                    if (!StartupPermissions.ready(appContext)) {
+                        diagnostic(Stage.ACTION, "blocked_by_startup_permissions", session)
+                        return@post
+                    }
                     diagnostic(Stage.ACTION, "begin", session)
                     runCatching { action.run() }
                         .onSuccess { diagnostic(Stage.ACTION, "dispatched", session) }
@@ -554,6 +562,7 @@ object VoiceController {
     private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
 }
+
 
 
 

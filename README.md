@@ -24,6 +24,9 @@ Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 - 小集的 `XiaojiService` 使用 `specialUse` 类型：`dataSync` 在 Android 15 有每日 6 小时上限，且不能由开机广播拉起。
 
 ### 2. 后台运行权限检查（`permission/`）
+
+小集已使用[可配置的强制启动清单](docs/startup-permissions.md)：含相机在内的 9 个必需项完成后才进入首页。通用 RecyclerView 引导在 `permission/checklist/`，宿主清单集中在 `StartupPermissions.requirements`。下面的 `PermissionGuide` 为保留的旧版可跳过弹窗接口，不再用于小集启动。
+
 启动后由 `PermissionGuide(activity).start()` 逐项检查并弹窗引导：
 
 | 项 | 检测方式 | 跳转 |
@@ -107,4 +110,5 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 ## 发布（GitHub Actions + 1Password）
 - 工作流：`.github/workflows/android-release.yml`，向 main 提 PR、合入 main、推送 `v*` tag（如 `v0.0.1`）或在 Actions 页面手动运行时打包；未配置 Secret 时以 debug 签名产出，产物名为 `{APK 文件名}-apk` 与 `{APK 文件名}-aab`。
 - 前置：仓库 Secret `OP_SERVICE_ACCOUNT_TOKEN`（1Password 服务账号 Token，`ops_...`）；1Password Vault `Android-Release-CI` 下的 Item `release-signing`，字段 `keystore_base64`、`store_password`、`key_alias`、`key_password`。
+
 

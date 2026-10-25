@@ -9,6 +9,7 @@ import com.fuji.foundation.service.KeepAlive
 import androidx.core.content.ContextCompat
 import com.fuji.foundation.service.KeepAliveNotification
 import com.fuji.foundation.service.KeepAliveService
+import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
@@ -83,6 +84,8 @@ class XiaojiService : KeepAliveService() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
         }
 
+    override fun canStartBusiness(): Boolean = StartupPermissions.ready(this)
+
     override fun onKeepAliveStart(source: String?) {
         backgroundRestore = source != KeepAlive.SOURCE_MANUAL
         val micAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
@@ -107,5 +110,6 @@ class XiaojiService : KeepAliveService() {
     private fun hasRecordAudio() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 }
+
 
 

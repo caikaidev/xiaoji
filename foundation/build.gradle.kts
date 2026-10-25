@@ -32,6 +32,9 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.recyclerview)
+    implementation(libs.material)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
@@ -41,3 +44,4 @@ dependencies {
     api(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
 }
+

@@ -51,6 +51,9 @@ abstract class KeepAliveService : Service() {
     protected open fun buildNotification(): Notification =
         KeepAliveNotification.build(this)
 
+    /** 宿主的业务前置条件，覆盖开机、巡检和 START_STICKY 恢复入口。 */
+    protected open fun canStartBusiness(): Boolean = true
+
     /** 每次启动命令回调（含系统 START_STICKY 重建），实现需幂等。[source] 为启动来源。 */
     protected abstract fun onKeepAliveStart(source: String?)
 
@@ -76,6 +79,15 @@ abstract class KeepAliveService : Service() {
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
+            return START_NOT_STICKY
+        }
+        if (!canStartBusiness()) {
+            Timber.w("%s blocked by startup requirements", javaClass.simpleName)
+            onKeepAliveStop()
+            KeepAlive.stop(this, javaClass)
+            releaseLocks()
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
             return START_NOT_STICKY
         }
         val source = intent?.getStringExtra(KeepAlive.EXTRA_SOURCE) ?: KeepAlive.SOURCE_SYSTEM_RESTART
@@ -154,3 +166,4 @@ abstract class KeepAliveService : Service() {
         const val DEFAULT_NOTIFICATION_ID = 1001
     }
 }
+

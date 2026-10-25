@@ -11,6 +11,10 @@
 
     <!-- 语音唤醒与命令词：后台录音需要 microphone 类型的前台服务 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 权限为启动必需项，但不假定车机具备 Android 本机相机硬件。 -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- 唤醒后的听写与回应播报走讯飞在线接口 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -77,6 +81,8 @@
             android:taskAffinity="com.fuji.xiaoji.voice"
             android:theme="@style/Theme.Xiaoji.VoicePanel" />
 
+        <activity android:name=".permission.StartupPermissionActivity" android:exported="false" />
+
         <activity android:name=".SettingsActivity" android:exported="false" />
 
         <activity android:name=".diagnostics.DiagnosticsActivity" android:exported="false" />
@@ -104,5 +110,6 @@
     </application>
 
 </manifest>
+
 
 

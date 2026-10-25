@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/foundation_checklist_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/foundation_checklist_background" android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="56dp" android:gravity="center_vertical"
+        android:paddingStart="@dimen/foundation_checklist_page_gutter"
+        android:paddingEnd="@dimen/foundation_checklist_page_gutter">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="@string/foundation_checklist_title" android:textSize="20sp" android:textStyle="bold"
+            android:textColor="@color/foundation_checklist_text" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/foundation_checklist_exit"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="48dp"
+            android:text="@string/foundation_checklist_exit" android:textColor="@color/foundation_checklist_muted" />
+    </LinearLayout>
+    <!-- 概览也是列表项，横屏和大字体时可滚走，不挤占权限卡片的可视空间。 -->
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/foundation_checklist_list"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:paddingStart="@dimen/foundation_checklist_page_gutter"
+        android:paddingEnd="@dimen/foundation_checklist_page_gutter"
+        android:scrollbars="vertical" android:clipToPadding="false" android:paddingBottom="12dp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:background="@color/foundation_checklist_surface"
+        android:elevation="6dp" android:paddingTop="8dp"
+        android:paddingStart="@dimen/foundation_checklist_page_gutter"
+        android:paddingEnd="@dimen/foundation_checklist_page_gutter">
+        <com.google.android.material.button.MaterialButton android:id="@+id/foundation_checklist_continue"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
+            android:text="@string/foundation_checklist_start" android:textSize="16sp" android:enabled="false"
+            app:cornerRadius="16dp" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/foundation_checklist_diagnostics"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
+            android:text="@string/foundation_checklist_diagnostics" android:textSize="13sp"
+            android:textColor="@color/foundation_checklist_muted" />
+    </LinearLayout>
+</LinearLayout>

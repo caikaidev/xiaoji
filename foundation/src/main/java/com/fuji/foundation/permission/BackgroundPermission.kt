@@ -169,6 +169,8 @@ object BackgroundPermissions {
         if (romState != PermissionState.UNKNOWN) {
             return romState
         }
+        // 厂商查询失败不能用悬浮窗权限冒充后台弹出界面授权。
+        if (Rom.current == Rom.XIAOMI || Rom.current == Rom.VIVO) return PermissionState.UNKNOWN
         // 原生 Android 10+：持有悬浮窗权限即可豁免后台启动 Activity 限制
         return if (Settings.canDrawOverlays(context)) PermissionState.GRANTED else PermissionState.DENIED
     }
@@ -283,3 +285,4 @@ object BackgroundPermissions {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }
+

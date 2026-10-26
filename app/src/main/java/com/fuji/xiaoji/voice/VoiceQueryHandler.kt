@@ -3,7 +3,7 @@ package com.fuji.xiaoji.voice
 import timber.log.Timber
 
 /**
- * 用户说完一句话后，识别出的文字交给这里处理（现在由 [com.fuji.xiaoji.assistant.Assistant] 交给大模型解析成指令）。
+ * 用户说完一句话后，识别出的文字交给这里处理（由 [com.fuji.xiaoji.websocket.ServerVoiceHandler] 交给服务器解析成指令）。
  * 实现此接口并赋给 [VoiceController.queryHandler]。
  */
 fun interface VoiceQueryHandler {

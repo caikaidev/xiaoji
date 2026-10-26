@@ -59,24 +59,23 @@ test('oversize payload is rejected before transport',async()=>{
  const f=fixture();await f.ready();await assert.rejects(f.api.call('test',{text:'a'.repeat(40000)}),e=>e.code==='PAYLOAD_TOO_LARGE');assert.equal(f.sent.length,1);
 });
 
-test('mock registers voice handler before ready and returns decisions without side effects', async () => {
- const handlers = new Map(), calls = [], nodes = new Map();
+test('mock observes voice state without requesting or executing decisions', async () => {
+ const handlers = new Map(), calls = [], events = new Map(), nodes = new Map();
  const document = {getElementById(id) {
    if (!nodes.has(id)) nodes.set(id, {textContent:'', classList:{add(){},remove(){}},addEventListener(){}});
    return nodes.get(id);
  }};
  const bridge = {
-   handle(name, handler){handlers.set(name, handler);}, on(){},
-   ready(){assert.ok(handlers.has('voice.handle')); return Promise.resolve({protocolVersion:1});},
+   handle(name, handler){handlers.set(name, handler);},
+   on(name, handler){events.set(name, handler);},
+   ready(){return Promise.resolve({protocolVersion:1});},
    call(method){calls.push(method);return Promise.resolve({});},
  };
  const source = fs.readFileSync(path.join(__dirname, '../../app/src/main/assets/home/mock.js'),'utf8');
  vm.runInNewContext(source, {document,window:{XiaojiBridge:bridge}});
- await flush();assert.deepEqual(calls,['voice.ready']);
- const decide = handlers.get('voice.handle');
- const first = decide({commandId:'a',text:'打开视频一。'});
- assert.equal(first.commandId,'a');assert.equal(first.action,'camera.open');assert.equal(first.mode,'ch1');
- assert.equal(decide({commandId:'b',text:'关闭摄像头'}).action,'camera.close');
- assert.equal(decide({commandId:'c',text:'打开微信'}).action,'native.assistant');
- assert.deepEqual(calls,['voice.ready']);
+ await flush();
+ assert.equal(handlers.has('voice.handle'), false);
+ events.get('voice.state')({active:true,answer:'你好，我在。'});
+ assert.equal(nodes.get('voice-state').textContent, '你好，我在。');
+ assert.deepEqual(calls, []);
 });

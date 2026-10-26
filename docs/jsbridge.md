@@ -7,7 +7,7 @@
 - 服务端负责转向/倒车优先级、恢复策略、车辆通道映射，推送明确的预览指令。
 - Native 常驻层负责连接保活/重连、鉴权、去重、过期检查及设备操作；后台拉起页面还需设备系统授权和实测。
 - H5 负责 UI、手动操作、业务展示；通过 Bridge 调用同一个 Native 设备执行器，不直接操作海康 SDK。
-- 语音唤醒、录音、识别保留在 Native。语音交互在唤醒后恢复首页，等待 H5 决策；转向/倒车等后台车况执行不能等待 H5。
+- 语音唤醒、录音、识别保留在 Native。语音交互在唤醒后恢复首页，通过 Native WS 获取服务器决策；转向/倒车等后台车况执行不能等待 H5。
 
 ```mermaid
 flowchart TD
@@ -16,11 +16,11 @@ flowchart TD
     H[H5 界面] <--> B[双向 Bridge]
     B --> C
     V[原生语音识别] --> B
-    B --> N[经 H5 明确委托的原生处理器]
+    B --> N[H5 只展示语音状态]
     C --> K[海康预览]
 ```
 
-本次**未接真实 WebSocket**：地址、鉴权、心跳/重连约定、服务端消息格式和通道映射尚未提供。`app.getState.backgroundVehicleChannel` 明确返回 `not_configured`。当前相机公共入口可供后续原生 WS 适配器复用，但不能据此宣称后台车况闭环已经完成。
+语音已接入 Native WebSocket；后台车况主动推送尚未接入。`app.getState.backgroundVehicleChannel` 明确返回 `not_configured`。当前相机公共入口可供后续原生 WS 适配器复用，但不能据此宣称后台车况闭环已经完成。
 
 依据：[WebView 生命周期/JavaScript 接口](https://developer.android.com/reference/android/webkit/WebView)、[Android 进程生命周期](https://developer.android.com/guide/components/activities/process-lifecycle)、[后台启动 Activity 限制](https://developer.android.com/guide/components/activities/background-starts)。`WebView.onPause()` 不等于停止所有 JS，但这也不是后台连接与执行时限的可靠性保证。
 
@@ -120,45 +120,16 @@ H5 手动操作只允许首页或预览可见且未锁屏。预览覆盖 H5 后�
 
 ## 语音处理归属
 
-本地 Bridge 模式下，`HomeVoiceRuntime` 是唯一语音入口。讯飞唤醒回调通过原展示层请求恢复 `MainActivity`；录音、提示音、识别仍按原流程运行，不等待网页。首页使用 singleTask，已存在时复用 WebView，并清除其上方设置/预览页面；只有页面不存在或渲染进程退出时才重建。渲染进程连续异常仅自动重建一次，之后显示重试按钮。
+所有识别文本由 Native ServerVoiceHandler 通过 WS 发往服务器。H5 不接收 voice.handle 决策请求，也不能委托客户端模型。voice.ready 保留为空操作以兼容旧页面握手，不影响请求处理。
 
-H5 先注册 `voice.handle`，完成 `bridge.ready` 后调用 `voice.ready`。Native 只在首页 resumed、设备未锁屏、可信页面与语音处理器均就绪时投递：
+- voice.state：当前轮次状态与回复，握手时同步快照，仅用于展示。
+- voice.recognized：只读识别事件，actionable=false，不得再次执行。
+- voice.cancel：取消当前轮次与未完成的服务器请求。
+- app.getState：voiceOwner=native、voiceBackend=websocket；voiceConfigured 表示是否填写地址。
 
-```javascript
-XiaojiBridge.handle('voice.handle', command => ({
-  commandId: command.commandId,
-  action: 'camera.open',
-  mode: 'ch1'
-}));
-await XiaojiBridge.ready();
-await XiaojiBridge.call('voice.ready');
-```
+唤醒仍请求恢复本地首页，但请求不等待网页就绪；远程无 Bridge 时使用原生浮层。摄像头执行仍要求首页或预览可见且设备未锁屏。未配置服务器时提示配置，不使用 H5 决策兜底。
 
-| 名称 | 语义 |
-| --- | --- |
-| Native → H5 `voice.handle` | `{commandId,text,remainingMs}`；返回携带相同 commandId 的声明式决策 |
-| H5 → Native `voice.ready` | 本页已安装处理器；页面重载后必须重新调用 |
-| H5 → Native `voice.cancel` | 取消当前语音轮次及待执行回复 |
-| Native → H5 `voice.state` | 当前轮次的 active/round/phase/text/pending/answer/error，握手时同步快照 |
-
-决策白名单：`{action:'reply',text}`、`{action:'camera.open',mode}`、`{action:'camera.close'}`、`{action:'native.assistant'}`。H5 处理器只返回决策，不应先调用相机接口再返回同一个动作。Native 校验回执、轮次与前台条件，再通过已有 VoiceAnswer 路径执行；不接受任意 Intent、代码或文件操作。
-
-Mock 精确识别“打开摄像头/打开总览”“打开视频一～四（或 1～4）”“关闭摄像头/关闭预览”；其他文本明确委托已有 Assistant，保留原有 App/电话等能力。委托后只执行一次，不能把它理解成失败回退。电话原有延迟取消通过首页“取消本轮语音”按钮完成。
-
-交付语义：
-
-- 最多一轮待交付指令，识别时生成 UUID；同文本的下一轮仍是不同 commandId。
-- 从识别结束起最多等待 15 秒；投递后的 H5 RPC 最多 5 秒，同时受总截止时间约束。原语音回复窗口在本地模式延长至 45 秒，留出页面就绪及既有 Assistant 请求时间。
-- 未投递指令保留在应用内存，可跨 Activity 重建等待；进程死亡即丢弃，不持久化重放。
-- 已投递指令遇到超时、重载、取消或被新轮次替代后不重投；迟到/重复回执不能执行。此处保证单进程内至多一次消费，不承诺跨崩溃 exactly-once。
-- Native Assistant 异步回复与延迟动作还会校验页面代次、语音轮次、首页可见及锁屏状态；页面离开时不强行后台执行。
-- H5 失败后明确显示错误，不自动交给 Assistant 再执行。事件快照仅恢复显示，不触发历史动作。
-
-后台启动是否成功取决于系统权限、ROM 和当前状态。`startActivity` 无异常不代表拉起成功；本实现以首页可见并握手完成为准，否则超时结束。保留语音通知供用户点击恢复首页，不新增全屏通知或自动解锁。通知权限被拒绝时也不承诺可见提示。锁屏时等待用户解锁；这条语音路径不代替后台车况通道。
-
-有效远程 URL 模式未开放 Bridge，继续走原生语音浮层及 `VoiceRecognitionEvents.forwardingTo(Assistant)`；其 `voice.recognized` 仍是只读观察语义，不能当作新命令。正式远程 H5 接入需另行配置 Bridge 信任模型。
-
-Mock 的「打开、切换并自动关闭」按钮会请求总览、约 2 秒后切换 ch2、再约 2 秒后关闭，用于验证原生预览覆盖 H5 时的 Bridge 控制。计时只用于联调，不是车况时限保证。
+H5 手动摄像头按钮、双向 Bridge 和页面信任规则保持不变。Mock 的自动切换演示仅用于联调。
 
 ## 信任边界与验证
 
@@ -171,8 +142,8 @@ Mock 的「打开、切换并自动关闭」按钮会请求总览、约 2 秒后
 ### 语音恢复验收补充（Android 14 / 16，均待真机）
 
 1. 首页前台唤醒；切其他 App 后唤醒；设置/预览页中唤醒：识别继续，恢复同一首页，不重复创建 WebView。
-2. 销毁首页后唤醒，识别先于 H5 ready 完成：只在 ready 后交付一次；加载超过 15 秒不得补执行。
-3. 无后台拉起权限/锁屏：检查通知引导与超时提示；点击通知并解锁后，在有效期内可继续，过期要求重新说。
-4. 处理期间取消、再次唤醒、重载、退出首页：旧结果不执行；相同文本的新轮次可独立处理。
-5. 杀死 WebView renderer：已投递操作取消；未投递操作在有效期内等待重建；连续异常有重试入口。
-6. Mock 摄像头指令及既有 Assistant App/电话能力；电话延迟期间取消；相机真实出帧及权限拒绝仍单独验收。
+2. 销毁首页后唤醒，识别先于 H5 ready 完成：WS 请求仍正常发送，不等待网页、不因重建重发。
+3. 无后台拉起权限/锁屏：检查通知引导；摄像头动作不能绕过可见性与锁屏检查。
+4. 处理期间取消、再次唤醒或修改服务器配置：旧结果不执行；相同文本的新轮次可独立处理。
+5. 杀死 WebView renderer：不取消或重发 WS 请求；重建后只恢复状态展示，不执行历史动作。
+6. 服务端摄像头/App/电话动作；电话延迟期间取消；相机真实出帧及权限拒绝仍单独验收。

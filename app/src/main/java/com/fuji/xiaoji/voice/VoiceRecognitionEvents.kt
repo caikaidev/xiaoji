@@ -12,11 +12,16 @@ object VoiceRecognitionEvents {
     @Volatile var latest: Recognition? = null
         private set
 
-    fun forwardingTo(delegate: VoiceQueryHandler) = VoiceQueryHandler { text, respond ->
-        val event = Recognition(UUID.randomUUID().toString(), text, System.currentTimeMillis())
-        latest = event
-        mutableEvents.tryEmit(event)
-        // 不等待 WebView，不因事件队列拥塞影响原有后台语音处理。
-        delegate.onQuery(text, respond)
+    fun forwardingTo(delegate: VoiceQueryHandler) = object : VoiceQueryHandler {
+        override fun cancelPending() = delegate.cancelPending()
+
+        override fun onQuery(text: String, respond: (VoiceAnswer) -> Unit) {
+            val event = Recognition(UUID.randomUUID().toString(), text, System.currentTimeMillis())
+            latest = event
+            mutableEvents.tryEmit(event)
+            // 不等待 WebView，不因事件队列拥塞影响原有后台语音处理。
+            delegate.onQuery(text, respond)
+        }
     }
 }
+

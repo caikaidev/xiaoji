@@ -1,11 +1,10 @@
 # 语音指令（大模型解析）
 
-识别出的一句话 → 大模型解析成固定格式的指令 → App 按白名单执行。先直连 Gemini 跑通流程，提示词写在客户端；
-以后换成服务端 WebSocket 时，只需新增一个 `CommandInterpreter` 实现，指令格式和执行不变。
+识别出的一句话 → Native WebSocket → 服务端决策 → App 按白名单校验并执行。客户端不再直连模型，完整信封协议见 [voice-websocket-protocol.md](voice-websocket-protocol.md)。
 
 ## 指令格式
 
-大模型每次只输出一个 JSON（用 Gemini 的 `responseSchema` 约束）：
+服务端返回的 result 使用固定 JSON 动作：
 
 | action | 字段 | 例子 |
 | --- | --- | --- |
@@ -14,12 +13,12 @@
 | `launch_app` | `target` 应用名（白名单） | `{"action":"launch_app","target":"高德地图","say":"正在打开高德地图"}` |
 | `reply` | — | `{"action":"reply","say":"暂不支持，我可以帮你打电话、打开应用和网页"}` |
 
-`say` 是显示在浮层上的一句话。格式错误、动作未知、名字不在白名单里一律降级为 `reply`，不会执行。
+`say` 是显示在浮层上的一句话。WS 响应格式错误、动作未知或目标不在白名单时拒绝响应，不执行动作。
 
 ## 白名单
 
 `assistant/CommandCatalog.kt` 的 `DEFAULT`：App 写名字、别名和包名（可写多个，装了哪个开哪个），网页写名字、别名和网址。
-提示词（`CommandPrompt`）由白名单自动生成，改清单不用改提示词。**目前是示例清单，等正式清单替换。**
+服务端提示词与客户端白名单需同步维护。**目前是示例清单，等正式清单替换。**
 
 ## 执行（`CommandRouter`）
 
@@ -32,21 +31,10 @@
 
 动作执行前用户关掉浮层就取消；执行后浮层自动收起，不挡住打开的页面。从后台打开页面依赖"后台弹出页面 / 悬浮窗"权限（启动时的权限引导已覆盖）。
 
-## 配置
+## 配置与调试
 
-`local.properties`（不提交）或 CI 的 Secrets / Variables：
+客户端只配置 WS 地址与连接开关，不保存模型 API Key、baseUrl 或模型名。旧版密钥仅来自 BuildConfig，没有运行时密钥存储；本次删除构建字段和 CI 注入，旧 local.properties/CI 中的模型变量不再读取，可自行删除。
 
-| 配置 key | 环境变量 | 默认 |
-| --- | --- | --- |
-| `xiaoji.gemini.apiKey` | `XIAOJI_GEMINI_APIKEY` | （空，空时浮层提示"未配置大模型密钥"） |
-| `xiaoji.gemini.model` | `XIAOJI_GEMINI_MODEL` | `gemini-3.8-flash`（下线返回 404 时自动换成接口列表里最新的 Flash） |
-| `xiaoji.gemini.baseUrl` | `XIAOJI_GEMINI_BASEURL` | `https://generativelanguage.googleapis.com` |
+未配置地址时提示“请先在设置中配置服务器地址”；禁用、断线、超时均明确失败，不回退其他模型。模型、提示词和上游密钥由服务端维护。
 
-国内网络访问不了 Google，测试机需要能科学上网，或把 `baseUrl` 换成路径格式相同的中转地址。
-
-## 调试
-
-首页进入“诊断与调试”后，“指令调试”可以不说话、直接输入文字发给大模型，结果和执行跟语音一样；"测试内嵌网页"直接打开白名单里第一个网页。
-日志搜 `Gemini`（耗时、原始输出）、`Execute`（执行的指令）。
-
-语音分阶段事件与导出入口见 [diagnostics.md](diagnostics.md)。
+诊断页文本测试使用真实 WS 协议，仅预览回复与动作，不执行动作。实际执行通过语音唤醒验收。日志搜 WsVoiceDiag；导出入口见 [diagnostics.md](diagnostics.md)。

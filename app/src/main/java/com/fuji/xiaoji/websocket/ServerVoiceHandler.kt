@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
 import timber.log.Timber
 
-/** WS 负责决策，Native 负责验证和执行；首页只展示 voice.state，不再重复调用 Gemini。 */
+/** WS 负责决策，Native 负责验证和执行；首页只展示 voice.state，不参与语音决策。 */
 object ServerVoiceHandler : VoiceQueryHandler {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val generation = AtomicLong()
@@ -46,7 +46,8 @@ object ServerVoiceHandler : VoiceQueryHandler {
             if (generation.get() != token) return@launch
             try {
                 val config = ServerWebSocket.configuration(app)
-                if (!config.enabled || config.url.isBlank()) throw VoiceServerException("服务器连接已关闭，请在设置中启用或清空地址")
+                if (config.url.isBlank()) throw VoiceServerException("请先在设置中配置服务器地址")
+                if (!config.enabled) throw VoiceServerException("WS 连接开关已关闭，请先在设置中启用")
                 Timber.tag("WsVoiceDiag").i("event=request round=%d", token)
                 val reply = client.request(text, revision)
                 val valid = { generation.get() == token && client.isCurrent(reply) }

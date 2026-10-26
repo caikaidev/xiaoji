@@ -1,9 +1,7 @@
 package com.fuji.xiaoji.diagnostics
 
 import android.os.Bundle
-import android.os.Handler
 import android.os.SystemClock
-import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
@@ -14,7 +12,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.R
-import com.fuji.xiaoji.assistant.Assistant
 import com.fuji.xiaoji.assistant.CommandCatalog
 import com.fuji.xiaoji.assistant.Command
 import com.fuji.xiaoji.websocket.ServerWebSocket
@@ -38,7 +35,6 @@ class DiagnosticsActivity : AppCompatActivity() {
     private lateinit var result: TextView
     private lateinit var send: MaterialButton
     private lateinit var status: TextView
-    private val actions = Handler(Looper.getMainLooper())
     private var request = 0
     private var wsTest: Job? = null
     private var observedRevision = ServerWebSocket.revision.value
@@ -114,24 +110,21 @@ class DiagnosticsActivity : AppCompatActivity() {
 
     private fun refresh() {
         val config = ServerWebSocket.configuration(this)
-        val useWs = config.url.isNotBlank()
         findViewById<TextView>(R.id.voice_debug).text = VoiceController.debugInfo + "\n" +
-            if (useWs) {
-                "当前通道：WebSocket\n" + ServerWebSocket.statusText() +
-                    "\n模型：由服务端决定（当前协议未上报）\n已配置 WS，失败不会回退 Gemini" +
-                    if (!config.enabled) "\n连接开关已关闭" else ""
-            } else {
-                "当前通道：原有 Gemini 方案（未配置 WS）\n" + Assistant.config.debugSummary()
+            "当前通道：WebSocket\n" + ServerWebSocket.statusText() +
+            "\n模型：由服务端决定（当前协议未上报）" + when {
+                config.url.isBlank() -> "\n请先在设置中配置服务器地址"
+                !config.enabled -> "\n连接开关已关闭"
+                else -> ""
             }
-        findViewById<TextView>(R.id.assistant_test_title).text = if (useWs)
-            "WS 通道测试（发送文本，仅预览回复和动作）" else "Gemini 指令调试（会执行返回的动作）"
-        send.text = if (useWs) "测试 WebSocket" else "发送指令（Gemini）"
+        findViewById<TextView>(R.id.assistant_test_title).text = "WS 通道测试（发送文本，仅预览回复和动作）"
+        send.text = "测试 WebSocket"
         val events = VoiceDiagnostics.journal.snapshot().lineSequence().takeLastLines(30)
         status.text = DiagnosticsExporter.statusSnapshot() + "\n\n" +
             events.ifBlank { getString(R.string.diagnostics_empty) }
     }
 
-    /** 按当前地址配置选路；WS 测试复用语音协议与请求客户端，但不执行返回动作。 */
+    /** WS 测试复用语音协议与请求客户端，但不执行返回动作。 */
     private fun sendQuery() {
         if (!StartupPermissions.ready(this)) return
         val text = input.text.toString().trim()
@@ -139,31 +132,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         val token = ++request
         send.isEnabled = false
         result.text = getString(R.string.assistant_thinking)
-        if (ServerWebSocket.configuration(this).url.isNotBlank()) {
-            testWebSocket(text, token)
-            return
-        }
-        val configRevision = ServerWebSocket.revision.value
-        Assistant.onQuery(text) { answer ->
-            runOnUiThread {
-                if (isDestroyed || isFinishing || token != request || configRevision != ServerWebSocket.revision.value) return@runOnUiThread
-                result.text = answer.text
-                val action = answer.action
-                if (action == null) {
-                    send.isEnabled = true
-                } else {
-                    actions.postDelayed({
-                        if (token == request && configRevision == ServerWebSocket.revision.value && answer.isValid() &&
-                            !isFinishing && !isDestroyed && StartupPermissions.ready(this)) {
-                            runCatching { action.run() }.onFailure {
-                                result.setText(R.string.diagnostics_action_failed)
-                            }
-                            send.isEnabled = true
-                        }
-                    }, answer.actionDelayMs)
-                }
-            }
-        }
+        testWebSocket(text, token)
     }
 
     private fun testWebSocket(text: String, token: Int) {
@@ -172,6 +141,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         wsTest = lifecycleScope.launch {
             try {
                 val config = ServerWebSocket.configuration(this@DiagnosticsActivity)
+                if (config.url.isBlank()) throw VoiceServerException("请先在设置中配置服务器地址")
                 if (!config.enabled) throw VoiceServerException("WS 连接开关已关闭，请先在设置中启用")
                 val reply = wsClient.request(text, revision)
                 if (token != request) return@launch
@@ -206,7 +176,6 @@ class DiagnosticsActivity : AppCompatActivity() {
         ++request
         wsTest?.cancel()
         wsTest = null
-        actions.removeCallbacksAndMessages(null)
         send.isEnabled = StartupPermissions.ready(this)
     }
 

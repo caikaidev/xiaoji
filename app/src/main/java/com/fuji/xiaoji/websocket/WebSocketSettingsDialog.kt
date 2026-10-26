@@ -31,7 +31,7 @@ object WebSocketSettingsDialog {
             addView(url)
             addView(insecure)
             addView(TextView(context).apply {
-                text = "地址留空时不连接。保存后对运行中的服务立即生效；服务停止时请先启动服务。有地址时语音走服务器；清空地址则走原有 Gemini 流程。"
+                text = "地址留空时不连接。保存后对运行中的服务立即生效；服务停止时请先启动服务。语音统一走服务器；地址留空时会提示先配置服务器。"
             })
         }
         val dialog = AlertDialog.Builder(context).setTitle("WebSocket 设置").setView(content)

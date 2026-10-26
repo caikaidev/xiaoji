@@ -5,7 +5,7 @@ Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 
 ## 首页
 
-启动首页为本地 H5 Mock，通过双向 JSBridge 打开原生设置及相机预览，接收原生状态；语音唤醒后恢复首页，H5 就绪后接收并决定本轮指令。原首页功能及诊断入口保留在设置页，详见 [H5 首页实现与设备验收](docs/h5-home.md) 和 [双向 Bridge v1](docs/jsbridge.md)。
+启动首页为本地 H5 Mock，通过双向 JSBridge 打开原生设置及相机预览，接收原生状态；语音唤醒后恢复首页，Native 通过 WS 请求服务器决策，H5 只展示状态。原首页功能及诊断入口保留在设置页，详见 [H5 首页实现与设备验收](docs/h5-home.md) 和 [双向 Bridge v1](docs/jsbridge.md)。
 
 ## 模块
 

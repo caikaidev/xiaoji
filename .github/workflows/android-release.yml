@@ -59,12 +59,9 @@ jobs:
           XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
           XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
           XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
-          XIAOJI_GEMINI_APIKEY: ${{ secrets.XIAOJI_GEMINI_APIKEY || vars.XIAOJI_GEMINI_APIKEY }}
-          XIAOJI_GEMINI_MODEL: ${{ vars.XIAOJI_GEMINI_MODEL }}
-          XIAOJI_GEMINI_BASEURL: ${{ vars.XIAOJI_GEMINI_BASEURL }}
           XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL }}
         run: |
-          for name in XIAOJI_IFLYTEK_APPID XIAOJI_IFLYTEK_APIKEY XIAOJI_IFLYTEK_APISECRET XIAOJI_GEMINI_APIKEY; do
+          for name in XIAOJI_IFLYTEK_APPID XIAOJI_IFLYTEK_APIKEY XIAOJI_IFLYTEK_APISECRET; do
             if [ -n "${!name}" ]; then state="已配置"; else state="未配置（语音功能不会启用）"; fi
             echo "$name: $state"
             echo "- $name: $state" >> "$GITHUB_STEP_SUMMARY"
@@ -80,9 +77,6 @@ jobs:
           XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
           XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
           XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
-          XIAOJI_GEMINI_APIKEY: ${{ secrets.XIAOJI_GEMINI_APIKEY || vars.XIAOJI_GEMINI_APIKEY }}
-          XIAOJI_GEMINI_MODEL: ${{ vars.XIAOJI_GEMINI_MODEL }}
-          XIAOJI_GEMINI_BASEURL: ${{ vars.XIAOJI_GEMINI_BASEURL }}
           XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL }}
 
       # 4. 要求恰好一个 release APK，原样复制到暂存目录，文件名追加 checkout 短 SHA / run ID / attempt

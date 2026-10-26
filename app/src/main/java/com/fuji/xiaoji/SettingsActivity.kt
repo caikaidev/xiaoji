@@ -20,6 +20,8 @@ import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.websocket.WebSocketSettingsDialog
 import com.fuji.xiaoji.voice.VoiceController
+import com.fuji.xiaoji.web.HomePageSettings
+import com.fuji.xiaoji.web.HomePageSettingsDialog
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.launch
 
@@ -41,6 +43,10 @@ class SettingsActivity : AppHostActivity() {
             BuildConfig.BUILD_TIME, BuildConfig.BUILD_ID, BuildConfig.BUILD_COMMIT,
         )
         findViewById<MaterialButton>(R.id.settings_back).setOnClickListener { finish() }
+        refreshHomeUrl()
+        findViewById<MaterialButton>(R.id.home_url_settings).setOnClickListener {
+            HomePageSettingsDialog.show(this) { refreshHomeUrl() }
+        }
         serviceStatus = findViewById(R.id.service_status)
         permissionStatus = findViewById(R.id.permission_status)
         toggleService = findViewById(R.id.toggle_service)
@@ -97,6 +103,11 @@ class SettingsActivity : AppHostActivity() {
                 VoiceController.state.collect { render(it) }
             }
         }
+    }
+
+    private fun refreshHomeUrl() {
+        findViewById<TextView>(R.id.home_url_status).text = HomePageSettings.url(this)
+            .ifBlank { getString(R.string.home_url_mock) }
     }
 
     private fun render(state: VoiceController.UiState) {

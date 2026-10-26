@@ -2,14 +2,14 @@ package com.fuji.xiaoji.voice
 
 import android.content.Context
 import android.content.Intent
-import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.MainActivity
-import com.fuji.xiaoji.web.HomePagePolicy
+import com.fuji.xiaoji.web.HomePageSettings
 import timber.log.Timber
 
 /** 首页只展示语音状态；WS 请求不依赖 WebView 是否就绪。 */
 object HomeVoiceRuntime {
-    val enabled = HomePagePolicy(BuildConfig.HOME_URL, BuildConfig.HOME_ALLOWED_HOSTS).bridgeEnabled
+    val enabled: Boolean
+        get() = HomePageSettings.page(app).bridgeEnabled
     private lateinit var app: Context
     var homeVisible: Boolean = false
 

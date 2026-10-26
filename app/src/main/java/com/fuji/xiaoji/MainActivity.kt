@@ -1,6 +1,7 @@
 package com.fuji.xiaoji
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -9,33 +10,49 @@ import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.ui.VoicePanelBinder
-import kotlinx.coroutines.launch
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.fuji.xiaoji.web.HomeBridge
 import com.fuji.xiaoji.web.bridge.HomeBridgeHost
 import com.fuji.xiaoji.web.HomePagePolicy
+import com.fuji.xiaoji.web.HomePageSettings
 import com.fuji.xiaoji.web.HomeWebViewClient
 import timber.log.Timber
 
 /** 启动页仅承载 H5；原生控制入口由本地页面的最小 Bridge 打开。 */
 class MainActivity : AppHostActivity() {
     private lateinit var webView: WebView
-    private val page = HomePagePolicy(BuildConfig.HOME_URL, BuildConfig.HOME_ALLOWED_HOSTS)
+    private lateinit var page: HomePagePolicy
     private var bridgeHost: HomeBridgeHost? = null
     private var webDisposed = false
     private var rendererRecoveries = 0
+    private var voicePanelJob: Job? = null
+    private var voicePanelBackCallback: OnBackPressedCallback? = null
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (permissionGateBlocked) return
         rendererRecoveries = savedInstanceState?.getInt("home.rendererRecoveries") ?: 0
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        createHomeWebView(savedInstanceState)
+        // 保留原首页启动顺序，与 WebView 生命周期分离。
+        startHomeServices(savedInstanceState)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createHomeWebView(savedInstanceState: Bundle?) {
+        page = HomePageSettings.page(this)
+        webDisposed = false
         setContentView(R.layout.activity_main)
+        findViewById<View>(R.id.home_native_settings).apply {
+            visibility = if (page.bridgeEnabled) View.GONE else View.VISIBLE
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }
         val root = findViewById<ViewGroup>(R.id.home_root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(
@@ -81,7 +98,7 @@ class MainActivity : AppHostActivity() {
                 }
             },
         )
-        if (BuildConfig.HOME_URL.isNotBlank() && page.bridgeEnabled) {
+        if (HomePageSettings.url(this).isNotBlank() && page.bridgeEnabled) {
             Timber.w("首页远程 URL 未通过 HTTPS 域名白名单校验，使用本地 Mock")
         }
         val webState = savedInstanceState?.takeIf { it.getString(STATE_SOURCE) == page.entryUrl }
@@ -89,20 +106,25 @@ class MainActivity : AppHostActivity() {
         if (webState == null || webView.restoreState(webState) == null) {
             webView.loadUrl(page.entryUrl)
         }
-        if (page.bridgeEnabled) bindVoicePanel(root)
-        // 保留原首页启动顺序，与 WebView 生命周期分离。
-        startHomeServices(savedInstanceState)
+        bindVoicePanel(root)
     }
 
     /** 复用原生唤醒动画，直接叠在首页上，避免额外 Activity 让 WebView 进入后台。 */
     private fun bindVoicePanel(root: ViewGroup) {
+        // 地址切换会替换整个根布局，先解除旧布局的监听及返回键处理。
+        voicePanelJob?.cancel()
+        voicePanelBackCallback?.remove()
+        voicePanelJob = null
+        voicePanelBackCallback = null
+        if (!page.bridgeEnabled) return
         var panelView: View? = null
         var binder: VoicePanelBinder? = null
         val backCallback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() = VoiceController.cancelPanel()
         }
+        voicePanelBackCallback = backCallback
         onBackPressedDispatcher.addCallback(this, backCallback)
-        lifecycleScope.launch {
+        voicePanelJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     VoiceController.panel.collect { state ->
@@ -131,6 +153,12 @@ class MainActivity : AppHostActivity() {
     override fun onResume() {
         super.onResume()
         if (permissionGateBlocked || !::webView.isInitialized) return
+        if (page.entryUrl != HomePageSettings.page(this).entryUrl) {
+            // 只在地址变化时重建 WebView，避免继承旧页面 Bridge、历史和网络策略。
+            disposeWebView()
+            rendererRecoveries = 0
+            createHomeWebView(null)
+        }
         bridgeHost?.visibility(true)
         if (::webView.isInitialized && !webDisposed) webView.onResume()
     }
@@ -143,7 +171,7 @@ class MainActivity : AppHostActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("home.rendererRecoveries", rendererRecoveries)
-        outState.putString(STATE_SOURCE, page.entryUrl)
+        if (::page.isInitialized) outState.putString(STATE_SOURCE, page.entryUrl)
         if (::webView.isInitialized && !webDisposed) outState.putBundle(STATE_WEB, Bundle().also { webView.saveState(it) })
         super.onSaveInstanceState(outState)
     }

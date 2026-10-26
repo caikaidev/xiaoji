@@ -2,12 +2,12 @@
 
 ## 页面与状态
 
-- `MainActivity` 保持 Launcher 身份，仅显示 `activity_main` 中的 WebView，没有额外原生导航栏。系统栏、刘海和输入法 insets 由原生容器统一处理，HTML 不再重复添加系统栏 padding。
+- `MainActivity` 保持 Launcher 身份，仅显示 `activity_main` 中的 WebView，本地 Mock 没有额外原生导航栏；远程模式在右上角保留原生「设置」按钮，即使页面加载失败也可修改地址。系统栏、刘海和输入法 insets 由原生容器统一处理，HTML 不再重复添加系统栏 padding。
 - 默认入口：`https://appassets.androidplatform.net/assets/home/index.html`，由 `WebViewAssetLoader` 读取 APK 内的资源。
 - 原首页布局和控制逻辑搬至 `SettingsActivity` / `activity_settings.xml`。服务开关、权限检查、语音状态、摄像头、更新检查及更新地址功能保留；设置 → 诊断 → 文本指令调试 / 配置摘要 / 日志导出的导航保持不变。
 - 原启动服务、权限引导、更新检查及前台语音恢复方法集中到 `AppHostActivity`，只由首页调用首次启动流程。设置页不会执行首次启动流程；主动停止服务后，返回首页不会自动重启服务。设置页仍复用原权限申请与前台语音恢复逻辑。
 - `XiaojiService` 和讯飞 SDK 实现不变；`XiaojiApp` 将语音统一交给 WS 处理器，唤醒后恢复首页用于展示，不等待 H5 就绪。远程无 Bridge 模式同样走 WS，并保留原生语音浮层。WebView 的 pause/resume/destroy 不控制语音服务，也不调用全局 `pauseTimers()`。
-- 打开设置使用普通 Activity 返回栈；关闭设置回到同一个 MainActivity 和 WebView。`onResume` 不 reload，Mock 计数保留。`saveState/restoreState` 用于系统重建后的历史恢复，不承诺进程死亡或旋转重建后保留任意 JS 堆内存；正式 H5 如需这类持久状态应自行存储。
+- 打开设置使用普通 Activity 返回栈；关闭设置回到同一个 MainActivity 和 WebView。地址未变时 `onResume` 不 reload，Mock 计数保留；地址改变后只销毁并重建 WebView，重新配置 Bridge 与网络策略，不重复执行首页服务启动流程。`saveState/restoreState` 用于系统重建后的历史恢复，不承诺进程死亡或旋转重建后保留任意 JS 堆内存；正式 H5 如需这类持久状态应自行存储。
 
 ## JSBridge 与信任边界
 
@@ -17,18 +17,26 @@
 
 后台车况需求已确认，必须另接 Native 常驻通道，不能只用 H5 WebSocket；真实连接尚未接入，详见上述协议文档。
 
-## 预留远程配置
+## 首页 URL 配置
 
-默认均为空，使用本地 Mock。按现有构建配置优先级读取 Gradle 参数、local.properties、环境变量：
+设置 → 首页地址 → 配置首页 URL。地址保存在本机，保存后返回首页生效，重启 App 后仍保留。留空保存或点击「恢复默认 Mock」均恢复本地页面，不回退到旧的编译期 `xiaoji.home.url`。
 
-```properties
-xiaoji.home.url=https://home.example.com/app
-xiaoji.home.allowedHosts=home.example.com,cdn.example.com
-```
+- 只接受有效 HTTPS URL（默认端口或 443），禁止 userinfo、本地资源域名及其他 scheme；保存前自动去除首尾空白，错误输入留在对话框中提示，不覆盖已有配置。
+- 用户保存的 URL 精确域名自动成为远程允许域名，不需要重新打包。导航和子资源依然受域名限制；不自动信任子域。
+- 若页面依赖其他 CDN 域名，仍可通过编译期 `xiaoji.home.allowedHosts=cdn.example.com` 追加。对应环境变量为 `XIAOJI_HOME_ALLOWEDHOSTS`，CI 需自行注入。
+- 远程页面不注入本地 JSBridge；本次不扩展远程 H5 的原生能力授权。右上角原生设置按钮独立于网页，可随时换地址或恢复 Mock。
+- 地址变化时销毁旧 WebView，不继承旧页面历史、Bridge 或网络策略；普通设置往返不刷新页面。语音浮层模式读取同一份运行时配置。
+- 持久化数据异常时防御性回退 Mock，日志不打印完整 URL。远程网页网络失败时保留远程配置，可通过原生设置按钮恢复 Mock。
 
-对应环境变量：`XIAOJI_HOME_URL` / `XIAOJI_HOME_ALLOWEDHOSTS`。现有 CI 未自动绑定同名 GitHub Variables；接入正式 URL 时按需注入。
+### 配置验收
 
-远程入口、导航和资源只接受 HTTPS、默认端口或 443、无 userinfo、精确域名匹配；不接受通配符或自动信任子域。无效入口回退到本地 Mock，并记录不含 URL 的警告日志。远程模式从不注入 Bridge；将来若要让远程 H5 打开设置，需要另行审核完整信任模型（包含 iframe、重定向、子资源和 CSP），不能只把远程 URL 当成本地页面。
+1. 未配置时显示原 Mock，原双向 Bridge 可用。
+2. 保存有效 HTTPS 地址，返回首页加载远程页面；强制停止后重开，仍加载已保存地址。
+3. 远程首页右上角进入设置，改为另一域名，返回后加载新页面且不继承旧导航历史。
+4. 空白保存或恢复默认后回到 Mock，Bridge 恢复；普通打开/关闭设置不丢 Mock 计数。
+5. HTTP、非法 URL、非 443 端口、带账号密码地址保存失败，原配置保留；取消编辑无影响。
+6. 远程 URL 无法访问时，仍可打开原生设置并恢复 Mock；本地/远程切换后各验证一次语音唤醒。
+7. 设置中主动停止服务，再修改首页 URL 并返回，确认服务不会因 WebView 重建而自动重启。
 
 ## 验证记录
 

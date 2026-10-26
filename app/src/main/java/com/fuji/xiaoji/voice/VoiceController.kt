@@ -150,6 +150,32 @@ object VoiceController {
         }
     }
 
+    /** 手动唤醒只跳过唤醒词匹配；仍走同一状态机、回应、听写与弹框流程。 */
+    fun wakeManually(onRejected: (String) -> Unit) {
+        handler.post {
+            val state = _state.value
+            val reason = when {
+                !::appContext.isInitialized -> "语音服务尚未启动，请稍后重试"
+                !StartupPermissions.ready(appContext) -> "请先完成必需权限授权"
+                _panel.value != null || machine.state is VoiceStateMachine.State.Replying ||
+                    machine.state is VoiceStateMachine.State.Listening -> "当前语音会话尚未结束"
+                !config.isConfigured -> "尚未配置讯飞密钥，请检查诊断页"
+                !active || !dataLoaded || state.status != Status.WAITING_WAKE ||
+                    machine.state != VoiceStateMachine.State.WaitingWake ->
+                    "语音服务尚未就绪，请稍后重试或查看诊断页"
+                !state.audioReady -> "麦克风尚未就绪，请稍后重试"
+                else -> null
+            }
+            if (reason != null) {
+                mainHandler.post { onRejected(reason) }
+                return@post
+            }
+            // 不伪造唤醒词命中或得分；串行派发也可避免连续点击创建重复会话。
+            dispatch(Event.Wake)
+            diagnostic(Stage.WAKE, "manual")
+        }
+    }
+
     /** 用户关闭浮层。 */
     fun cancelPanel() {
         handler.post {

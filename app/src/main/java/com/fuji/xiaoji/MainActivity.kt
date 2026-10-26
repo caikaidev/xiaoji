@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -52,6 +53,11 @@ class MainActivity : AppHostActivity() {
         findViewById<View>(R.id.home_native_settings).apply {
             visibility = if (page.bridgeEnabled) View.GONE else View.VISIBLE
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }
+        findViewById<View>(R.id.home_manual_wake).setOnClickListener {
+            VoiceController.wakeManually { reason ->
+                if (!isFinishing && !isDestroyed) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
+            }
         }
         val root = findViewById<ViewGroup>(R.id.home_root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->

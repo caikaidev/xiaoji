@@ -85,6 +85,14 @@ class WebSocketManager(
         reconcile()
     }
 
+    /** 用户即将使用连接时跳过退避等待；保留正在连接的会话和需要人工处理的阻断状态。 */
+    @Synchronized fun ensureConnected() {
+        if (!running || blocked || state.value.status != WebSocketStatus.RETRY_WAIT) return
+        invalidate()
+        // 不清空失败次数，立即重连若再次失败仍按原退避进度恢复后台重试。
+        reconcile()
+    }
+
     @Synchronized fun send(text: String, expectedConnectionId: Long? = null): WebSocketSendResult {
         if (expectedConnectionId != null && state.value.connectionId != expectedConnectionId) {
             return WebSocketSendResult.NOT_CONNECTED

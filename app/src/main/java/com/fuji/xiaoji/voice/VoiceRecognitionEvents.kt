@@ -13,6 +13,8 @@ object VoiceRecognitionEvents {
         private set
 
     fun forwardingTo(delegate: VoiceQueryHandler) = object : VoiceQueryHandler {
+        override fun onWake() = delegate.onWake()
+
         override fun cancelPending() = delegate.cancelPending()
 
         override fun onQuery(text: String, respond: (VoiceAnswer) -> Unit) {

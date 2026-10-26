@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceRecognitionEventsTest {
+    @Test fun wakePreparesDelegateWithoutPublishingOrSendingRecognition() {
+        var wakes = 0
+        var queries = 0
+        val latest = VoiceRecognitionEvents.latest
+        val handler = VoiceRecognitionEvents.forwardingTo(object : VoiceQueryHandler {
+            override fun onWake() { wakes++ }
+            override fun onQuery(text: String, respond: (VoiceAnswer) -> Unit) { queries++ }
+        })
+        handler.onWake()
+        assertEquals(1, wakes)
+        assertEquals(0, queries)
+        assertSame(latest, VoiceRecognitionEvents.latest)
+    }
+
     @Test fun observationsDoNotReplaceOrDuplicateNativeHandling() {
         var handled = 0
         var replied = 0

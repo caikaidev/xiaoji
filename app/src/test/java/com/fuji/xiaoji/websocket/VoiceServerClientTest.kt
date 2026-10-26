@@ -1,6 +1,7 @@
 package com.fuji.xiaoji.websocket
 
 import com.fuji.foundation.websocket.WebSocketMessage
+import com.fuji.foundation.websocket.WebSocketProblem
 import com.fuji.foundation.websocket.WebSocketSendResult
 import com.fuji.foundation.websocket.WebSocketState
 import com.fuji.foundation.websocket.WebSocketStatus
@@ -25,12 +26,17 @@ class VoiceServerClientTest {
         val sent = mutableListOf<String>()
         var sendResult = WebSocketSendResult.ACCEPTED
         var instantReply = false
+        var recoveryCalls = 0
+        var recover: () -> Unit = {}
         val client = VoiceServerClient(state, messages, revision, { text, id ->
             assertEquals(7L, id)
             sent += text
             if (instantReply) messages.tryEmit(WebSocketMessage(id, response()))
             sendResult
-        }, { "request-1" }, { 123L })
+        }, { "request-1" }, { 123L }, ensureConnected = {
+            recoveryCalls++
+            recover()
+        })
         fun receive(id: String = "request-1", connectionId: Long = 7, say: String = "收到") {
             messages.tryEmit(WebSocketMessage(connectionId, response(id, say)))
         }
@@ -78,6 +84,7 @@ class VoiceServerClientTest {
         f.state.value = WebSocketState(WebSocketStatus.CONNECTED, connectionId = 9)
         f.receive(); runCurrent()
         assertEquals(1, f.sent.size)
+        assertEquals(1, f.recoveryCalls)
         assertEquals(0, f.messages.subscriptionCount.value)
     }
 
@@ -105,7 +112,75 @@ class VoiceServerClientTest {
         val f = Fixture(); f.state.value = WebSocketState(WebSocketStatus.WAITING_NETWORK)
         val request = async { runCatching { f.client.request("test", 0) } }; runCurrent()
         advanceTimeBy(VoiceServerClient.CONNECT_WAIT_MS); runCurrent()
+        val failure = request.await().exceptionOrNull() as VoiceServerException
+        assertTrue(failure.userMessage.contains("没有可用网络"))
+        assertTrue(f.sent.isEmpty())
+    }
+
+    @Test fun retryWaitStartsRecoveryBeforeWaitingAndSendsOnceAfterHandshake() = runTest {
+        val f = Fixture()
+        f.state.value = WebSocketState(WebSocketStatus.RETRY_WAIT, retryDelayMillis = 60_000)
+        f.recover = {
+            assertTrue(f.sent.isEmpty())
+            f.state.value = WebSocketState(WebSocketStatus.CONNECTING, connectionId = 7)
+        }
+        f.instantReply = true
+        val request = async { f.client.request("test", 0) }; runCurrent()
+        assertEquals(1, f.recoveryCalls)
+        assertEquals(WebSocketStatus.CONNECTING, f.state.value.status)
+        advanceTimeBy(14_000); runCurrent()
+        assertFalse(request.isCompleted)
+        assertTrue(f.sent.isEmpty())
+        f.state.value = WebSocketState(WebSocketStatus.CONNECTED, connectionId = 7); runCurrent()
+        assertTrue(f.client.isCurrent(request.await()))
+        assertEquals(1, f.sent.size)
+        assertEquals(1, f.recoveryCalls)
+    }
+
+    @Test fun failedRecoveryTimesOutWithoutSendingOrRestartingAgain() = runTest {
+        val f = Fixture()
+        f.state.value = WebSocketState(WebSocketStatus.RETRY_WAIT)
+        f.recover = { f.state.value = WebSocketState(WebSocketStatus.CONNECTING, connectionId = 7) }
+        val request = async { runCatching { f.client.request("test", 0) } }; runCurrent()
+        advanceTimeBy(VoiceServerClient.CONNECT_WAIT_MS); runCurrent()
         assertTrue(request.await().exceptionOrNull() is VoiceServerException)
+        f.state.value = WebSocketState(WebSocketStatus.CONNECTED, connectionId = 7); runCurrent()
+        assertEquals(1, f.recoveryCalls)
+        assertTrue(f.sent.isEmpty())
+    }
+
+    @Test fun cancellationDuringRecoveryNeverSendsWhenConnectionReturns() = runTest {
+        val f = Fixture()
+        f.state.value = WebSocketState(WebSocketStatus.RETRY_WAIT)
+        f.recover = { f.state.value = WebSocketState(WebSocketStatus.CONNECTING, connectionId = 7) }
+        val request = async { f.client.request("test", 0) }; runCurrent()
+        request.cancel(); runCurrent()
+        f.state.value = WebSocketState(WebSocketStatus.CONNECTED, connectionId = 7); runCurrent()
+        assertTrue(request.isCancelled)
+        assertTrue(f.sent.isEmpty())
+        assertEquals(0, f.messages.subscriptionCount.value)
+    }
+
+    @Test fun staleConfigurationDoesNotStartRecovery() = runTest {
+        val f = Fixture()
+        f.revision.value = 1
+        f.state.value = WebSocketState(WebSocketStatus.RETRY_WAIT)
+        assertTrue(runCatching { f.client.request("test", 0) }.isFailure)
+        assertEquals(0, f.recoveryCalls)
+        assertTrue(f.sent.isEmpty())
+    }
+
+    @Test fun blockedAuthenticationAndTlsFailuresAreReportedWithoutSending() = runTest {
+        val f = Fixture()
+        for ((problem, message) in listOf(
+            WebSocketProblem.AUTHENTICATION to "拒绝授权",
+            WebSocketProblem.TLS to "安全连接校验失败",
+            WebSocketProblem.CONFIGURATION to "配置异常",
+        )) {
+            f.state.value = WebSocketState(WebSocketStatus.BLOCKED, problem)
+            val failure = runCatching { f.client.request("test", 0) }.exceptionOrNull() as VoiceServerException
+            assertTrue(failure.userMessage.contains(message))
+        }
         assertTrue(f.sent.isEmpty())
     }
 
@@ -125,6 +200,7 @@ class VoiceServerClientTest {
         f.revision.value = 1; runCurrent()
         assertTrue(request.isCompleted)
         assertTrue(request.await().isFailure)
+        f.state.value = WebSocketState(WebSocketStatus.CONNECTED, connectionId = 7); runCurrent()
         assertTrue(f.sent.isEmpty())
     }
 

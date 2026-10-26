@@ -25,12 +25,15 @@ object ServerVoiceHandler : VoiceQueryHandler {
     private lateinit var app: Context
     private lateinit var router: CommandRouter
     private val client = VoiceServerClient(ServerWebSocket.state, ServerWebSocket.messages,
-        ServerWebSocket.revision, { text, id -> ServerWebSocket.send(text, id) })
+        ServerWebSocket.revision, { text, id -> ServerWebSocket.send(text, id) },
+        ensureConnected = { ServerWebSocket.ensureConnected("request") })
 
     fun init(context: Context) {
         app = context.applicationContext
         router = CommandRouter(app)
     }
+
+    override fun onWake() = ServerWebSocket.ensureConnected("wake")
 
     override fun cancelPending() {
         generation.incrementAndGet()

@@ -94,6 +94,17 @@ object ServerWebSocket {
         manager.reconnect()
     }
 
+    /** 唤醒或尚未发送语音时调用；只加速可恢复的断线，不重置健康连接或解除配置阻断。 */
+    fun ensureConnected(source: String) {
+        val before = state.value
+        manager.ensureConnected()
+        val after = state.value
+        Timber.tag("WsVoiceDiag").i(
+            "event=ensure_connection source=%s state=%s next=%s generation=%d attempt=%d",
+            source, before.status, after.status, after.connectionId, after.retryAttempt,
+        )
+    }
+
     fun send(text: String, expectedConnectionId: Long? = null) = manager.send(text, expectedConnectionId)
 
     fun statusText(value: WebSocketState = state.value): String {

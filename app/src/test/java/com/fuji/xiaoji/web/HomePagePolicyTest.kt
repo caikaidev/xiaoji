@@ -16,7 +16,7 @@ class HomePagePolicyTest {
         }
     }
 
-    @Test fun configuredUrlTrustsOnlyItsExactHostAndTrimsSurroundingWhitespace() {
+    @Test fun configuredUrlAllowsCrossSiteHttpsWithoutBridge() {
         val url = " \nhttps://HOME.example.com/app?mode=car#home\t "
         assertEquals(null, HomePagePolicy.configurationError(url))
         val policy = HomePagePolicy.fromConfiguredUrl(url)
@@ -24,11 +24,11 @@ class HomePagePolicyTest {
         assertFalse(policy.bridgeEnabled)
         assertTrue(policy.allowsNavigation("https://home.example.com/next"))
         assertTrue(policy.allowsResource("https://home.example.com:443/app.js"))
-        listOf("https://home.example.com.evil.test/", "https://sub.home.example.com/",
-            "https://other.example.com/", HomePagePolicy.LOCAL_URL).forEach {
-            assertFalse(it, policy.allowsNavigation(it))
-            assertFalse(it, policy.allowsResource(it))
-        }
+        assertTrue(policy.allowsNavigation("https://sub.home.example.com/"))
+        assertTrue(policy.allowsResource("https://cdn.other.example.com/app.js"))
+        assertTrue(policy.allowsNavigation("https://other.example.com/"))
+        assertFalse(policy.allowsNavigation(HomePagePolicy.LOCAL_URL))
+        assertFalse(policy.allowsResource(HomePagePolicy.LOCAL_URL))
     }
 
     @Test fun configuredUrlKeepsExplicitBuildTimeResourceHosts() {
@@ -47,11 +47,12 @@ class HomePagePolicyTest {
         }
     }
 
-    @Test fun changingConfiguredUrlDoesNotRetainPreviousHostAccess() {
+    @Test fun changingConfiguredUrlChangesEntryAndBlankRestoresLocalIsolation() {
         val oldPage = HomePagePolicy.fromConfiguredUrl("https://old.example.com/")
         val newPage = HomePagePolicy.fromConfiguredUrl("https://new.example.com/")
-        assertFalse(newPage.allowsNavigation(oldPage.entryUrl))
-        assertFalse(newPage.allowsResource(oldPage.entryUrl))
+        assertEquals("https://new.example.com/", newPage.entryUrl)
+        assertTrue(newPage.allowsNavigation(oldPage.entryUrl))
+        assertTrue(newPage.allowsResource(oldPage.entryUrl)) // 无 Bridge 的远程模式允许 HTTPS 子资源。
         val reset = HomePagePolicy.fromConfiguredUrl("")
         assertTrue(reset.bridgeEnabled)
         assertFalse(reset.allowsNavigation(newPage.entryUrl))
@@ -95,21 +96,48 @@ class HomePagePolicyTest {
         assertFalse(HomePagePolicy.isLocalPage(null))
     }
 
-    @Test fun remoteRequiresExplicitExactHttpsHostAndNeverGetsBridge() {
+    @Test fun remoteEntryRequiresExplicitHostButNavigationCanCrossSites() {
         val policy = HomePagePolicy("https://home.example.com/app", " HOME.EXAMPLE.COM,cdn.example.com ")
         assertEquals("https://home.example.com/app", policy.entryUrl)
         assertFalse(policy.bridgeEnabled)
         assertTrue(policy.allowsNavigation("https://home.example.com/next#section"))
         assertTrue(policy.allowsResource("https://cdn.example.com:443/app.js"))
+        assertTrue(policy.allowsNavigation("https://sub.home.example.com/app"))
+        assertTrue(policy.allowsNavigation("https://other.example.net/article"))
         listOf(
             HomePagePolicy.LOCAL_URL, "http://home.example.com/app", "https://home.example.com:8443/app",
-            "https://home.example.com.evil.test/app", "https://evil.test/?home.example.com",
             "https://home.example.com@evil.test/app", "https://user@home.example.com/app",
-            "https://sub.home.example.com/app", "file:///etc/passwd",
+            "file:///etc/passwd",
         ).forEach {
             assertFalse(it, policy.allowsNavigation(it))
             assertFalse(it, policy.allowsResource(it))
         }
+    }
+
+    @Test fun baiduRedirectAndCdnResourcesAreAllowed() {
+        val policy = HomePagePolicy.fromConfiguredUrl("https://baidu.com")
+        assertEquals("https://baidu.com", policy.entryUrl)
+        assertTrue(policy.allowsNavigation("https://www.baidu.com/"))
+        assertTrue(policy.allowsNavigation("https://m.baidu.com/"))
+        assertTrue(policy.allowsResource("https://ss0.bdstatic.com/5aV1bjqh_Q23odCf/static/superman/js/index.js"))
+        assertFalse(policy.bridgeEnabled)
+        assertTrue(policy.allowsNavigation("https://www.zhihu.com/question/123"))
+        assertFalse(policy.allowsNavigation(HomePagePolicy.LOCAL_URL))
+        assertFalse(policy.allowsResource(HomePagePolicy.LOCAL_URL))
+        assertFalse(policy.allowsResource("http://ss0.bdstatic.com/script.js"))
+    }
+
+    @Test fun remotePagesCanFollowCrossSiteRedirectsWithoutGettingBridge() {
+        val policy = HomePagePolicy.fromConfiguredUrl("https://www.baidu.com/")
+        assertTrue(policy.allowsNavigation("https://baidu.com/"))
+        assertTrue(policy.allowsNavigation("https://m.baidu.com/"))
+        val subdomain = HomePagePolicy.fromConfiguredUrl("https://account.example.com/")
+        assertTrue(subdomain.allowsNavigation("https://example.com/"))
+        assertTrue(subdomain.allowsNavigation("https://other.example.com/"))
+        assertFalse(subdomain.bridgeEnabled)
+        listOf(HomePagePolicy.LOCAL_URL, "intent://open", "baiduboxapp://open",
+            "javascript:alert(1)", "file:///etc/passwd", "content://settings",
+            "http://example.com/").forEach { assertFalse(it, subdomain.allowsNavigation(it)) }
     }
 
     @Test fun invalidRemoteConfigurationFallsBackToLocalWithoutGrantingRemoteAccess() {

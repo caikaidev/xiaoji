@@ -6,6 +6,16 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.Toast
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import com.fuji.xiaoji.voice.VoiceController
+import com.fuji.xiaoji.voice.ui.VoicePanelBinder
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,6 +33,8 @@ class MainActivity : AppHostActivity() {
     private var bridgeHost: HomeBridgeHost? = null
     private var webDisposed = false
     private var rendererRecoveries = 0
+    private var voicePanelJob: Job? = null
+    private var voicePanelBackCallback: OnBackPressedCallback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +55,11 @@ class MainActivity : AppHostActivity() {
             visibility = if (page.bridgeEnabled) View.GONE else View.VISIBLE
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
+        findViewById<View>(R.id.home_manual_wake).setOnClickListener {
+            VoiceController.wakeManually { reason ->
+                if (!isFinishing && !isDestroyed) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
+            }
+        }
         val root = findViewById<ViewGroup>(R.id.home_root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(
@@ -54,6 +71,16 @@ class MainActivity : AppHostActivity() {
         }
         ViewCompat.requestApplyInsets(root)
         webView = findViewById(R.id.home_web_view)
+        val currentWebView = webView
+        val errorPanel = findViewById<View>(R.id.home_load_error)
+        val errorText = findViewById<TextView>(R.id.home_load_error_text)
+        findViewById<View>(R.id.home_load_retry).setOnClickListener {
+            errorPanel.visibility = View.GONE
+            currentWebView.loadUrl(page.entryUrl)
+        }
+        findViewById<View>(R.id.home_load_settings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -74,7 +101,24 @@ class MainActivity : AppHostActivity() {
             webView.addJavascriptInterface(bridgeHost!!.transport, HomeBridge.NAME)
         }
         webView.webViewClient = HomeWebViewClient(this, page,
-            pageStarted = { bridgeHost?.pageStarted() },
+            pageStarted = {
+                if (webView === currentWebView && !webDisposed) {
+                    errorPanel.visibility = View.GONE
+                    bridgeHost?.pageStarted()
+                }
+            },
+            navigationNotice = { message ->
+                if (webView === currentWebView && !webDisposed && !isDestroyed) {
+                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                }
+            },
+            pageError = { reason ->
+                if (webView === currentWebView && !webDisposed && !isDestroyed) {
+                    Timber.w("首页加载失败：%s", reason)
+                    errorText.text = reason
+                    errorPanel.visibility = View.VISIBLE
+                }
+            },
             rendererGone = {
                 Timber.w("首页渲染进程退出，重建次数=%d", rendererRecoveries)
                 disposeWebView()
@@ -95,6 +139,48 @@ class MainActivity : AppHostActivity() {
             ?.getBundle(STATE_WEB)
         if (webState == null || webView.restoreState(webState) == null) {
             webView.loadUrl(page.entryUrl)
+        }
+        bindVoicePanel(root)
+    }
+
+    /** 复用原生唤醒动画，直接叠在首页上，避免额外 Activity 让 WebView 进入后台。 */
+    private fun bindVoicePanel(root: ViewGroup) {
+        // 地址切换会替换整个根布局，先解除旧布局的监听及返回键处理。
+        voicePanelJob?.cancel()
+        voicePanelBackCallback?.remove()
+        voicePanelJob = null
+        voicePanelBackCallback = null
+        if (!page.bridgeEnabled) return
+        var panelView: View? = null
+        var binder: VoicePanelBinder? = null
+        val backCallback = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = VoiceController.cancelPanel()
+        }
+        voicePanelBackCallback = backCallback
+        onBackPressedDispatcher.addCallback(this, backCallback)
+        voicePanelJob = lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    VoiceController.panel.collect { state ->
+                        backCallback.isEnabled = state != null
+                        if (state == null) {
+                            panelView?.let { root.removeView(it) }
+                            panelView = null
+                            binder = null
+                        } else {
+                            if (panelView == null) {
+                                val view = layoutInflater.inflate(R.layout.activity_voice_panel, root, false)
+                                panelView = view
+                                binder = VoicePanelBinder(view) { VoiceController.cancelPanel() }
+                                root.addView(view)
+                            }
+                            binder?.level = VoiceController.level.value
+                            binder?.render(state)
+                        }
+                    }
+                }
+                launch { VoiceController.level.collect { binder?.level = it } }
+            }
         }
     }
 

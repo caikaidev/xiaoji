@@ -10,13 +10,15 @@ class HomePagePolicy(remoteUrl: String = "", allowedHosts: String = "") {
     val entryUrl: String = remoteUrl.trim().takeIf { isAllowedRemote(it) } ?: LOCAL_URL
     val bridgeEnabled: Boolean = entryUrl == LOCAL_URL
 
+    // 远程网页不携带原生 Bridge，按普通浏览器允许 HTTPS 跨站导航。
     fun allowsNavigation(url: String): Boolean =
-        if (bridgeEnabled) isLocalPage(url) else isAllowedRemote(url)
+        if (bridgeEnabled) isLocalPage(url) else parse(url)?.let(::isRemoteHttps) == true
 
     fun allowsResource(url: String): Boolean = if (bridgeEnabled) {
         parse(url)?.let { isLocalOrigin(it) && it.rawQuery == null && it.rawPath in LOCAL_PATHS } == true
     } else {
-        isAllowedRemote(url)
+        // 远程页面没有原生 Bridge，允许正常的 HTTPS CDN、图片及接口请求。
+        parse(url)?.let(::isRemoteHttps) == true
     }
 
     private fun isAllowedRemote(url: String): Boolean = parse(url)?.let {
@@ -31,7 +33,7 @@ class HomePagePolicy(remoteUrl: String = "", allowedHosts: String = "") {
             "/assets/home/xiaoji-bridge.js",
         )
 
-        /** 用户在原生设置中保存的地址，只授权该地址的精确域名；不会获得本地 Bridge。 */
+        /** 配置地址只决定入口；远程 HTTPS 导航和资源可跨站，始终不获得本地 Bridge。 */
         fun fromConfiguredUrl(url: String, additionalAllowedHosts: String = ""): HomePagePolicy {
             val cleaned = url.trim()
             val host = configuredHost(cleaned) ?: return HomePagePolicy()
@@ -51,6 +53,9 @@ class HomePagePolicy(remoteUrl: String = "", allowedHosts: String = "") {
         fun isLocalPage(url: String?): Boolean = parse(url)?.let {
             isLocalOrigin(it) && it.rawPath == "/assets/home/index.html" && it.rawQuery == null
         } == true
+
+        private fun isRemoteHttps(uri: URI) = isHttps(uri) &&
+            !uri.host.equals(LOCAL_HOST, ignoreCase = true)
 
         private fun isLocalOrigin(uri: URI) = isHttps(uri) && uri.host.equals(LOCAL_HOST, ignoreCase = true)
         private fun isHttps(uri: URI) = uri.scheme.equals("https", ignoreCase = true) &&

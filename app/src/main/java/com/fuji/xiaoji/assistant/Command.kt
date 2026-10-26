@@ -29,7 +29,7 @@ sealed class Command {
         const val ACTION_REPLY = "reply"
 
         /**
-         * 解析大模型返回的 JSON（格式见 [CommandPrompt]），并按白名单校验。
+         * 解析大模型返回的 JSON（格式见 docs/voice-websocket-protocol.md），并按白名单校验。
          * 格式错误、动作未知、目标不在白名单时都降级为 [Reply]，不抛异常。
          */
         fun parse(json: String, catalog: CommandCatalog): Command {

@@ -5,7 +5,7 @@ import android.os.Build
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.FoundationConfig
 import com.fuji.foundation.update.UpdateConfig
-import com.fuji.xiaoji.assistant.Assistant
+import com.fuji.xiaoji.websocket.ServerVoiceHandler
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceRecognitionEvents
@@ -28,13 +28,13 @@ class XiaojiApp : Application() {
                 ),
             )
         )
-        // 本地 H5 决策并明确委托执行；无 Bridge 的远程模式保留原生流程。
-        Assistant.init(this)
+        // 所有语音统一交给服务器决策，H5 只观察状态。
         HomeVoiceRuntime.init(this)
-        VoiceController.queryHandler = if (HomeVoiceRuntime.enabled) HomeVoiceRuntime
-            else VoiceRecognitionEvents.forwardingTo(Assistant)
+        ServerVoiceHandler.init(this)
+        VoiceController.queryHandler = VoiceRecognitionEvents.forwardingTo(ServerVoiceHandler)
         Timber.i("Xiaoji started: v%s(%d) %s %s",
             BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.MANUFACTURER, Build.MODEL)
     }
 }
+
 

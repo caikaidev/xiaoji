@@ -1,14 +1,28 @@
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Properties
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
 }
 
-// APK 命名用的打包时间（yyyyMMdd-HHmm），时区取构建机的系统时区
-val buildTimestamp: String = SimpleDateFormat("yyyyMMdd-HHmm").format(Date())
+// 固化到 APK 中，显示的是构建时间而非设备当前时间；统一使用北京时间。
+val buildDate = Date()
+fun formatBuildDate(pattern: String): String = SimpleDateFormat(pattern, Locale.ROOT).apply {
+    timeZone = TimeZone.getTimeZone("Asia/Shanghai")
+}.format(buildDate)
+val buildTimestamp: String = formatBuildDate("yyyyMMdd-HHmmss")
+val buildTimeLabel: String = formatBuildDate("yyyy-MM-dd HH:mm:ss") + " UTC+08:00"
+// CI 重跑用 attempt 区分；本地使用随机标识，避免同一秒构建重号。
+val ciRunId = providers.environmentVariable("GITHUB_RUN_ID").orNull?.takeIf { it.matches(Regex("[0-9]+")) }
+val ciRunAttempt = providers.environmentVariable("GITHUB_RUN_ATTEMPT").orNull?.takeIf { it.matches(Regex("[0-9]+")) } ?: "1"
+val buildId = if (ciRunId != null) "gh-$ciRunId-$ciRunAttempt" else "local-$buildTimestamp-${UUID.randomUUID()}"
+val buildCommit = providers.environmentVariable("GITHUB_SHA").orNull
+    ?.takeIf { it.matches(Regex("[0-9a-fA-F]{40,64}")) }?.take(12) ?: "local"
 
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
@@ -43,9 +57,16 @@ android {
         versionCode = 1
         versionName = "0.0.1"
 
+        buildConfigField("String", "BUILD_TIME", "\"$buildTimeLabel\"")
+        buildConfigField("String", "BUILD_ID", "\"$buildId\"")
+        buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
+
         // 首页留空时使用本地 Mock；远程页面必须同时配置 HTTPS 域名白名单，且不注入 Bridge。
         buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url"))
         buildConfigField("String", "HOME_ALLOWED_HOSTS", quotedBuildValue("xiaoji.home.allowedHosts"))
+
+        // 服务端 WebSocket 默认留空，可在设置页覆盖。
+        buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url"))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -64,14 +85,9 @@ android {
         buildConfigField("boolean", "VOICE_ECHO_CANCELER", buildValue("xiaoji.voice.echoCanceler", "true"))
         buildConfigField("boolean", "VOICE_AUTO_GAIN", buildValue("xiaoji.voice.autoGain", "false"))
         // 唤醒后的回应（讯飞在线合成）与听写（讯飞语音听写流式版）
-        buildConfigField("String", "VOICE_REPLY_TEXT", "\"${buildValue("xiaoji.voice.replyText", "")}\"")
+        buildConfigField("String", "VOICE_REPLY_TEXT", "\"${buildValue("xiaoji.voice.replyText", "在的")}\"")
         buildConfigField("String", "VOICE_TTS_VOICE", "\"${buildValue("xiaoji.voice.ttsVoice", "xiaoyan")}\"")
         buildConfigField("int", "VOICE_IAT_VAD_EOS", buildValue("xiaoji.voice.iatVadEos", "1000"))
-        // 大模型（先直连 Gemini 跑通流程，以后换服务端 WebSocket）：密钥同样不进仓库，CI 用 XIAOJI_GEMINI_APIKEY 注入。
-        // 国内网络访问不了 Google 时，baseUrl 换成可用的中转地址（路径格式与官方一致）
-        buildConfigField("String", "GEMINI_API_KEY", "\"${buildValue("xiaoji.gemini.apiKey")}\"")
-        buildConfigField("String", "GEMINI_MODEL", "\"${buildValue("xiaoji.gemini.model", "gemini-3.8-flash")}\"")
-        buildConfigField("String", "GEMINI_BASE_URL", "\"${buildValue("xiaoji.gemini.baseUrl", "https://generativelanguage.googleapis.com")}\"")
     }
 
     signingConfigs {
@@ -154,10 +170,13 @@ dependencies {
     implementation(files("libs/hiksdk.aar"))
     implementation(libs.okhttp)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
     // Android 单测里的 org.json 是空实现，换成真实实现
     testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
+
 
 

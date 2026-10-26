@@ -6,7 +6,7 @@
 - 默认入口：`https://appassets.androidplatform.net/assets/home/index.html`，由 `WebViewAssetLoader` 读取 APK 内的资源。
 - 原首页布局和控制逻辑搬至 `SettingsActivity` / `activity_settings.xml`。服务开关、权限检查、语音状态、摄像头、更新检查及更新地址功能保留；设置 → 诊断 → 文本指令调试 / 配置摘要 / 日志导出的导航保持不变。
 - 原启动服务、权限引导、更新检查及前台语音恢复方法集中到 `AppHostActivity`，只由首页调用首次启动流程。设置页不会执行首次启动流程；主动停止服务后，返回首页不会自动重启服务。设置页仍复用原权限申请与前台语音恢复逻辑。
-- `XiaojiService` 和讯飞 SDK 实现不变；`VoiceController` 仅延长本地 H5 模式的回复等待窗口。`XiaojiApp` 接入应用级语音交付器，唤醒后恢复首页、H5 就绪后决策，远程无 Bridge 模式保留原生处理。WebView 的 pause/resume/destroy 不控制语音服务，也不调用全局 `pauseTimers()`。
+- `XiaojiService` 和讯飞 SDK 实现不变；`XiaojiApp` 将语音统一交给 WS 处理器，唤醒后恢复首页用于展示，不等待 H5 就绪。远程无 Bridge 模式同样走 WS，并保留原生语音浮层。WebView 的 pause/resume/destroy 不控制语音服务，也不调用全局 `pauseTimers()`。
 - 打开设置使用普通 Activity 返回栈；关闭设置回到同一个 MainActivity 和 WebView。`onResume` 不 reload，Mock 计数保留。`saveState/restoreState` 用于系统重建后的历史恢复，不承诺进程死亡或旋转重建后保留任意 JS 堆内存；正式 H5 如需这类持久状态应自行存储。
 
 ## JSBridge 与信任边界

@@ -3,7 +3,7 @@ package com.fuji.xiaoji.voice
 import timber.log.Timber
 
 /**
- * 用户说完一句话后，识别出的文字交给这里处理（现在由 [com.fuji.xiaoji.assistant.Assistant] 交给大模型解析成指令）。
+ * 用户说完一句话后，识别出的文字交给这里处理（由 [com.fuji.xiaoji.websocket.ServerVoiceHandler] 交给服务器解析成指令）。
  * 实现此接口并赋给 [VoiceController.queryHandler]。
  */
 fun interface VoiceQueryHandler {
@@ -12,6 +12,9 @@ fun interface VoiceQueryHandler {
      * 浮层此时已被用户关掉则不执行动作。
      */
     fun onQuery(text: String, respond: (VoiceAnswer) -> Unit)
+
+    /** 取消尚未完成的处理；实现方不得在取消后执行迟到响应。 */
+    fun cancelPending() {}
 
     companion object {
         /** 默认实现：只记日志，浮层保持显示识别结果。 */
@@ -30,4 +33,7 @@ class VoiceAnswer(
     val text: String,
     val action: Runnable? = null,
     val actionDelayMs: Long = 0,
+    /** 回复展示与动作执行前再次校验会话、配置和连接是否仍有效。 */
+    val isValid: () -> Boolean = { true },
 )
+

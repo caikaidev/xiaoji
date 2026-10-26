@@ -17,6 +17,8 @@ import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.service.XiaojiService
+import com.fuji.xiaoji.websocket.ServerWebSocket
+import com.fuji.xiaoji.websocket.WebSocketSettingsDialog
 import com.fuji.xiaoji.voice.VoiceController
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.launch
@@ -33,6 +35,11 @@ class SettingsActivity : AppHostActivity() {
         super.onCreate(savedInstanceState)
         if (permissionGateBlocked) return
         setContentView(R.layout.activity_settings)
+        findViewById<TextView>(R.id.app_build_info).text = getString(
+            R.string.app_build_info_format,
+            BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.BUILD_TYPE,
+            BuildConfig.BUILD_TIME, BuildConfig.BUILD_ID, BuildConfig.BUILD_COMMIT,
+        )
         findViewById<MaterialButton>(R.id.settings_back).setOnClickListener { finish() }
         serviceStatus = findViewById(R.id.service_status)
         permissionStatus = findViewById(R.id.permission_status)
@@ -69,6 +76,20 @@ class SettingsActivity : AppHostActivity() {
         }
         findViewById<MaterialButton>(R.id.update_settings).setOnClickListener {
             UpdateManager.showUrlSettingsDialog(this)
+        }
+
+        findViewById<MaterialButton>(R.id.websocket_settings).setOnClickListener {
+            WebSocketSettingsDialog.show(this)
+        }
+        findViewById<MaterialButton>(R.id.websocket_reconnect).setOnClickListener {
+            ServerWebSocket.reconnect(this)
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ServerWebSocket.state.collect { state ->
+                    findViewById<TextView>(R.id.websocket_status).text = ServerWebSocket.statusText(state)
+                }
+            }
         }
 
         lifecycleScope.launch {

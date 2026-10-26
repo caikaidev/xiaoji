@@ -64,7 +64,7 @@ internal class VoicePanelPresenter(
             removeOverlay()
             notifySession = session
             fullScreen = false
-            HomeVoiceRuntime.wake(session)
+            HomeVoiceRuntime.wake()
             render(panel.value)
             return
         }
@@ -202,4 +202,5 @@ internal class VoicePanelPresenter(
         const val NOTIFICATION_TIMEOUT_MS = 60_000L
     }
 }
+
 

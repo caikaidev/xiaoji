@@ -6,6 +6,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.webkit.WebView
 import com.fuji.xiaoji.MainActivity
+import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.SettingsActivity
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPreviewController
@@ -29,7 +30,6 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     private val main = Handler(Looper.getMainLooper())
     private var destroyed = false
     private var resumed = false
-    private var voiceReady = false
     private var openingSettings = false
     private val session = BridgeSession(::send, SystemClock::elapsedRealtime, ::snapshot)
     val transport = HomeBridge(
@@ -40,7 +40,6 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         override fun run() {
             if (destroyed) return
             session.tick()
-            deliverVoice()
             main.postDelayed(this, 500)
         }
     }
@@ -50,7 +49,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         // 用真实的 Native -> H5 request/response 验证双向 RPC，不伪装成单向事件。
         session.register("bridge.pingH5") { _, reply -> session.request("bridge.ping", JSONObject(), callback = reply) }
         session.register("voice.ready") { _, reply ->
-            voiceReady = true
+            // 兼容旧页面握手；不再向 H5 交付语音决策。
             reply(BridgeReply(accepted()))
         }
         session.register("voice.cancel") { _, reply ->
@@ -86,8 +85,6 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     }
 
     fun pageStarted() {
-        voiceReady = false
-        HomeVoiceRuntime.pageLost()
         session.reset()
     }
     fun visibility(value: Boolean) {
@@ -100,22 +97,8 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         destroyed = true
         scope.cancel()
         HomeVoiceRuntime.homeVisible = false
-        HomeVoiceRuntime.pageLost()
         session.reset()
         main.removeCallbacksAndMessages(null)
-    }
-
-    private fun deliverVoice() {
-        if (!voiceReady || !session.ready || !resumed || !trusted()) return
-        if (activity.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
-        HomeVoiceRuntime.delivery.cancelOtherRound(VoiceController.panel.value?.session)
-        val command = HomeVoiceRuntime.delivery.take() ?: return
-        val params = JSONObject().put("commandId", command.id).put("text", command.text)
-            .put("remainingMs", (command.deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-        session.request("voice.handle", params) { reply ->
-            if (!resumed || !trusted()) HomeVoiceRuntime.complete(command.id, null, "NOT_FOREGROUND")
-            else HomeVoiceRuntime.complete(command.id, reply.result, reply.error?.code)
-        }
     }
 
     private fun voiceState() = JSONObject().apply {
@@ -158,8 +141,10 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         session.event("camera.stateChanged", cameraState())
         VoiceRecognitionEvents.latest?.let { session.event("voice.recognized", recognition(it, true)) }
     }
-    private fun appState() = JSONObject().put("homeVisible", resumed).put("voiceOwner", if (HomeVoiceRuntime.enabled) "h5" else "native")
+    private fun appState() = JSONObject().put("homeVisible", resumed).put("voiceOwner", "native")
         .put("camera", cameraState()).put("backgroundVehicleChannel", "not_configured")
+        .put("voiceBackend", "websocket")
+        .put("voiceConfigured", ServerWebSocket.configuration(activity).url.isNotBlank())
     private fun cameraState(state: CameraPreviewSession.State = CameraPreviewController.state.value) = JSONObject()
         .put("phase", state.phase).put("mode", state.mode.name.lowercase(Locale.ROOT)).put("visible", state.visible)
         .put("frameReady", state.frameReady).put("error", state.error ?: JSONObject.NULL)
@@ -168,3 +153,4 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         .put("handledBy", "native").put("replayed", replayed).put("actionable", false)
     private fun accepted() = JSONObject().put("accepted", true)
 }
+

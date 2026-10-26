@@ -71,11 +71,4 @@ class CommandTest {
         assertEquals("", Command.normalizeNumber("张三"))
     }
 
-    @Test
-    fun promptListsWhitelist() {
-        val prompt = CommandPrompt.system(catalog)
-        catalog.apps.forEach { assertTrue(it.name, prompt.contains(it.name)) }
-        catalog.webPages.forEach { assertTrue(it.name, prompt.contains(it.name)) }
-        assertTrue(prompt.contains("\"action\":\"launch_app\""))
-    }
 }

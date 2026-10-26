@@ -20,4 +20,22 @@ class VoiceRecognitionEventsTest {
         assertEquals(first.text, second.text)
         assertNotEquals(first.id, second.id)
     }
+
+    @Test fun observationDoesNotBlockServerAndCancellationReachesDelegate() {
+        var calls = 0
+        var cancelled = false
+        val handler = VoiceRecognitionEvents.forwardingTo(object : VoiceQueryHandler {
+            override fun onQuery(text: String, respond: (VoiceAnswer) -> Unit) {
+                calls++
+                assertEquals("你好", text)
+                respond(VoiceAnswer("服务器回复"))
+            }
+            override fun cancelPending() { cancelled = true }
+        })
+        handler.onQuery("你好") { assertEquals("服务器回复", it.text) }
+        assertEquals(1, calls)
+        assertEquals("你好", VoiceRecognitionEvents.latest?.text)
+        handler.cancelPending()
+        assertTrue(cancelled)
+    }
 }

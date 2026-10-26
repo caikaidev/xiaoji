@@ -1,0 +1,8 @@
+<resources>
+    <dimen name="voice_panel_width">-1px</dimen>
+    <string name="voice_panel_brand">小集 · 语音助手</string>
+    <string name="voice_panel_close">结束本轮语音</string>
+    <string name="voice_panel_replying">我在，请讲</string>
+    <string name="voice_panel_answered">小集的回复</string>
+    <string name="voice_panel_query_label">你说：%1$s</string>
+</resources>

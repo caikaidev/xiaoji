@@ -1,7 +1,9 @@
 package com.fuji.xiaoji
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
@@ -10,24 +12,37 @@ import androidx.core.view.WindowInsetsCompat
 import com.fuji.xiaoji.web.HomeBridge
 import com.fuji.xiaoji.web.bridge.HomeBridgeHost
 import com.fuji.xiaoji.web.HomePagePolicy
+import com.fuji.xiaoji.web.HomePageSettings
 import com.fuji.xiaoji.web.HomeWebViewClient
 import timber.log.Timber
 
 /** 启动页仅承载 H5；原生控制入口由本地页面的最小 Bridge 打开。 */
 class MainActivity : AppHostActivity() {
     private lateinit var webView: WebView
-    private val page = HomePagePolicy(BuildConfig.HOME_URL, BuildConfig.HOME_ALLOWED_HOSTS)
+    private lateinit var page: HomePagePolicy
     private var bridgeHost: HomeBridgeHost? = null
     private var webDisposed = false
     private var rendererRecoveries = 0
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (permissionGateBlocked) return
         rendererRecoveries = savedInstanceState?.getInt("home.rendererRecoveries") ?: 0
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        createHomeWebView(savedInstanceState)
+        // 保留原首页启动顺序，与 WebView 生命周期分离。
+        startHomeServices(savedInstanceState)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createHomeWebView(savedInstanceState: Bundle?) {
+        page = HomePageSettings.page(this)
+        webDisposed = false
         setContentView(R.layout.activity_main)
+        findViewById<View>(R.id.home_native_settings).apply {
+            visibility = if (page.bridgeEnabled) View.GONE else View.VISIBLE
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }
         val root = findViewById<ViewGroup>(R.id.home_root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(
@@ -73,7 +88,7 @@ class MainActivity : AppHostActivity() {
                 }
             },
         )
-        if (BuildConfig.HOME_URL.isNotBlank() && page.bridgeEnabled) {
+        if (HomePageSettings.url(this).isNotBlank() && page.bridgeEnabled) {
             Timber.w("首页远程 URL 未通过 HTTPS 域名白名单校验，使用本地 Mock")
         }
         val webState = savedInstanceState?.takeIf { it.getString(STATE_SOURCE) == page.entryUrl }
@@ -81,13 +96,17 @@ class MainActivity : AppHostActivity() {
         if (webState == null || webView.restoreState(webState) == null) {
             webView.loadUrl(page.entryUrl)
         }
-        // 保留原首页启动顺序，与 WebView 生命周期分离。
-        startHomeServices(savedInstanceState)
     }
 
     override fun onResume() {
         super.onResume()
         if (permissionGateBlocked || !::webView.isInitialized) return
+        if (page.entryUrl != HomePageSettings.page(this).entryUrl) {
+            // 只在地址变化时重建 WebView，避免继承旧页面 Bridge、历史和网络策略。
+            disposeWebView()
+            rendererRecoveries = 0
+            createHomeWebView(null)
+        }
         bridgeHost?.visibility(true)
         if (::webView.isInitialized && !webDisposed) webView.onResume()
     }
@@ -100,7 +119,7 @@ class MainActivity : AppHostActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("home.rendererRecoveries", rendererRecoveries)
-        outState.putString(STATE_SOURCE, page.entryUrl)
+        if (::page.isInitialized) outState.putString(STATE_SOURCE, page.entryUrl)
         if (::webView.isInitialized && !webDisposed) outState.putBundle(STATE_WEB, Bundle().also { webView.saveState(it) })
         super.onSaveInstanceState(outState)
     }

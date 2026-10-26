@@ -31,6 +31,23 @@ class HomePagePolicy(remoteUrl: String = "", allowedHosts: String = "") {
             "/assets/home/xiaoji-bridge.js",
         )
 
+        /** 用户在原生设置中保存的地址，只授权该地址的精确域名；不会获得本地 Bridge。 */
+        fun fromConfiguredUrl(url: String, additionalAllowedHosts: String = ""): HomePagePolicy {
+            val cleaned = url.trim()
+            val host = configuredHost(cleaned) ?: return HomePagePolicy()
+            return HomePagePolicy(cleaned, "$host,$additionalAllowedHosts")
+        }
+
+        fun configurationError(url: String): String? {
+            if (url.isBlank()) return null
+            return if (configuredHost(url.trim()) != null) null else
+                "请输入有效的 HTTPS 地址（默认端口或 443），不能包含账号密码或使用本地资源域名"
+        }
+
+        private fun configuredHost(url: String): String? = parse(url)?.takeIf {
+            isHttps(it) && !it.host.equals(LOCAL_HOST, ignoreCase = true)
+        }?.host
+
         fun isLocalPage(url: String?): Boolean = parse(url)?.let {
             isLocalOrigin(it) && it.rawPath == "/assets/home/index.html" && it.rawQuery == null
         } == true

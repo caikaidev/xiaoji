@@ -107,6 +107,11 @@ class MainActivity : AppHostActivity() {
                     bridgeHost?.pageStarted()
                 }
             },
+            navigationNotice = { message ->
+                if (webView === currentWebView && !webDisposed && !isDestroyed) {
+                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                }
+            },
             pageError = { reason ->
                 if (webView === currentWebView && !webDisposed && !isDestroyed) {
                     Timber.w("首页加载失败：%s", reason)

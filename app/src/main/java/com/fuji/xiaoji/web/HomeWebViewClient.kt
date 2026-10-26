@@ -16,7 +16,8 @@ import timber.log.Timber
 /** 本地模式拒绝外部导航、子资源以及 AssetLoader 未命中的请求，不交给网络兜底。 */
 class HomeWebViewClient(context: Context, private val page: HomePagePolicy, private val pageStarted: () -> Unit = {},
     private val rendererGone: () -> Unit = {},
-    private val pageError: (String) -> Unit = {}) : WebViewClient() {
+    private val pageError: (String) -> Unit = {},
+    private val navigationNotice: (String) -> Unit = {}) : WebViewClient() {
     private val assets = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context.applicationContext))
         .build()
@@ -25,15 +26,17 @@ class HomeWebViewClient(context: Context, private val page: HomePagePolicy, priv
         if (!request.isForMainFrame) {
             return page.bridgeEnabled || !page.allowsResource(request.url.toString())
         }
-        return blockNavigation(request.url.toString())
+        return blockNavigation(request.url.toString(), request.hasGesture())
     }
 
     @Deprecated("旧版 WebView 回调的防御性兼容")
     override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = blockNavigation(url)
 
-    private fun blockNavigation(url: String): Boolean {
+    private fun blockNavigation(url: String, userInitiated: Boolean = false): Boolean {
         if (page.allowsNavigation(url)) return false
-        pageError("页面跳转已被拦截：仅允许首页站点范围内的 HTTPS 页面。可在设置中修改首页地址。")
+        // 忽略网页自动拉起 App 的尝试；用户点击时仅轻提示，不覆盖正常网页。
+        Timber.i("忽略非网页导航: scheme=%s", android.net.Uri.parse(url).scheme)
+        if (userInitiated) navigationNotice("暂不支持此类链接，已保留当前网页")
         return true
     }
 
@@ -45,7 +48,6 @@ class HomeWebViewClient(context: Context, private val page: HomePagePolicy, priv
             // 仅记录协议、域名和错误码，不输出 URL 查询参数中的凭据。
             Timber.w("首页资源被拦截: main=%s scheme=%s host=%s",
                 request.isForMainFrame, request.url.scheme, request.url.host)
-            if (request.isForMainFrame) view.post { pageError("首页地址不在允许的加载范围内，请检查设置。") }
             return blocked()
         }
         if (!page.bridgeEnabled) return null
@@ -66,14 +68,14 @@ class HomeWebViewClient(context: Context, private val page: HomePagePolicy, priv
         if (url == null || !page.allowsNavigation(url)) {
             view.removeJavascriptInterface(HomeBridge.NAME)
             view.stopLoading()
-            pageError("首页跳转被拦截，请检查地址及 HTTPS 协议。")
+            Timber.w("停止非网页导航，不替换当前内容")
         }
     }
 
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
         Timber.w("首页资源加载失败: main=%s host=%s code=%d",
             request.isForMainFrame, request.url.host, error.errorCode)
-        if (request.isForMainFrame) {
+        if (request.isForMainFrame && page.allowsNavigation(request.url.toString())) {
             pageError("首页加载失败（错误码 ${error.errorCode}），请检查网络和地址后重试。")
         }
     }
@@ -81,7 +83,9 @@ class HomeWebViewClient(context: Context, private val page: HomePagePolicy, priv
     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
         Timber.w("首页 HTTP 失败: main=%s host=%s status=%d",
             request.isForMainFrame, request.url.host, response.statusCode)
-        if (request.isForMainFrame) pageError("首页服务器返回 HTTP ${response.statusCode}，请稍后重试。")
+        if (request.isForMainFrame && page.allowsNavigation(request.url.toString())) {
+            pageError("首页服务器返回 HTTP ${response.statusCode}，请稍后重试。")
+        }
     }
 
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {

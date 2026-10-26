@@ -7,16 +7,24 @@ import java.util.Locale
 class HomePagePolicy(remoteUrl: String = "", allowedHosts: String = "") {
     private val remoteHosts = allowedHosts.split(',').map { it.trim().lowercase(Locale.ROOT) }
         .filter { it.isNotEmpty() && it != LOCAL_HOST }.toSet()
+    // www 与裸域、站点自身子域名可互跳；必须按域名边界匹配，不能只比较字符串前缀。
+    private val navigationHosts = remoteHosts.map { host ->
+        host.removePrefix("www.").takeIf { '.' in it } ?: host
+    }.toSet()
     val entryUrl: String = remoteUrl.trim().takeIf { isAllowedRemote(it) } ?: LOCAL_URL
     val bridgeEnabled: Boolean = entryUrl == LOCAL_URL
 
     fun allowsNavigation(url: String): Boolean =
-        if (bridgeEnabled) isLocalPage(url) else isAllowedRemote(url)
+        if (bridgeEnabled) isLocalPage(url) else parse(url)?.let { uri ->
+            val host = uri.host?.lowercase(Locale.ROOT)
+            isRemoteHttps(uri) && navigationHosts.any { host == it || host?.endsWith(".$it") == true }
+        } == true
 
     fun allowsResource(url: String): Boolean = if (bridgeEnabled) {
         parse(url)?.let { isLocalOrigin(it) && it.rawQuery == null && it.rawPath in LOCAL_PATHS } == true
     } else {
-        isAllowedRemote(url)
+        // 远程页面没有原生 Bridge，允许正常的 HTTPS CDN、图片及接口请求。
+        parse(url)?.let(::isRemoteHttps) == true
     }
 
     private fun isAllowedRemote(url: String): Boolean = parse(url)?.let {
@@ -31,7 +39,7 @@ class HomePagePolicy(remoteUrl: String = "", allowedHosts: String = "") {
             "/assets/home/xiaoji-bridge.js",
         )
 
-        /** 用户在原生设置中保存的地址，只授权该地址的精确域名；不会获得本地 Bridge。 */
+        /** 用户保存的地址授权该站点及其子域名导航；HTTPS 子资源可跨域，远程页不会获得 Bridge。 */
         fun fromConfiguredUrl(url: String, additionalAllowedHosts: String = ""): HomePagePolicy {
             val cleaned = url.trim()
             val host = configuredHost(cleaned) ?: return HomePagePolicy()
@@ -51,6 +59,9 @@ class HomePagePolicy(remoteUrl: String = "", allowedHosts: String = "") {
         fun isLocalPage(url: String?): Boolean = parse(url)?.let {
             isLocalOrigin(it) && it.rawPath == "/assets/home/index.html" && it.rawQuery == null
         } == true
+
+        private fun isRemoteHttps(uri: URI) = isHttps(uri) &&
+            !uri.host.equals(LOCAL_HOST, ignoreCase = true)
 
         private fun isLocalOrigin(uri: URI) = isHttps(uri) && uri.host.equals(LOCAL_HOST, ignoreCase = true)
         private fun isHttps(uri: URI) = uri.scheme.equals("https", ignoreCase = true) &&

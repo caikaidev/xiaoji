@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.Toast
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -70,6 +71,16 @@ class MainActivity : AppHostActivity() {
         }
         ViewCompat.requestApplyInsets(root)
         webView = findViewById(R.id.home_web_view)
+        val currentWebView = webView
+        val errorPanel = findViewById<View>(R.id.home_load_error)
+        val errorText = findViewById<TextView>(R.id.home_load_error_text)
+        findViewById<View>(R.id.home_load_retry).setOnClickListener {
+            errorPanel.visibility = View.GONE
+            currentWebView.loadUrl(page.entryUrl)
+        }
+        findViewById<View>(R.id.home_load_settings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -90,7 +101,19 @@ class MainActivity : AppHostActivity() {
             webView.addJavascriptInterface(bridgeHost!!.transport, HomeBridge.NAME)
         }
         webView.webViewClient = HomeWebViewClient(this, page,
-            pageStarted = { bridgeHost?.pageStarted() },
+            pageStarted = {
+                if (webView === currentWebView && !webDisposed) {
+                    errorPanel.visibility = View.GONE
+                    bridgeHost?.pageStarted()
+                }
+            },
+            pageError = { reason ->
+                if (webView === currentWebView && !webDisposed && !isDestroyed) {
+                    Timber.w("首页加载失败：%s", reason)
+                    errorText.text = reason
+                    errorPanel.visibility = View.VISIBLE
+                }
+            },
             rendererGone = {
                 Timber.w("首页渲染进程退出，重建次数=%d", rendererRecoveries)
                 disposeWebView()

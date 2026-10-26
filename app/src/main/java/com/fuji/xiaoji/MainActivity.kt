@@ -2,8 +2,16 @@ package com.fuji.xiaoji
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.fuji.xiaoji.voice.VoiceController
+import com.fuji.xiaoji.voice.ui.VoicePanelBinder
+import kotlinx.coroutines.launch
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -81,8 +89,43 @@ class MainActivity : AppHostActivity() {
         if (webState == null || webView.restoreState(webState) == null) {
             webView.loadUrl(page.entryUrl)
         }
+        if (page.bridgeEnabled) bindVoicePanel(root)
         // 保留原首页启动顺序，与 WebView 生命周期分离。
         startHomeServices(savedInstanceState)
+    }
+
+    /** 复用原生唤醒动画，直接叠在首页上，避免额外 Activity 让 WebView 进入后台。 */
+    private fun bindVoicePanel(root: ViewGroup) {
+        var panelView: View? = null
+        var binder: VoicePanelBinder? = null
+        val backCallback = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = VoiceController.cancelPanel()
+        }
+        onBackPressedDispatcher.addCallback(this, backCallback)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    VoiceController.panel.collect { state ->
+                        backCallback.isEnabled = state != null
+                        if (state == null) {
+                            panelView?.let { root.removeView(it) }
+                            panelView = null
+                            binder = null
+                        } else {
+                            if (panelView == null) {
+                                val view = layoutInflater.inflate(R.layout.activity_voice_panel, root, false)
+                                panelView = view
+                                binder = VoicePanelBinder(view) { VoiceController.cancelPanel() }
+                                root.addView(view)
+                            }
+                            binder?.level = VoiceController.level.value
+                            binder?.render(state)
+                        }
+                    }
+                }
+                launch { VoiceController.level.collect { binder?.level = it } }
+            }
+        }
     }
 
     override fun onResume() {

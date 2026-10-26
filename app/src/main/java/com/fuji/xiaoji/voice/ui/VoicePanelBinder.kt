@@ -9,7 +9,7 @@ import com.fuji.xiaoji.voice.VoiceController.PanelState
 
 /**
  * 浮层布局 `activity_voice_panel` 的展示逻辑，页面（[VoicePanelActivity]）和悬浮窗（[VoicePanelPresenter]）共用。
- * 点遮罩空白处调用 [onClose]，点卡片本身不关闭。
+ * 点透明空白处调用 [onClose]，点卡片本身不关闭。
  */
 internal class VoicePanelBinder(root: View, onClose: () -> Unit) {
 

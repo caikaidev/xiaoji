@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
- * 本地 H5 模式恢复首页并保留通知；无 Bridge 的远程模式沿用以下浮层逻辑：
+ * 本地 H5 模式恢复首页，由首页叠加原生语音浮层并保留通知；无 Bridge 的远程模式沿用以下浮层逻辑：
  *  - 小集在前台：浮层页面
  *  - 后台且未锁屏：有悬浮窗权限时直接在当前界面上加悬浮窗（不依赖后台启动页面），没有则尝试页面
  *  - 锁屏：浮层页面（showWhenLocked），并带全屏通知兜底
@@ -60,7 +60,7 @@ internal class VoicePanelPresenter(
 
     private fun showOnMain(session: Int) {
         if (HomeVoiceRuntime.enabled) {
-            // 首页承载语音状态；不再同时弹出原生 Activity/悬浮窗挡住 H5。
+            // 首页复用原生动画浮层；不再另起 Activity/系统悬浮窗，避免重复展示。
             removeOverlay()
             notifySession = session
             fullScreen = false

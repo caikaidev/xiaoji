@@ -41,6 +41,23 @@ class MainActivity : AppHostActivity() {
         if (permissionGateBlocked) return
         rendererRecoveries = savedInstanceState?.getInt("home.rendererRecoveries") ?: 0
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // 先注册网页返回，再绑定语音浮层；后注册的浮层回调优先消费返回键。
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                // 地址切换会重建 WebView，始终使用当前实例；权限拦截或销毁后不访问它。
+                if (!permissionGateBlocked && !webDisposed && ::webView.isInitialized && webView.canGoBack()) {
+                    webView.goBack()
+                    return
+                }
+                // 无历史时交回系统，保留根 Activity 的默认返回行为，并避免递归调用自身。
+                isEnabled = false
+                try {
+                    onBackPressedDispatcher.onBackPressed()
+                } finally {
+                    isEnabled = true
+                }
+            }
+        })
         createHomeWebView(savedInstanceState)
         // 保留原首页启动顺序，与 WebView 生命周期分离。
         startHomeServices(savedInstanceState)

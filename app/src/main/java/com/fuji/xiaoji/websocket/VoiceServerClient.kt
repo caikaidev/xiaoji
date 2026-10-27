@@ -1,6 +1,8 @@
 package com.fuji.xiaoji.websocket
 
 import com.fuji.foundation.websocket.WebSocketMessage
+import com.fuji.foundation.websocket.WebSocketManager
+import com.fuji.foundation.websocket.WebSocketProblem
 import com.fuji.foundation.websocket.WebSocketSendResult
 import com.fuji.foundation.websocket.WebSocketState
 import com.fuji.foundation.websocket.WebSocketStatus
@@ -8,6 +10,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +29,7 @@ class VoiceServerClient(
     private val send: (String, Long) -> WebSocketSendResult,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val wallTime: () -> Long = System::currentTimeMillis,
+    private val ensureConnected: () -> Unit = {},
 ) {
     data class Reply(val decision: VoiceServerProtocol.Decision, val connectionId: Long, val revision: Long)
 
@@ -41,14 +46,19 @@ class VoiceServerClient(
         var connectionWatch: kotlinx.coroutines.Job? = null
         try {
             if (revision.value != expectedRevision) throw VoiceServerException("连接配置已变更，请重新说一次")
+            currentCoroutineContext().ensureActive()
+            // 此时语音尚未投递，允许加速断线恢复；已连接或正在握手时不重建连接。
+            ensureConnected()
             val connected = try {
                 coroutineScope {
                     val waiting = async {
                         withTimeout(CONNECT_WAIT_MS) {
                             state.first {
                                 when (it.status) {
-                                    WebSocketStatus.STOPPED, WebSocketStatus.DISABLED, WebSocketStatus.NOT_CONFIGURED,
-                                    WebSocketStatus.BLOCKED -> throw VoiceServerException("服务器连接未启用或配置异常，请检查设置")
+                                    WebSocketStatus.STOPPED -> throw VoiceServerException("语音服务尚未启动，请重新打开小集")
+                                    WebSocketStatus.DISABLED -> throw VoiceServerException("WS 连接开关已关闭，请先在设置中启用")
+                                    WebSocketStatus.NOT_CONFIGURED -> throw VoiceServerException("请先在设置中配置服务器地址")
+                                    WebSocketStatus.BLOCKED -> throw VoiceServerException(blockedMessage(it.problem))
                                     else -> it.status == WebSocketStatus.CONNECTED
                                 }
                             }
@@ -62,7 +72,12 @@ class VoiceServerClient(
                     } finally { waiting.cancel() }
                 }
             } catch (_: TimeoutCancellationException) {
-                throw VoiceServerException("暂时连不上服务器，请连接恢复后重新说一次")
+                val message = if (state.value.status == WebSocketStatus.WAITING_NETWORK) {
+                    "当前没有可用网络，请恢复网络后重新说一次"
+                } else {
+                    "暂时连不上服务器，请连接恢复后重新说一次"
+                }
+                throw VoiceServerException(message)
             }
             if (result.isCompleted) return@coroutineScope result.await()
             val connectionId = connected.connectionId
@@ -108,8 +123,18 @@ class VoiceServerClient(
             current.connectionId == reply.connectionId
     }
 
+    private fun blockedMessage(problem: WebSocketProblem): String = when (problem) {
+        WebSocketProblem.AUTHENTICATION -> "服务器拒绝授权，请检查连接凭据后手动重连"
+        WebSocketProblem.TLS -> "服务器安全连接校验失败，请检查证书或服务器配置"
+        WebSocketProblem.PROTOCOL -> "服务器地址或连接协议不匹配，请检查设置"
+        WebSocketProblem.CONFIGURATION -> "服务器连接配置异常，请检查设置"
+        WebSocketProblem.NETWORK_MONITOR -> "无法监听网络状态，请在设置中重试连接"
+        else -> "服务器连接已暂停，请检查设置或手动重连"
+    }
+
     companion object {
-        const val CONNECT_WAIT_MS = 5_000L
+        // 给正在建立的连接完整的握手时间，避免语音先于底层握手超时报错。
+        const val CONNECT_WAIT_MS = WebSocketManager.HANDSHAKE_TIMEOUT_MILLIS + 1_000L
         const val RESPONSE_WAIT_MS = 12_000L
     }
 }

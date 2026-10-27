@@ -131,6 +131,99 @@ class WebSocketManagerTest {
         assertEquals(2_000L, f.manager.state.value.retryDelayMillis)
     }
 
+    @Test fun foregroundRecoverySkipsLongBackoffAndCancelsItsOldTimer() = runTest {
+        val f = Fixture(this); f.start()
+        for (wait in listOf(2_000L, 4_000L, 8_000L, 16_000L, 32_000L)) {
+            f.fail(); runCurrent(); advanceTimeBy(wait); runCurrent()
+        }
+        val old = f.socket
+        f.fail(); runCurrent()
+        assertEquals(60_000L, f.manager.state.value.retryDelayMillis)
+        val before = f.transport.sockets.size
+        f.manager.ensureConnected()
+        f.manager.ensureConnected()
+        assertEquals(before + 1, f.transport.sockets.size)
+        assertEquals(WebSocketStatus.CONNECTING, f.manager.state.value.status)
+        old.listener.onOpen()
+        old.listener.onFailure(WebSocketProblem.AUTHENTICATION, 401, false)
+        assertEquals(WebSocketStatus.CONNECTING, f.manager.state.value.status)
+        f.socket.listener.onOpen()
+        advanceTimeBy(60_000); runCurrent()
+        assertEquals(before + 1, f.transport.sockets.size)
+        assertEquals(WebSocketStatus.CONNECTED, f.manager.state.value.status)
+    }
+
+    @Test fun foregroundRecoveryPreservesHandshakeDeadlineAndHealthyConnection() = runTest {
+        val f = Fixture(this); f.start(); runCurrent()
+        val connectingId = f.manager.state.value.connectionId
+        advanceTimeBy(14_000)
+        f.manager.ensureConnected()
+        assertEquals(connectingId, f.manager.state.value.connectionId)
+        assertEquals(1, f.transport.sockets.size)
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals(WebSocketProblem.TIMEOUT, f.manager.state.value.problem)
+        f.manager.ensureConnected()
+        f.socket.listener.onOpen()
+        val connected = f.manager.state.value
+        f.manager.ensureConnected()
+        assertEquals(connected, f.manager.state.value)
+        assertFalse(f.socket.cancelled)
+        assertEquals(2, f.transport.sockets.size)
+    }
+
+    @Test fun failedForegroundRecoveryKeepsBackgroundBackoffProgress() = runTest {
+        val f = Fixture(this); f.start(); f.fail(); runCurrent()
+        assertEquals(1, f.manager.state.value.retryAttempt)
+        f.manager.ensureConnected()
+        f.fail(); runCurrent()
+        assertEquals(2, f.manager.state.value.retryAttempt)
+        assertEquals(4_000L, f.manager.state.value.retryDelayMillis)
+    }
+
+    @Test fun foregroundRecoveryCannotEnableStoppedDisabledOrUnconfiguredService() = runTest {
+        val f = Fixture(this)
+        f.manager.ensureConnected()
+        assertEquals(WebSocketStatus.STOPPED, f.manager.state.value.status)
+        f.manager.networkChanged("wifi")
+        for (config in listOf(WebSocketConfig(), WebSocketConfig(enabled = true),
+            WebSocketConfig("https://invalid.example", enabled = true))) {
+            f.manager.start(config)
+            val before = f.manager.state.value
+            f.manager.ensureConnected()
+            assertEquals(before, f.manager.state.value)
+        }
+        assertTrue(f.transport.sockets.isEmpty())
+        f.start(); f.manager.stop(); f.manager.ensureConnected()
+        assertEquals(WebSocketStatus.STOPPED, f.manager.state.value.status)
+        assertEquals(1, f.transport.sockets.size)
+        assertTrue(f.socket.cancelled)
+    }
+
+    @Test fun foregroundRecoveryDoesNotBypassAuthenticationTlsOrProtocolBlocks() = runTest {
+        for (problem in listOf(WebSocketProblem.AUTHENTICATION, WebSocketProblem.TLS,
+            WebSocketProblem.PROTOCOL)) {
+            val f = Fixture(this); f.start()
+            f.socket.listener.onFailure(problem, retryable = false)
+            val blocked = f.manager.state.value
+            f.manager.ensureConnected()
+            advanceTimeBy(120_000); runCurrent()
+            assertEquals(blocked, f.manager.state.value)
+            assertEquals(1, f.transport.sockets.size)
+        }
+    }
+
+    @Test fun offlineForegroundRecoveryWaitsForNetworkWithoutDuplicatingItsConnection() = runTest {
+        val f = Fixture(this); f.start()
+        f.manager.networkChanged(null)
+        f.manager.ensureConnected()
+        assertEquals(WebSocketStatus.WAITING_NETWORK, f.manager.state.value.status)
+        assertEquals(1, f.transport.sockets.size)
+        f.manager.networkChanged("cell")
+        f.manager.ensureConnected()
+        assertEquals(WebSocketStatus.CONNECTING, f.manager.state.value.status)
+        assertEquals(2, f.transport.sockets.size)
+    }
+
     @Test fun authFailureStaysBlockedAcrossNetworkChangesUntilManualRetry() = runTest {
         val f = Fixture(this); f.start()
         f.socket.listener.onFailure(WebSocketProblem.AUTHENTICATION, 401, false)

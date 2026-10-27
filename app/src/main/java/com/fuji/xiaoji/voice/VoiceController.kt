@@ -403,6 +403,10 @@ object VoiceController {
         wakeDiagnosticSession = session
         diagnostic(Stage.SESSION, "begin", session)
         Timber.i("Wake up! session=%d", session)
+        // 语音和按钮唤醒共用此入口，提前恢复连接，与回应播报、听写并行。
+        runCatching { queryHandler.onWake() }.onFailure {
+            diagnostic(Stage.ASSISTANT, "wake_prepare_failed", session)
+        }
         _panel.value = PanelState(session, PanelState.Phase.REPLYING, config.replyText)
         WakeHaptics.play(appContext)
         presenter?.show(session)
@@ -599,7 +603,8 @@ object VoiceController {
     private const val LISTEN_TIMEOUT_MS = 30_000L
     private const val FINAL_WAIT_MS = 4_000L
     private const val PANEL_LINGER_MS = 3_000L
-    private const val ANSWER_TIMEOUT_MS = 20_000L
+    // 覆盖连接恢复（16 秒）与服务器响应（12 秒），并留出调度和动作准备时间。
+    private const val ANSWER_TIMEOUT_MS = 35_000L
     /** 启动唤醒失败后的静默重试间隔；用完后重置引擎再试最后一次。 */
     private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L

@@ -1,6 +1,7 @@
 package com.fuji.xiaoji
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,7 +11,9 @@ import com.fuji.xiaoji.permission.PermissionGuardActivity
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.service.XiaojiService
+import com.fuji.xiaoji.service.BootVoiceRecoveryPolicy
 import com.fuji.xiaoji.voice.VoiceController
+import timber.log.Timber
 
 /** 首页与设置页复用原有权限和前台语音恢复逻辑；只有首页调用启动流程。 */
 abstract class AppHostActivity : PermissionGuardActivity() {
@@ -28,18 +31,35 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         checkUpdateOnStart = savedInstanceState == null
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // 首页是 singleTask，温启动也必须使用这次请求的来源，不能沿用旧 Intent。
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         if (permissionGateBlocked) return
         refresh()
+        val automaticRecovery = intent.getBooleanExtra(
+            BootVoiceRecoveryPolicy.EXTRA_AUTOMATIC_BOOT_RECOVERY, false,
+        )
+        if (automaticRecovery && (!KeepAlive.isActive(this) || !KeepAlive.isRestoreOnBootEnabled(this))) {
+            // 自动请求排队期间可能已被用户停用；不能借首页启动重新置 active=true。
+            pendingHomeStart = false
+            checkUpdateOnStart = false
+            Timber.i("BootVoiceRecovery home_start_cancelled")
+            return
+        }
         if (pendingHomeStart) {
             pendingHomeStart = false
             KeepAlive.start(this, XiaojiService::class.java)
-            if (checkUpdateOnStart) requestCallIfNeeded { UpdateManager.checkAndPrompt(this) }
-        }
-        val status = VoiceController.state.value.status
-        if (KeepAlive.isRunning(this, XiaojiService::class.java) &&
-            status in setOf(VoiceController.Status.NO_PERMISSION, VoiceController.Status.NO_MIC_ACCESS)
+            // 开机恢复不弹电话/通讯录或更新确认，避免引入另一道无关的手动操作。
+            if (checkUpdateOnStart && !automaticRecovery) requestCallIfNeeded { UpdateManager.checkAndPrompt(this) }
+        } else if (KeepAlive.isActive(this) && KeepAlive.isRunning(this, XiaojiService::class.java) &&
+            VoiceController.state.value.status in setOf(
+                VoiceController.Status.NO_PERMISSION, VoiceController.Status.NO_MIC_ACCESS,
+            )
         ) {
             KeepAlive.start(this, XiaojiService::class.java)
         }
@@ -71,4 +91,5 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         private val CALL_PERMISSIONS = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS)
     }
 }
+
 

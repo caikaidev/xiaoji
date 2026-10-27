@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
  * 小集常驻前台服务，承载语音唤醒（[VoiceController]）。
  *
  * 前台服务类型：specialUse（常驻）+ microphone（后台录音）。Android 14+ 从后台（开机、保活拉起）
- * 启动时系统不允许带 microphone，此时退回仅 specialUse，语音等用户打开一次 App 后再开启。
+ * 启动时系统不允许带 microphone，此时退回仅 specialUse；开机恢复先尝试打开首页，再从前台恢复录音。
  */
 class XiaojiService : KeepAliveService() {
 
@@ -47,10 +47,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     private fun updateRecoveryPrompt() {
-        val status = VoiceController.state.value.status
-        recoveryPrompt.update(backgroundRestore && status in setOf(
-            VoiceController.Status.NO_MIC_ACCESS, VoiceController.Status.NO_PERMISSION,
-        ))
+        recoveryPrompt.update(VoiceController.state.value, backgroundRestore)
     }
 
     override fun buildNotification(): Notification =
@@ -92,13 +89,14 @@ class XiaojiService : KeepAliveService() {
         val micAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             (getForegroundServiceType() and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
         Timber.d("XiaojiService running (source=%s, micAllowed=%s)", source, micAllowed)
+        recoveryPrompt.onServiceStarted(source, micAllowed)
         ServerWebSocket.start(this)
         VoiceController.start(this, micAllowed)
         updateRecoveryPrompt()
     }
 
     override fun onKeepAliveStop() {
-        recoveryPrompt.update(false)
+        recoveryPrompt.stop()
         ServerWebSocket.stop()
         VoiceController.stop()
     }
@@ -114,3 +112,4 @@ class XiaojiService : KeepAliveService() {
     private fun hasRecordAudio() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 }
+

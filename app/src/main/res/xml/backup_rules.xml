@@ -8,8 +8,11 @@
 <full-backup-content>
     <!-- 厂商权限确认与询问记录只对当前安装有效，换设备必须重新核验。 -->
     <exclude domain="sharedpref" path="foundation_permission_checklist.xml"/>
+    <!-- 开机次数和恢复去重只对当前设备有效，不能随备份迁移。 -->
+    <exclude domain="sharedpref" path="voice_recovery_prompt.xml"/>
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>
 -->
 </full-backup-content>
+

@@ -7,6 +7,9 @@ import timber.log.Timber
  * 实现此接口并赋给 [VoiceController.queryHandler]。
  */
 fun interface VoiceQueryHandler {
+    /** 唤醒后在 voice 线程通知；可提前恢复连接，但不得阻塞回应播报或听写。 */
+    fun onWake() {}
+
     /**
      * 在 voice 线程回调，耗时操作请自行切线程。处理完调用一次 [respond]（任意线程），浮层显示回复并执行动作；
      * 浮层此时已被用户关掉则不执行动作。

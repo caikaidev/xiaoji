@@ -109,7 +109,9 @@ object KeepAlive {
             return false
         }
         val serviceClass = savedServiceClass(context) ?: return false
-        if (isRunning(context, serviceClass)) {
+        // Worker 可能先于开机广播启动服务；仍需转发真实开机来源，让宿主完成本次开机恢复。
+        // 其余巡检继续幂等早退，不用 start()，避免把已停止的会话重新置为活跃。
+        if (isRunning(context, serviceClass) && source != SOURCE_BOOT) {
             Timber.d("KeepAlive restore skipped: already running (%s)", source)
             return false
         }
@@ -196,3 +198,4 @@ object KeepAlive {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 }
+

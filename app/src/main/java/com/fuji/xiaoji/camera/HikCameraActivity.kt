@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.R
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +45,8 @@ class HikCameraActivity : PermissionGuardActivity() {
     private var lastStatsDelivered = 0L
     private var callbackFps = 0f
     private var displayFps = 0f
+    private var inventoryReport = "尚未检测；实际摄像头数量未知。"
+    private var inventoryRunning = false
 
     private val logListener: () -> Unit = {
         logText.removeCallbacks(refreshLog)
@@ -138,6 +141,7 @@ class HikCameraActivity : PermissionGuardActivity() {
             modeButtons[mode] = addButton(container, mode.label) { selectMode(mode) }
         }
         addButton(container, "重连") { HikCameraSource.reconnect() }
+        addButton(container, "摄像头检测") { inspectCameras() }
         addButton(container, "日志") { toggleLog() }
         addButton(container, "导出") { export() }
         addButton(container, "退出") { finish() }
@@ -179,6 +183,35 @@ class HikCameraActivity : PermissionGuardActivity() {
         if (show) refreshLog.run()
     }
 
+    private fun inspectCameras() {
+        if (inventoryRunning) {
+            Toast.makeText(this, "正在检测，请稍候…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        inventoryRunning = true
+        inventoryReport = "正在检测；上次结果已失效。"
+        Toast.makeText(this, "正在查询摄像头通道…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            try {
+                inventoryReport = HikCameraInventory.query(applicationContext)
+                if (!isFinishing && !isDestroyed) {
+                    val reportView = TextView(this@HikCameraActivity).apply {
+                        text = "$inventoryReport\n\n当前预览：Camera01 合成帧；视频 1～4 为象限裁剪。\n检测结果已加入日志，可点「导出」。"
+                        setTextIsSelectable(true)
+                        setPadding(dp(20), dp(12), dp(20), dp(12))
+                    }
+                    MaterialAlertDialogBuilder(this@HikCameraActivity)
+                        .setTitle("摄像头检测")
+                        .setView(ScrollView(this@HikCameraActivity).apply { addView(reportView) })
+                        .setPositiveButton("知道了", null)
+                        .show()
+                }
+            } finally {
+                inventoryRunning = false
+            }
+        }
+    }
+
     private fun export() {
         Toast.makeText(this, "正在收集日志…", Toast.LENGTH_SHORT).show()
         HikLog.i("导出日志: ${HikCameraSource.statsLine()} | ${HikCameraSource.sdkState()}")
@@ -209,6 +242,7 @@ class HikCameraActivity : PermissionGuardActivity() {
         appendLine("SDK: ${HikCameraSource.sdkState()}")
         appendLine("摄像头状态: ${HikCameraSource.stateName(HikCameraSource.lastCameraState)}")
         appendLine("帧: ${HikCameraSource.statsLine()}")
+        appendLine("摄像头检测（手动查询快照，非实时状态）：\n$inventoryReport")
         append("帧率: 回调 %.1f / 显示 %.1f fps，已运行 %ds".format(callbackFps, displayFps, (SystemClock.elapsedRealtime() - startedAt) / 1000))
     }
 
@@ -258,5 +292,6 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
+
 
 

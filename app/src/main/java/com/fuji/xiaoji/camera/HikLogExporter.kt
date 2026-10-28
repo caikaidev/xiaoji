@@ -81,7 +81,11 @@ object HikLogExporter {
             .redirectErrorStream(true)
             .redirectOutput(file)
             .start()
-        process.waitFor()
+        if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            file.appendText("\nLogcat 收集超时，以上为部分日志\n")
+        }
         file
     }.onFailure { HikLog.e("读取 Logcat 失败", it) }.getOrNull()
 }
+

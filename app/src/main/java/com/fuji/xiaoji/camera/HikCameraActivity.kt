@@ -143,6 +143,14 @@ class HikCameraActivity : PermissionGuardActivity() {
         addButton(container, "重连") { HikCameraSource.reconnect() }
         addButton(container, "摄像头检测") { inspectCameras() }
         addButton(container, "日志") { toggleLog() }
+        if (BuildConfig.LOG_UPLOAD_ENABLED) addButton(container, "上传日志") {
+            val snapshot = buildStatusReport()
+            com.fuji.xiaoji.diagnostics.LogUploadUi.show(this) {
+                HikLogExporter.collect(applicationContext, snapshot, null)
+                    .filter { it.extension in listOf("txt", "log") }
+                    .associate { it.name to com.fuji.xiaoji.diagnostics.LogUploadUi.textTail(it) }
+            }
+        }
         addButton(container, "导出") { export() }
         addButton(container, "退出") { finish() }
     }
@@ -292,6 +300,7 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
+
 
 
 

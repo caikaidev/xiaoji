@@ -83,6 +83,9 @@ jobs:
       - name: Build Release APK and AAB
         run: ./gradlew test assembleRelease bundleRelease --no-daemon --stacktrace --console=plain
         env:
+          XIAOJI_LOG_UPLOAD_ENABLED: ${{ vars.XIAOJI_LOG_UPLOAD_ENABLED || 'false' }}
+          XIAOJI_LOG_UPLOAD_URL: ${{ vars.XIAOJI_LOG_UPLOAD_URL }}
+          XIAOJI_LOG_UPLOAD_TOKEN: ${{ secrets.XIAOJI_LOG_UPLOAD_TOKEN }}
           SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
           # 讯飞 AIKit 密钥：仓库 Settings → Secrets and variables → Actions，Secrets 或 Variables 均可（优先 Secrets）；
           # 未配置时 App 照常打包，语音功能不启用
@@ -147,4 +150,5 @@ jobs:
           path: ${{ runner.temp }}/build-info/build-info.json
           if-no-files-found: error
           retention-days: 14
+
 

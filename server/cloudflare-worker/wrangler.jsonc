@@ -3,6 +3,34 @@
   "name": "xiaoji-voice",
   "main": "worker.mjs",
   "compatibility_date": "2026-08-01",
-  "vars": { "MODE": "mock", "OPENAI_BASE_URL": "https://api.openai.com/v1" },
-  "observability": { "enabled": false }
+  "vars": {
+    "MODE": "mock",
+    "OPENAI_BASE_URL": "https://api.openai.com/v1",
+    "LOG_UPLOAD_ENABLED": "false"
+  },
+  "observability": {
+    "enabled": false
+  },
+  "r2_buckets": [
+    {
+      "binding": "LOG_BUCKET",
+      "bucket_name": "xiaoji-test-logs"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LOG_UPLOAD_GATE",
+        "class_name": "LogUploadGate"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "log-upload-v1",
+      "new_sqlite_classes": [
+        "LogUploadGate"
+      ]
+    }
+  ]
 }

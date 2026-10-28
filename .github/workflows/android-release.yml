@@ -119,7 +119,7 @@ jobs:
           path: ${{ steps.stage_apk.outputs.apk_path }}
           archive: false
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
 
       # 7. 上传 Release AAB (用于 Google Play 发布)
       - name: Upload Release AAB
@@ -127,6 +127,7 @@ jobs:
         with:
           name: ${{ env.ARTIFACT_BASE }}-aab
           path: app/build/outputs/bundle/release/*.aab
+          retention-days: 3
 
       # 8. 生成构建溯源 build-info.json，并写入 Actions Summary
       - name: Generate Build Provenance
@@ -149,6 +150,6 @@ jobs:
           name: ${{ steps.provenance.outputs.artifact_name }}
           path: ${{ runner.temp }}/build-info/build-info.json
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
 
 

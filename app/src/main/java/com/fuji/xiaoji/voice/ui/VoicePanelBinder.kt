@@ -20,6 +20,7 @@ internal class VoicePanelBinder(root: View, onClose: () -> Unit) {
     private val title: TextView = root.findViewById(R.id.voice_panel_title)
     private val content: TextView = root.findViewById(R.id.voice_panel_text)
 
+    private val rootClose: View = root.findViewById(R.id.voice_panel_close)
     private val scroll: ScrollView = root.findViewById(R.id.voice_panel_scroll)
     private var renderedSession: Int? = null
     private var renderedPhase: PanelState.Phase? = null
@@ -55,6 +56,8 @@ internal class VoicePanelBinder(root: View, onClose: () -> Unit) {
             panel.text.isEmpty() -> R.string.voice_panel_no_speech
             else -> R.string.voice_panel_heard
         })
+        if (panel.manual) title.append(" · 手动模式")
+        rootClose.contentDescription = if (panel.manual) "停止手动会话" else "关闭语音会话"
         // 回复放在可滚动的正文中，避免长回复挤占状态标题或溢出屏幕。
         content.text = if (panel.error == null && panel.answer != null) {
             listOfNotNull(
@@ -88,13 +91,14 @@ internal class VoicePanelBinder(root: View, onClose: () -> Unit) {
 
         fun textOf(context: Context, panel: PanelState): String = when (panel.phase) {
             PanelState.Phase.REPLYING -> context.getString(R.string.voice_panel_hint)
-            PanelState.Phase.LISTENING -> panel.text.ifEmpty { context.getString(R.string.voice_panel_hint) }
+            PanelState.Phase.LISTENING -> panel.text.ifEmpty { if (panel.manual) "请说话，点击关闭按钮停止" else context.getString(R.string.voice_panel_hint) }
             PanelState.Phase.DONE -> when {
                 panel.error != null -> panel.error
-                panel.text.isEmpty() -> context.getString(R.string.voice_panel_retry_hint, VoiceController.keywordLabel)
+                panel.text.isEmpty() -> if (panel.manual) "手动会话仍在进行，即将继续听；点击关闭按钮停止" else context.getString(R.string.voice_panel_retry_hint, VoiceController.keywordLabel)
                 else -> panel.text
             }
         }
     }
 }
+
 

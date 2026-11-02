@@ -17,12 +17,16 @@ class VoiceStateMachine {
         data class Replying(val session: Int) : State()
         /** 正在听写。 */
         data class Listening(val session: Int) : State()
+        /** 听写已结束，等待回复或下一句；整轮会话仍占用唤醒入口。 */
+        data class Holding(val session: Int) : State()
     }
 
     sealed class Event {
         /** SDK 就绪（或从错误中恢复），开始等待唤醒。 */
         object Ready : Event()
         object Wake : Event()
+        /** 手动模式在一句处理完毕后继续听写。 */
+        data class ResumeListen(val session: Int) : Event()
         data class ReplyDone(val session: Int) : Event()
         data class Partial(val session: Int, val text: String) : Event()
         /** 听写结束；[text] 为空表示没听到内容。 */
@@ -87,6 +91,13 @@ class VoiceStateMachine {
                 emptyList()
             }
 
+            is Event.ResumeListen -> if (current == State.Holding(event.session)) {
+                state = State.Listening(event.session)
+                listOf(Action.StartListen(event.session, listenTimeoutMs))
+            } else {
+                emptyList()
+            }
+
             is Event.Partial -> if (current == State.Listening(event.session)) {
                 listOf(Action.ShowPartial(event.text))
             } else {
@@ -103,7 +114,7 @@ class VoiceStateMachine {
             is Event.ListenError -> finish(current, event.session, null, event.message)
 
             Event.Cancel -> when (current) {
-                is State.Replying, is State.Listening -> {
+                is State.Replying, is State.Listening, is State.Holding -> {
                     state = State.WaitingWake
                     listOf(Action.StopListen, Action.ClosePanel, Action.StartWake)
                 }
@@ -125,13 +136,13 @@ class VoiceStateMachine {
     private fun finish(current: State, session: Int, text: String?, error: String?): List<Action> {
         val inRound = current == State.Replying(session) || current == State.Listening(session)
         if (!inRound) return emptyList()
-        state = State.WaitingWake
-        return listOf(Action.StopListen, Action.Finish(text, error), Action.StartWake)
+        state = State.Holding(session)
+        return listOf(Action.StopListen, Action.Finish(text, error))
     }
 
     private fun stopActions(current: State): List<Action> = when (current) {
         State.WaitingWake -> listOf(Action.StopWake)
-        is State.Replying, is State.Listening -> listOf(Action.StopListen, Action.ClosePanel)
+        is State.Replying, is State.Listening, is State.Holding -> listOf(Action.StopListen, Action.ClosePanel)
         State.Stopped -> emptyList()
     }
 
@@ -140,3 +151,4 @@ class VoiceStateMachine {
         const val DEFAULT_LISTEN_TIMEOUT_MS = 12_000L
     }
 }
+

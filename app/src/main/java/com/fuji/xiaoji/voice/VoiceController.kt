@@ -106,7 +106,7 @@ object VoiceController {
     private var presenter: VoicePanelPresenter? = null
     private var iat: XfIatClient? = null
     // 每句听写有独立代次，防止上一句迟到的超时/回调污染手动模式的下一句。
-    private var listenGeneration = 0
+    @Volatile private var listenGeneration = 0
     private var manualSession = false
     private var manualTimeout: Runnable? = null
     /** 是否应处于运行中（start 之后、stop 之前）。 */
@@ -536,7 +536,7 @@ object VoiceController {
                     return@postDelayed
                 }
                 mainHandler.post {
-                    if (_panel.value != panel.copy(pending = false, answer = answer.text.ifBlank { null })) return@post
+                    if (listenGeneration != generation || _panel.value?.session != session) return@post
                     if (!answer.isValid()) {
                         handler.post { if (listenGeneration == generation) discardInvalidAnswer(session) }
                         return@post

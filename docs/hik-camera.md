@@ -2,6 +2,8 @@
 
 首页「海康摄像头 → 打开摄像头画面」进入 `HikCameraActivity`，参考 uniapp 版 `hik-video-player` 的实测结论用原生重写。
 
+交付 APK 前按 [海康摄像头现场测试流程](hik-camera-test-plan.md) 执行，记录通道查询、真实画面、位置映射和生命周期恢复结果。
+
 ## 取流链路
 
 画面来自平板本机预装的海康服务 `com.hikauto.device.server`（HDS），SDK（`app/libs/hiksdk.aar`，包名 `com.hikauto.sdk`）内部 bindService，**不走网络、不走 RTSP**，所以只能在海康车载终端（AE-AC4204 等）上出画面。
@@ -32,8 +34,12 @@ HDS 输出 960x480 的 2x2 四合一合成帧：总览显示整帧，视频1~4 �
 
 - 左上角实时显示帧率、帧数、摄像头状态和 SDK 内部状态（`bind` 服务是否绑定，`session` Surface 是否交给 HDS）；
 - 「日志」展开页面日志面板；超过 5s / 15s / 60s 没有帧会自动打出排查提示；
+- 「摄像头检测」调用当前 AAR 的 `HikRecordMediaManager.queryAllCameraStatus()`，展示 SDK 返回记录数、不同通道号数量、名称和原始连接/录像状态；查询快照包含在导出中。该查询依赖独立的 `com.hikauto.record` 服务，不代表 HDS 预览成功，也不能直接等同物理在线数量；
 - 「导出」通过系统分享发出：本进程 Logcat（含 SDK 自己的日志）、状态快照、当前画面截图、当天文件日志。
+
+上述 Camera01、960x480、四宫格以及 Camera02~04/RTSP 不可用的结论来自项目已有适配经验，不是所有海康设备或固件的通用规格。当前 AAR 还包含 `queryRtspInfo()`、`setPreviewChannel()` 等接口，但未验证目标车机是否支持，交付测试不自动调用或切换它们。
 
 ## 兼容性
 
 SDK 声明 minSdk 30，小集保持 minSdk 26（manifest 里 `tools:overrideLibrary`），低于 Android 11 进入页面时提示不支持。
+

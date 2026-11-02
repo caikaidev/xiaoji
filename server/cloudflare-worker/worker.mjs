@@ -169,6 +169,7 @@ async function tokenMatches(actual, expected) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/logs/upload') return uploadLogs(request, env);
     if (url.pathname === '/health' && request.method === 'GET') return Response.json({ ok: true, protocol: 1 }, { headers: { 'Cache-Control': 'no-store' } });
     if (url.pathname !== '/ws') return new Response('Not found', { status: 404 });
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('WebSocket required', { status: 426 });
@@ -187,3 +188,83 @@ export default {
     return new Response(null, { status: 101, webSocket: client });
   }
 };
+
+
+// 测试日志上传：全局配额由单个持久化对象维护，不依赖边缘节点内存。
+const LOG_MAX = 20 * 1024 * 1024;
+const logReply = (status, code, extra = {}) => Response.json({ code, ...extra }, {
+  status, headers: { 'Cache-Control': 'no-store', ...(status === 429 ? { 'Retry-After': '60' } : {}) }
+});
+export async function uploadLogs(request, env) {
+  if (request.method !== 'POST') return logReply(405, 'METHOD_NOT_ALLOWED');
+  if (env.LOG_UPLOAD_ENABLED !== 'true' || !/^[a-fA-F0-9]{64}$/.test(env.LOG_UPLOAD_TOKEN || '') ||
+      !env.LOG_UPLOAD_GATE || !env.LOG_BUCKET) return logReply(503, 'UPLOAD_DISABLED');
+  if (request.headers.has('Origin') || !await tokenMatches(request.headers.get('Authorization'), `Bearer ${env.LOG_UPLOAD_TOKEN}`)) return logReply(401, 'UNAUTHORIZED');
+  if (request.headers.get('Content-Type') !== 'application/zip') return logReply(415, 'ZIP_REQUIRED');
+  const raw = request.headers.get('Content-Length');
+  if (!raw || !/^\d+$/.test(raw)) return logReply(411, 'LENGTH_REQUIRED');
+  const length = Number(raw);
+  if (length < 4 || length > LOG_MAX) return logReply(413, 'SIZE_LIMIT');
+  if (!request.body) return logReply(400, 'EMPTY_BODY');
+  try {
+    const gate = env.LOG_UPLOAD_GATE.get(env.LOG_UPLOAD_GATE.idFromName('global-v1'));
+    return await gate.fetch(request);
+  } catch { return logReply(503, 'UPLOAD_UNAVAILABLE'); }
+}
+
+export class LogUploadGate {
+  constructor(state, env) { this.state = state; this.env = env; this.busy = false; }
+  async fetch(request) {
+    if (this.busy) return logReply(429, 'UPLOAD_BUSY');
+    this.busy = true;
+    let key, timer;
+    const abort = new AbortController();
+    try {
+      const now = Date.now();
+      const allowed = await this.state.storage.transaction(async tx => {
+        const next = nextLogQuota(await tx.get('quota'), now);
+        if (!next) return false;
+        await tx.put('quota', next);
+        return true;
+      });
+      if (!allowed) return logReply(429, 'QUOTA_EXCEEDED');
+      const length = Number(request.headers.get('Content-Length'));
+      const reportId = crypto.randomUUID();
+      key = `logs/${new Date(now).toISOString().slice(0, 10)}/${reportId}.zip`;
+      let bytes = 0;
+      const signature = [];
+      const checked = request.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          bytes += chunk.byteLength;
+          if (bytes > LOG_MAX || bytes > length) throw Error('SIZE_LIMIT');
+          for (let i = 0; i < chunk.length && signature.length < 4; i++) signature.push(chunk[i]);
+          if (signature.length === 4 && signature.join(',') !== '80,75,3,4') throw Error('BAD_ZIP');
+          controller.enqueue(chunk);
+        },
+        flush() { if (bytes !== length || signature.length !== 4) throw Error('BAD_LENGTH'); }
+      }));
+      const fixed = new FixedLengthStream(length);
+      timer = setTimeout(() => abort.abort(), 90_000);
+      const pump = checked.pipeTo(fixed.writable, { signal: abort.signal });
+      const write = this.env.LOG_BUCKET.put(key, fixed.readable, {
+        httpMetadata: { contentType: 'application/zip' },
+        customMetadata: { reportId, uploadedAt: new Date(now).toISOString() }
+      });
+      // 任一端失败时取消另一端；等流停止后再清理，避免迟到写入残留对象。
+      try { await Promise.all([pump, write]); }
+      catch (error) { abort.abort(); await Promise.allSettled([pump, write]); throw error; }
+      return logReply(201, 'UPLOADED', { reportId });
+    } catch {
+      if (key) await this.env.LOG_BUCKET.delete(key).catch(() => {});
+      return logReply(400, 'UPLOAD_FAILED');
+    } finally { clearTimeout(timer); this.busy = false; }
+  }
+}
+
+export function nextLogQuota(old = {}, now = Date.now()) {
+  const minute = Math.floor(now / 60000), day = Math.floor(now / 86400000);
+  const m = old.minute === minute ? old.m : 0;
+  const d = old.day === day ? old.d : 0;
+  if (m >= 5 || d >= 100) return null;
+  return { minute, day, m: m + 1, d: d + 1 };
+}

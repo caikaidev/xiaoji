@@ -76,6 +76,25 @@ class DiagnosticsActivity : AppCompatActivity() {
         }
         findViewById<MaterialButton>(R.id.diagnostics_refresh).setOnClickListener { refresh() }
         val export = findViewById<MaterialButton>(R.id.diagnostics_export)
+        if (com.fuji.xiaoji.BuildConfig.LOG_UPLOAD_ENABLED) {
+            val upload = MaterialButton(this).apply {
+                text = "上传测试日志"
+                setOnClickListener {
+                    val snapshot = DiagnosticsExporter.statusSnapshot()
+                    LogUploadUi.show(this@DiagnosticsActivity) {
+                        val file = DiagnosticsExporter.collect(applicationContext, snapshot)
+                        try {
+                            java.util.zip.ZipFile(file).use { zip ->
+                                zip.entries().asSequence().filter { !it.isDirectory }.associate { entry ->
+                                    entry.name to zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                                }
+                            }
+                        } finally { file.delete() }
+                    }
+                }
+            }
+            (export.parent as android.view.ViewGroup).addView(upload)
+        }
         export.setOnClickListener {
             export.isEnabled = false
             export.setText(R.string.diagnostics_exporting)
@@ -187,4 +206,5 @@ class DiagnosticsActivity : AppCompatActivity() {
 
     private fun Sequence<String>.takeLastLines(count: Int): String = toList().takeLast(count).joinToString("\n")
 }
+
 

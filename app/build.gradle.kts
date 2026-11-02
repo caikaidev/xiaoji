@@ -68,6 +68,12 @@ android {
         // 服务端 WebSocket 默认留空，可在设置页覆盖。
         buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url"))
 
+        // 测试上传独立开关；关闭时不把令牌写入 APK。
+        val logUploadEnabled = buildValue("xiaoji.log.upload.enabled", "false") == "true"
+        buildConfigField("boolean", "LOG_UPLOAD_ENABLED", logUploadEnabled.toString())
+        buildConfigField("String", "LOG_UPLOAD_URL", quotedBuildValue("xiaoji.log.upload.url"))
+        buildConfigField("String", "LOG_UPLOAD_TOKEN", if (logUploadEnabled) quotedBuildValue("xiaoji.log.upload.token") else "\"\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 讯飞 AIKit 密钥：本地写在 local.properties，CI 用 Secrets 注入环境变量
@@ -177,6 +183,7 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
+
 
 
 

@@ -60,6 +60,7 @@ object VoiceController {
         val pending: Boolean = false,
         /** [queryHandler] 的回复，显示在标题。 */
         val answer: String? = null,
+        val manual: Boolean = false,
     ) {
         enum class Phase { REPLYING, LISTENING, DONE }
     }
@@ -104,6 +105,10 @@ object VoiceController {
     private var reply: ReplyPlayer? = null
     private var presenter: VoicePanelPresenter? = null
     private var iat: XfIatClient? = null
+    // 每句听写有独立代次，防止上一句迟到的超时/回调污染手动模式的下一句。
+    private var listenGeneration = 0
+    private var manualSession = false
+    private var manualTimeout: Runnable? = null
     /** 是否应处于运行中（start 之后、stop 之前）。 */
     private var active = false
     private var starting = false
@@ -116,6 +121,7 @@ object VoiceController {
     private fun diagnosticSession(): Int? = when (val current = machine.state) {
         is VoiceStateMachine.State.Replying -> current.session
         is VoiceStateMachine.State.Listening -> current.session
+        is VoiceStateMachine.State.Holding -> current.session
         else -> null
     }
 
@@ -150,7 +156,7 @@ object VoiceController {
         }
     }
 
-    /** 手动唤醒只跳过唤醒词匹配；仍走同一状态机、回应、听写与弹框流程。 */
+    /** 手动唤醒保持会话，直到用户停止或达到整轮超时。 */
     fun wakeManually(onRejected: (String) -> Unit) {
         handler.post {
             val state = _state.value
@@ -171,6 +177,7 @@ object VoiceController {
                 return@post
             }
             // 不伪造唤醒词命中或得分；串行派发也可避免连续点击创建重复会话。
+            manualSession = true
             dispatch(Event.Wake)
             diagnostic(Stage.WAKE, "manual")
         }
@@ -181,11 +188,7 @@ object VoiceController {
         handler.post {
             queryHandler.cancelPending()
             diagnostic(Stage.SESSION, "user_cancel", _panel.value?.session)
-            if (_panel.value?.phase == PanelState.Phase.DONE) {
-                _panel.value = null
-            } else {
-                dispatch(Event.Cancel)
-            }
+            dispatch(Event.Cancel)
         }
     }
 
@@ -241,7 +244,7 @@ object VoiceController {
 
         override fun onWake(result: WakeText.WakeResult) {
             handler.post {
-                if (machine.state != VoiceStateMachine.State.WaitingWake) return@post
+                if (machine.state != VoiceStateMachine.State.WaitingWake || _panel.value != null) return@post
                 if (!WakeText.matchesKeyword(result, config.keyword)) {
                     // IVW_KEYWORD_1 已换成讯飞提供的去掉 Demo 唤醒词"你好小迪"的版本，正常不会再出现；
                     // 万一命中别的词也不算唤醒，只记诊断，继续等待
@@ -253,6 +256,7 @@ object VoiceController {
                 _state.update {
                     it.copy(lastWake = WakeInfo(System.currentTimeMillis(), result.keyword, result.score, wakeCount))
                 }
+                manualSession = false
                 dispatch(Event.Wake)
                 diagnostic(Stage.WAKE, "matched")
             }
@@ -312,7 +316,7 @@ object VoiceController {
         ).also { it.start() }
     }
 
-    /** 同一路录音按状态分发：等待唤醒时送唤醒引擎，听写时送讯飞听写，回应播报期间丢弃。 */
+    /** 同一路录音按状态分发：等待唤醒时送唤醒引擎，听写时送讯飞听写，回应与等待处理期间丢弃。 */
     private fun onAudio(pcm: ByteArray) {
         if (!active) return
         when (machine.state) {
@@ -362,7 +366,13 @@ object VoiceController {
                 Action.EndListenInput -> endListenInput()
                 Action.StopListen -> stopListen()
                 is Action.Finish -> finishRound(action.text, action.error)
-                Action.ClosePanel -> { queryHandler.cancelPending(); _panel.value = null }
+                Action.ClosePanel -> {
+                    manualTimeout?.let(handler::removeCallbacks)
+                    manualTimeout = null
+                    manualSession = false
+                    queryHandler.cancelPending()
+                    _panel.value = null
+                }
                 is Action.ReportError -> reportError(action.message)
             }
         }
@@ -407,7 +417,16 @@ object VoiceController {
         runCatching { queryHandler.onWake() }.onFailure {
             diagnostic(Stage.ASSISTANT, "wake_prepare_failed", session)
         }
-        _panel.value = PanelState(session, PanelState.Phase.REPLYING, config.replyText)
+        _panel.value = PanelState(session, PanelState.Phase.REPLYING, config.replyText, manual = manualSession)
+        if (manualSession) {
+            val timeoutMs = ManualVoiceSettings.timeoutMs(appContext)
+            manualTimeout = Runnable {
+                if (_panel.value?.session == session && manualSession) {
+                    diagnostic(Stage.SESSION, "manual_timeout", session)
+                    dispatch(Event.Cancel)
+                }
+            }.also { handler.postDelayed(it, timeoutMs) }
+        }
         WakeHaptics.play(appContext)
         presenter?.show(session)
     }
@@ -423,26 +442,27 @@ object VoiceController {
     }
 
     private fun startListen(session: Int, timeoutMs: Long) {
+        val generation = ++listenGeneration
         diagnostic(Stage.IAT, "begin", session)
-        _panel.update { it?.copy(phase = PanelState.Phase.LISTENING, text = "") }
+        _panel.update { it?.copy(phase = PanelState.Phase.LISTENING, text = "", error = null, pending = false, answer = null) }
         iat = XfIatClient(http, config, object : XfIatClient.Listener {
             override fun onPartial(text: String) {
-                handler.post { dispatch(Event.Partial(session, text)) }
+                handler.post { if (listenGeneration == generation) dispatch(Event.Partial(session, text)) }
             }
 
             override fun onFinal(text: String) {
-                handler.post { dispatch(Event.Final(session, text)) }
+                handler.post { if (listenGeneration == generation) dispatch(Event.Final(session, text)) }
             }
 
             override fun onError(message: String) {
-                handler.post { dispatch(Event.ListenError(session, message)) }
+                handler.post { if (listenGeneration == generation) dispatch(Event.ListenError(session, message)) }
             }
         }).also { it.start() }
-        handler.postDelayed({ dispatch(Event.ListenTimeout(session)) }, timeoutMs)
+        handler.postDelayed({ if (listenGeneration == generation) dispatch(Event.ListenTimeout(session)) }, timeoutMs)
         // 一直没开口就提前结束，不必等满最长时长
         handler.postDelayed({
             val panel = _panel.value
-            if (panel?.session == session && panel.phase == PanelState.Phase.LISTENING && panel.text.isBlank()) {
+            if (listenGeneration == generation && !manualSession && panel?.session == session && panel.phase == PanelState.Phase.LISTENING && panel.text.isBlank()) {
                 dispatch(Event.ListenTimeout(session))
             }
         }, NO_SPEECH_TIMEOUT_MS)
@@ -450,12 +470,14 @@ object VoiceController {
 
     private fun endListenInput() {
         val session = (machine.state as? VoiceStateMachine.State.Listening)?.session ?: return
+        val generation = listenGeneration
         iat?.endInput()
         // 兜底：服务端迟迟不返回最终结果
-        handler.postDelayed({ dispatch(Event.ListenError(session, "听写超时")) }, FINAL_WAIT_MS)
+        handler.postDelayed({ if (listenGeneration == generation) dispatch(Event.ListenError(session, "听写超时")) }, FINAL_WAIT_MS)
     }
 
     private fun stopListen() {
+        listenGeneration++
         reply?.stop()
         iat?.cancel()
         iat = null
@@ -475,9 +497,10 @@ object VoiceController {
             closePanelLater(session, PANEL_LINGER_MS)
             return
         }
+        val generation = listenGeneration
         val responded = AtomicBoolean(false)
         val respond: (VoiceAnswer) -> Unit = { answer ->
-            if (responded.compareAndSet(false, true)) handler.post { onAnswer(session, answer) }
+            if (responded.compareAndSet(false, true)) handler.post { if (listenGeneration == generation) onAnswer(session, answer) }
         }
         try {
             diagnostic(Stage.ASSISTANT, "request", session)
@@ -493,6 +516,7 @@ object VoiceController {
 
     /** 浮层显示回复，按需延迟执行动作；浮层已关闭或换成新一轮时丢弃。 */
     private fun onAnswer(session: Int, answer: VoiceAnswer) {
+        val generation = listenGeneration
         val panel = _panel.value
         if (panel == null || panel.session != session || panel.phase != PanelState.Phase.DONE) {
             diagnostic(Stage.ASSISTANT, "stale_answer", session)
@@ -506,15 +530,15 @@ object VoiceController {
         val action = answer.action
         if (action != null) {
             handler.postDelayed({
-                if (_panel.value?.session != session) {
+                if (listenGeneration != generation || _panel.value?.session != session) {
                     diagnostic(Stage.ACTION, "cancelled", session)
                     Timber.i("Action cancelled by user: %s", answer.text)
                     return@postDelayed
                 }
                 mainHandler.post {
-                    if (_panel.value?.session != session) return@post
+                    if (_panel.value != panel.copy(pending = false, answer = answer.text.ifBlank { null })) return@post
                     if (!answer.isValid()) {
-                        handler.post { discardInvalidAnswer(session) }
+                        handler.post { if (listenGeneration == generation) discardInvalidAnswer(session) }
                         return@post
                     }
                     if (!StartupPermissions.ready(appContext)) {
@@ -528,7 +552,7 @@ object VoiceController {
                             diagnostic(Stage.ACTION, "failure", session)
                             Timber.e(it, "Voice action failed")
                         }
-                    handler.post { if (_panel.value?.session == session) _panel.value = null }
+                    handler.post { if (listenGeneration == generation && _panel.value?.session == session) completeSegment(session) }
                 }
             }, answer.actionDelayMs)
         } else {
@@ -543,13 +567,21 @@ object VoiceController {
         closePanelLater(session, PANEL_LINGER_MS)
     }
 
-    /** 一段时间后收起浮层（期间如果又被唤醒，会换成新一轮，不受影响）。 */
+    /** 语音模式结束整轮；手动模式只结束当前句，继续听下一句。 */
+    private fun completeSegment(session: Int?) {
+        if (session == null || _panel.value?.session != session) return
+        queryHandler.cancelPending()
+        if (manualSession) dispatch(Event.ResumeListen(session)) else dispatch(Event.Cancel)
+    }
+
+    /** 延迟必须绑定当前句，不能结束手动模式的后续句子。 */
     private fun closePanelLater(session: Int?, delayMs: Long) {
+        val generation = listenGeneration
         handler.postDelayed({
-            if (_panel.value?.session == session) {
+            if (listenGeneration == generation && _panel.value?.session == session) {
                 queryHandler.cancelPending()
                 diagnostic(Stage.SESSION, if (_panel.value?.pending == true) "answer_timeout" else "panel_closed", session)
-                _panel.value = null
+                completeSegment(session)
             }
         }, delayMs)
     }
@@ -609,3 +641,4 @@ object VoiceController {
     private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
 }
+

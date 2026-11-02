@@ -47,6 +47,9 @@ class SettingsActivity : AppHostActivity() {
         findViewById<MaterialButton>(R.id.home_url_settings).setOnClickListener {
             HomePageSettingsDialog.show(this) { refreshHomeUrl() }
         }
+        findViewById<MaterialButton>(R.id.manual_voice_timeout).setOnClickListener {
+            com.fuji.xiaoji.voice.ManualVoiceSettings.showDialog(this)
+        }
         serviceStatus = findViewById(R.id.service_status)
         permissionStatus = findViewById(R.id.permission_status)
         toggleService = findViewById(R.id.toggle_service)
@@ -156,3 +159,4 @@ class SettingsActivity : AppHostActivity() {
         }
     }
 }
+

@@ -10,6 +10,7 @@ import com.fuji.foundation.permission.checklist.PermissionChecklist
 import com.fuji.foundation.permission.checklist.PermissionRequirement
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.service.KeepAliveNotification
+import com.fuji.xiaoji.location.LocationSamplingService
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.voice.VoiceController
 
@@ -20,6 +21,9 @@ object StartupPermissions {
             PermissionAccess.Runtime(Manifest.permission.RECORD_AUDIO)),
         PermissionRequirement("camera", "相机", "用于相机相关功能，是本版本启动的必需权限。海康设备连接与取流仍需单独验证。",
             PermissionAccess.Runtime(Manifest.permission.CAMERA)),
+        PermissionRequirement("location", "行车定位", "允许后，常驻服务每 5 秒采集经纬度和速度并保存在本机。建议选择精确位置，以获取 GPS 车速。",
+            PermissionAccess.Runtime(Manifest.permission.ACCESS_COARSE_LOCATION,
+                additionalPermissions = listOf(Manifest.permission.ACCESS_FINE_LOCATION)), required = false),
         PermissionRequirement("notification", "允许通知", "展示语音运行状态；开机自动恢复失败时，可点击通知打开小集。请开启通知总开关和常驻服务通知。",
             PermissionAccess.Background(BackgroundPermission.NOTIFICATION, listOf(KeepAliveNotification.CHANNEL_ID))),
         PermissionRequirement("battery_optimization", "忽略系统电池优化", "减少系统省电策略对后台运行的影响，此设置与厂商后台高耗电分开。",
@@ -42,6 +46,7 @@ object StartupPermissions {
     fun requireReady(activity: Activity): Boolean {
         if (ready(activity)) return true
         VoiceController.stop()
+        LocationSamplingService.stop(activity)
         KeepAlive.stop(activity, XiaojiService::class.java)
         activity.startActivity(Intent(activity, StartupPermissionActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))

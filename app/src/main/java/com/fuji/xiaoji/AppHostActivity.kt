@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import com.fuji.xiaoji.permission.PermissionGuardActivity
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.update.UpdateManager
+import com.fuji.xiaoji.location.LocationSamplingService
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.service.BootVoiceRecoveryPolicy
 import com.fuji.xiaoji.voice.VoiceController
@@ -51,6 +52,7 @@ abstract class AppHostActivity : PermissionGuardActivity() {
             Timber.i("BootVoiceRecovery home_start_cancelled")
             return
         }
+        if (pendingHomeStart || KeepAlive.isActive(this)) LocationSamplingService.startIfAllowed(this)
         if (pendingHomeStart) {
             pendingHomeStart = false
             KeepAlive.start(this, XiaojiService::class.java)

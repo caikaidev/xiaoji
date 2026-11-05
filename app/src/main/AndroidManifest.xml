@@ -15,6 +15,11 @@
     <!-- 权限为启动必需项，但不假定车机具备 Android 本机相机硬件。 -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
     <!-- 唤醒后的听写与回应播报走讯飞在线接口 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -98,6 +103,11 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|navigation"
             android:exported="false"
             android:theme="@style/Theme.Xiaoji.Camera" />
+
+        <service
+            android:name=".location.LocationSamplingService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <service
             android:name=".service.XiaojiService"

@@ -16,6 +16,7 @@ import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPreviewController
+import com.fuji.xiaoji.location.LocationSamplingService
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.websocket.WebSocketSettingsDialog
@@ -61,9 +62,11 @@ class SettingsActivity : AppHostActivity() {
 
         toggleService.setOnClickListener {
             if (KeepAlive.isRunning(this, XiaojiService::class.java)) {
+                LocationSamplingService.stop(this)
                 KeepAlive.stop(this, XiaojiService::class.java)
             } else if (StartupPermissions.requireReady(this)) {
                 KeepAlive.start(this, XiaojiService::class.java)
+                LocationSamplingService.startIfAllowed(this)
             }
             toggleService.postDelayed({ refresh() }, 300)
         }

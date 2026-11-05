@@ -40,7 +40,7 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
     private lateinit var continueButton: Button
     private val visited = mutableSetOf<String>()
     private var dialog: AlertDialog? = null
-    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refreshChecklist()
     }
 
@@ -119,7 +119,8 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
         if (runtime != null && ContextCompat.checkSelfPermission(this, runtime) != PackageManager.PERMISSION_GRANTED &&
             (!PermissionChecklist.wasAsked(this, runtime) || shouldShowRequestPermissionRationale(runtime))) {
             PermissionChecklist.markAsked(this, runtime)
-            permissionLauncher.launch(runtime)
+            val additional = (item.access as? PermissionAccess.Runtime)?.additionalPermissions.orEmpty()
+            permissionLauncher.launch((listOf(runtime) + additional).toTypedArray())
             return
         }
         PermissionChecklist.confirm(this, item, false)

@@ -7,6 +7,7 @@ import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.service.KeepAliveNotification
 import com.fuji.xiaoji.MainActivity
 import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
+import com.fuji.xiaoji.location.LocationSamplingService
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.voice.VoiceController
 
@@ -16,6 +17,7 @@ class StartupPermissionActivity : PermissionChecklistActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         VoiceController.stop()
+        LocationSamplingService.stop(this)
         KeepAlive.stop(this, XiaojiService::class.java)
         KeepAliveNotification.ensureChannel(this)
     }

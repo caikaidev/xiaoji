@@ -11,7 +11,12 @@ import com.fuji.foundation.permission.BackgroundPermissions
 import com.fuji.foundation.permission.PermissionState
 
 sealed interface PermissionAccess {
-    data class Runtime(val permission: String, val minSdk: Int = 23) : PermissionAccess
+    /** 以 permission 判定授权；系统要求成组申请时，一并请求 additionalPermissions。 */
+    data class Runtime(
+        val permission: String,
+        val minSdk: Int = 23,
+        val additionalPermissions: List<String> = emptyList(),
+    ) : PermissionAccess
     data class Background(
         val permission: BackgroundPermission,
         val notificationChannels: List<String> = emptyList(),

@@ -19,6 +19,7 @@ import com.fuji.xiaoji.voice.ui.VoicePanelBinder
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.web.HomeBridge
 import com.fuji.xiaoji.web.bridge.HomeBridgeHost
 import com.fuji.xiaoji.web.HomePagePolicy
@@ -198,6 +199,12 @@ class MainActivity : AppHostActivity() {
                 }
                 launch { VoiceController.level.collect { binder?.level = it } }
             }
+        }
+    }
+
+    override fun onHomeForeground() {
+        if (!permissionGateBlocked && ::webView.isInitialized && !webDisposed) {
+            UpdateManager.checkAndPrompt(this)
         }
     }
 

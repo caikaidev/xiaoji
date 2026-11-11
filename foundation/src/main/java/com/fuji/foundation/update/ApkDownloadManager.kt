@@ -22,10 +22,38 @@ import java.io.File
 class ApkDownloadManager(context: Context) {
 
     private val context = context.applicationContext
-    private var downloadId: Long = -1
+    private val preferences = this.context.getSharedPreferences("foundation_update", Context.MODE_PRIVATE)
+    private val downloadId: Long
+        get() = preferences.getLong(KEY_DOWNLOAD_ID, -1)
+    private val tracker = ApkDownloadTracker(
+        readId = { downloadId },
+        writeId = { preferences.edit().putLong(KEY_DOWNLOAD_ID, it).apply() },
+        isActive = { id ->
+            downloadManager().query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                cursor.moveToFirst() && cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) in
+                    setOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
+            } ?: false
+        },
+    )
     private var receiver: BroadcastReceiver? = null
 
+    init {
+        if (downloadId >= 0) {
+            // 先注册再查询，覆盖进程恢复时下载恰好完成、广播已发出的情况。
+            registerReceiver()
+            handleComplete()
+        }
+    }
+
+    fun isDownloading(): Boolean = try {
+        tracker.isDownloading()
+    } catch (e: Exception) {
+        Timber.w(e, "无法查询 APK 下载状态，暂不重复下载")
+        true
+    }
+
     fun startDownload(url: String, title: String, description: String) {
+        if (isDownloading()) return
         try {
             apkFile().takeIf { it.exists() }?.delete()
             val request = DownloadManager.Request(Uri.parse(url))
@@ -37,10 +65,12 @@ class ApkDownloadManager(context: Context) {
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(true)
             registerReceiver()
-            downloadId = downloadManager().enqueue(request)
+            tracker.started(downloadManager().enqueue(request))
             Timber.i("APK download started: id=%d url=%s", downloadId, url)
             toast(context.getString(R.string.foundation_update_downloading))
+            handleComplete()
         } catch (e: Exception) {
+            unregisterReceiver()
             Timber.e(e, "Failed to start APK download")
             toast(context.getString(R.string.foundation_update_download_failed, e.message))
         }
@@ -76,16 +106,23 @@ class ApkDownloadManager(context: Context) {
     }
 
     private fun handleComplete() {
+        val completedId = downloadId
+        var terminal = false
         try {
-            downloadManager().query(DownloadManager.Query().setFilterById(downloadId))?.use { cursor ->
+            val cursor = downloadManager().query(DownloadManager.Query().setFilterById(completedId))
+            if (cursor == null) return
+            cursor.use {
                 if (!cursor.moveToFirst()) {
+                    terminal = true
                     Timber.w("Download record not found: %d", downloadId)
                     return
                 }
                 val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    terminal = true
                     install()
-                } else {
+                } else if (status == DownloadManager.STATUS_FAILED) {
+                    terminal = true
                     val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
                     Timber.w("Download failed: status=%d reason=%d", status, reason)
                     toast(context.getString(R.string.foundation_update_download_failed_generic))
@@ -94,7 +131,11 @@ class ApkDownloadManager(context: Context) {
         } catch (e: Exception) {
             Timber.e(e, "Error handling download completion")
         } finally {
-            unregisterReceiver()
+            // 仍在排队、下载、暂停或查询失败时继续监听，不能丢掉有效任务。
+            if (terminal) {
+                tracker.finished(completedId)
+                unregisterReceiver()
+            }
         }
     }
 
@@ -137,6 +178,7 @@ class ApkDownloadManager(context: Context) {
     }
 
     private companion object {
+        const val KEY_DOWNLOAD_ID = "apk_download_id"
         const val APK_FILE_NAME = "app_update.apk"
         const val APK_MIME = "application/vnd.android.package-archive"
     }

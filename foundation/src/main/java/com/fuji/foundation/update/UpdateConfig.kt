@@ -16,6 +16,8 @@ import androidx.annotation.RawRes
  * @param allowUrlOverride 是否允许在 App 内修改检测地址（见 [UpdateManager.showUrlSettingsDialog] / [UpdateManager.setUpdateUrl]）
  * @param deviceIdProvider 当前设备标识，用于匹配 update.json 中的 `deviceList` 白名单
  * @param alertSoundRes 发现新版本时循环播放的提示音（raw 资源），0 表示不播放
+ * @param infoProvider 宿主自定义获取协议，在 IO 线程执行；参数为生效地址，返回 null 表示暂无升级。
+ * 未配置时沿用 GET 静态 JSON。
  */
 data class UpdateConfig(
     val defaultUrl: String = "",
@@ -23,6 +25,7 @@ data class UpdateConfig(
     val allowUrlOverride: Boolean = true,
     val deviceIdProvider: (Context) -> String = DeviceIds::androidId,
     @RawRes val alertSoundRes: Int = 0,
+    val infoProvider: (suspend (String) -> UpdateInfo?)? = null,
 )
 
 object DeviceIds {

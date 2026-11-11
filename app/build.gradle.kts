@@ -30,7 +30,7 @@ val localProperties = Properties().apply {
 
 /**
  * 读取构建配置，优先级：-P 命令行参数 / gradle.properties > local.properties > 环境变量 > 默认值。
- * 例：`./gradlew assembleRelease -Pxiaoji.updateUrl.release=https://.../update.json`
+ * 例：`./gradlew assembleRelease -Pxiaoji.updateUrl.release=https://example.com/app-api/app/version`
  */
 fun buildValue(key: String, default: String = ""): String =
     providers.gradleProperty(key).orNull
@@ -112,7 +112,7 @@ android {
 
     buildTypes {
         debug {
-            // 检查更新地址由构建时注入（key: xiaoji.updateUrl.debug），留空则需在 App 内「更新地址」中配置
+            // 升级接口地址可由构建时覆盖，留空则使用业务服务器 /app-api/app/version。
             buildConfigField("String", "UPDATE_URL", "\"${buildValue("xiaoji.updateUrl.debug")}\"")
         }
         release {

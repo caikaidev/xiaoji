@@ -9,7 +9,6 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.fuji.xiaoji.permission.PermissionGuardActivity
 import com.fuji.foundation.service.KeepAlive
-import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.location.LocationSamplingService
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.service.BootVoiceRecoveryPolicy
@@ -25,11 +24,12 @@ abstract class AppHostActivity : PermissionGuardActivity() {
     }
 
     private var pendingHomeStart = false
-    private var checkUpdateOnStart = false
+    private var requestCallOnStart = false
+    private var waitingForCallPrompt = false
 
     protected fun startHomeServices(savedInstanceState: Bundle?) {
         pendingHomeStart = true
-        checkUpdateOnStart = savedInstanceState == null
+        requestCallOnStart = savedInstanceState == null
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -45,10 +45,12 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         val automaticRecovery = intent.getBooleanExtra(
             BootVoiceRecoveryPolicy.EXTRA_AUTOMATIC_BOOT_RECOVERY, false,
         )
+        // 自动恢复仅影响本次前台切换，之后从最近任务或设置返回时仍要检测升级。
+        intent.removeExtra(BootVoiceRecoveryPolicy.EXTRA_AUTOMATIC_BOOT_RECOVERY)
         if (automaticRecovery && (!KeepAlive.isActive(this) || !KeepAlive.isRestoreOnBootEnabled(this))) {
             // 自动请求排队期间可能已被用户停用；不能借首页启动重新置 active=true。
             pendingHomeStart = false
-            checkUpdateOnStart = false
+            requestCallOnStart = false
             Timber.i("BootVoiceRecovery home_start_cancelled")
             return
         }
@@ -57,7 +59,14 @@ abstract class AppHostActivity : PermissionGuardActivity() {
             pendingHomeStart = false
             KeepAlive.start(this, XiaojiService::class.java)
             // 开机恢复不弹电话/通讯录或更新确认，避免引入另一道无关的手动操作。
-            if (checkUpdateOnStart && !automaticRecovery) requestCallIfNeeded { UpdateManager.checkAndPrompt(this) }
+            if (requestCallOnStart && !automaticRecovery) {
+                waitingForCallPrompt = true
+                requestCallIfNeeded {
+                    waitingForCallPrompt = false
+                    if (!isFinishing && !isDestroyed) onHomeForeground()
+                }
+                return
+            }
         } else if (KeepAlive.isActive(this) && KeepAlive.isRunning(this, XiaojiService::class.java) &&
             VoiceController.state.value.status in setOf(
                 VoiceController.Status.NO_PERMISSION, VoiceController.Status.NO_MIC_ACCESS,
@@ -65,7 +74,11 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         ) {
             KeepAlive.start(this, XiaojiService::class.java)
         }
+        if (!automaticRecovery && !waitingForCallPrompt) onHomeForeground()
     }
+
+    /** 首页每次恢复前台时调用；首次启动等待电话权限说明关闭，开机自动恢复不打断用户。 */
+    protected open fun onHomeForeground() = Unit
 
     private fun missingCallPermissions() = CALL_PERMISSIONS.filter {
         ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED

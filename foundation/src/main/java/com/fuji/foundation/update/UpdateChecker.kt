@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.pm.PackageInfoCompat
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -11,7 +12,7 @@ import timber.log.Timber
 import java.util.concurrent.TimeUnit
 
 /**
- * 拉取 update.json 并判断是否需要升级（迁移自 DuShan UpdateChecker）。
+ * 获取宿主提供的升级信息或静态 JSON，并判断是否需要升级。
  */
 class UpdateChecker(
     private val context: Context,
@@ -27,12 +28,19 @@ class UpdateChecker(
         }
         try {
             Timber.d("Checking update from %s", url)
-            val info = fetch(url) ?: return@withContext UpdateResult.Error("无法获取更新信息")
+            val provider = config.infoProvider
+            val info = if (provider != null) {
+                provider(url) ?: return@withContext UpdateResult.NoUpdate("暂无可用升级")
+            } else {
+                fetch(url) ?: return@withContext UpdateResult.Error("无法获取更新信息")
+            }
             val current = currentVersionCode()
             val deviceId = runCatching { config.deviceIdProvider(context) }.getOrNull()
             val result = UpdateDecider.decide(info, current, deviceId)
             Timber.i("Update check: current=%d remote=%s device=%s -> %s", current, info.versionCode, deviceId, result)
             result
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.w(e, "Update check failed")
             UpdateResult.Error(e.message ?: "检查更新失败")

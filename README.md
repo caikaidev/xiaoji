@@ -43,10 +43,13 @@ Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 
 ### 3. 检查更新（`update/`）
 - 检测地址完全由宿主注入，foundation 不内置任何地址。生效优先级：App 内手动修改（`allowUrlOverride = true`）> `UpdateConfig.urlProvider` > `UpdateConfig.defaultUrl`。
-  - 构建时注入：小集通过 `xiaoji.updateUrl.debug / xiaoji.updateUrl.release` 写入 `BuildConfig.UPDATE_URL`，可放在 `gradle.properties`、`local.properties`、`-P` 参数或环境变量 `XIAOJI_UPDATEURL_RELEASE`。
+  - 小集默认使用 `HTTP_URL + /app-api/app/version`，POST JSON `{type:"app", equipCode, timestamp, version, versionCode}`，时间戳为毫秒；从 `{code:0,data:{...}}` 读取版本信息，`data:null` 表示暂无升级。`equipCode` 使用 ANDROID_ID。
+  - 构建时覆盖完整接口地址：`xiaoji.updateUrl.debug / xiaoji.updateUrl.release` 写入 `BuildConfig.UPDATE_URL`，可放在 `gradle.properties`、`local.properties`、`-P` 参数或环境变量 `XIAOJI_UPDATEURL_RELEASE`。
   - 运行时注入：`UpdateConfig(urlProvider = { ctx -> ... })` 动态计算；或随时调用 `UpdateManager.configure(newConfig)` 替换整份配置、`UpdateManager.setUpdateUrl(ctx, url)` 持久化覆盖地址（传空串恢复注入值）、`UpdateManager.currentUrl(ctx)` 查看当前地址。
   - `UpdateManager.showUrlSettingsDialog` 提供现成的修改对话框，留空恢复注入值。
 - `UpdateManager.checkAndPrompt(activity, silent)`：检测 → 弹窗 → DownloadManager 下载 → 安装（Android 8+ 自动引导"安装未知应用"授权）。
+- 首页每次恢复前台静默检查（保留开机自动恢复不弹确认的行为）；检查中、已有升级弹窗或 APK 排队/下载/暂停时跳过重复提示。下载任务号持久化，进程重建后仍查询系统下载状态；失败或完成后可再次检查。
+- `UpdateConfig.infoProvider` 可由宿主注入获取协议；未注入时 foundation 沿用 GET 静态 JSON。小集兼容正常 `deviceList` 和接口示例中拆分的数组字符串。
 - 白名单：`update.json` 的 `deviceList`，与 `UpdateConfig.deviceIdProvider`（默认 ANDROID_ID）匹配；为空表示全量，支持 `TEST-*` 前缀规则。
 - `minSupport`：当前版本低于它时强制升级，弹窗不可取消。
 - 可选 `alertSoundRes`：发现新版本时循环播放提示音（DuShan 行为）。
@@ -103,7 +106,7 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 ## 构建
 - `./gradlew assembleDebug`
 - `./gradlew test`
-- 检查更新地址通过 `xiaoji.updateUrl.debug / xiaoji.updateUrl.release` 注入（见 `gradle.properties` 中的示例），未配置时为空，需在 App 内设置。
+- 升级接口默认使用业务服务器的 `/app-api/app/version`，可通过 `xiaoji.updateUrl.debug / xiaoji.updateUrl.release` 或 App 内「更新地址」覆盖完整地址。
 - release 签名从环境变量 `SIGNING_KEYSTORE_PATH / SIGNING_KEYSTORE_PASSWORD / SIGNING_KEY_ALIAS / SIGNING_KEY_PASSWORD` 读取；本地未配置时自动回退 debug 签名。
 - APK 命名为 `xiaoji-v{versionName}-{yyyyMMdd-HHmm}.apk`（如 `xiaoji-v0.0.1-20261018-1630.apk`，debug 包追加 `-debug`），AAB 同名，release 开启 R8 混淆与资源压缩。
 

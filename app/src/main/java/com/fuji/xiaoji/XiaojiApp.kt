@@ -5,6 +5,8 @@ import android.os.Build
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.FoundationConfig
 import com.fuji.foundation.update.UpdateConfig
+import com.fuji.foundation.update.DeviceIds
+import com.fuji.xiaoji.update.ServerVersionClient
 import com.fuji.xiaoji.websocket.ServerVoiceHandler
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
 import com.fuji.xiaoji.voice.VoiceController
@@ -14,17 +16,21 @@ import timber.log.Timber
 class XiaojiApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        val versionClient = ServerVersionClient()
         Foundation.init(
             this,
             FoundationConfig(
                 debug = BuildConfig.DEBUG,
                 logFilePrefix = "xiaoji",
                 update = UpdateConfig(
-                    // 构建时注入，见 app/build.gradle.kts 中的 xiaoji.updateUrl.*
-                    defaultUrl = BuildConfig.UPDATE_URL,
-                    // 如需运行时切换地址（渠道 / 环境 / 租户），可提供 urlProvider，
-                    // 或在任意时机调用 UpdateManager.configure(...) / UpdateManager.setUpdateUrl(...)
-                    // 白名单匹配用的设备标识默认 ANDROID_ID；如有业务设备号可通过 deviceIdProvider 替换
+                    // 可通过构建配置或设置页覆盖完整接口地址。
+                    defaultUrl = BuildConfig.UPDATE_URL.ifBlank {
+                        BuildConfig.HTTP_URL.trimEnd('/') + "/app-api/app/version"
+                    },
+                    infoProvider = { url ->
+                        versionClient.check(url, DeviceIds.androidId(this), BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE.toLong())
+                    },
                 ),
             )
         )

@@ -7,10 +7,12 @@ import androidx.appcompat.app.AlertDialog
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.R
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import timber.log.Timber
 
 /**
@@ -24,6 +26,12 @@ import timber.log.Timber
  * ```
  */
 object UpdateManager {
+    private var promptJob: Job? = null
+    private var updateDialog: AlertDialog? = null
+    private var apkDownloads: ApkDownloadManager? = null
+
+    private fun downloads(context: Context): ApkDownloadManager =
+        apkDownloads ?: ApkDownloadManager(context).also { apkDownloads = it }
 
     /**
      * 运行时设置或替换更新配置（如登录后按租户切换检测地址），传 null 关闭检查更新。
@@ -62,8 +70,15 @@ object UpdateManager {
         config: UpdateConfig? = Foundation.updateConfig,
     ) {
         config ?: return
-        activity.lifecycleScope.launch {
-            when (val result = check(activity, config)) {
+        if (activity.isFinishing || activity.isDestroyed || promptJob?.isActive == true ||
+            updateDialog?.isShowing == true || downloads(activity).isDownloading()) return
+        promptJob = activity.lifecycleScope.launch {
+            val result = check(activity, config)
+            // 后台返回结果不弹窗，释放本次检查；下次前台重新检测，也不阻塞其他页面手动检查。
+            if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+                activity.isFinishing || activity.isDestroyed || downloads(activity).isDownloading() ||
+                updateDialog?.isShowing == true) return@launch
+            when (result) {
                 is UpdateResult.UpdateAvailable -> showUpdateDialog(activity, config, result)
                 is UpdateResult.NoUpdate -> if (!silent) {
                     Toast.makeText(activity, R.string.foundation_update_no_update, Toast.LENGTH_SHORT).show()
@@ -111,13 +126,17 @@ object UpdateManager {
         config: UpdateConfig,
         result: UpdateResult.UpdateAvailable,
     ) {
-        if (activity.isFinishing || activity.isDestroyed) return
+        if (activity.isFinishing || activity.isDestroyed || updateDialog?.isShowing == true ||
+            downloads(activity).isDownloading()) return
         val info = result.info
         val alert = UpdateAlertPlayer(activity.applicationContext, config.alertSoundRes)
         alert.start()
         // 页面销毁时停止提示音，避免泄漏
         val observer = object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) = alert.stop()
+            override fun onDestroy(owner: LifecycleOwner) {
+                updateDialog?.dismiss()
+                alert.stop()
+            }
         }
         activity.lifecycle.addObserver(observer)
 
@@ -135,21 +154,20 @@ object UpdateManager {
             .setCancelable(!result.force)
             .setPositiveButton(R.string.foundation_update_download) { _, _ ->
                 alert.stop()
-                ApkDownloadManager(activity).startDownload(
+                downloads(activity).startDownload(
                     url = info.url.orEmpty(),
                     title = activity.getString(R.string.foundation_update_download_title),
                     description = activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty())
                 )
             }
             .setOnDismissListener {
-                if (!result.force) {
-                    alert.stop()
-                }
+                updateDialog = null
+                alert.stop()
                 activity.lifecycle.removeObserver(observer)
             }
         if (!result.force) {
             builder.setNegativeButton(R.string.foundation_update_later, null)
         }
-        builder.show()
+        updateDialog = builder.show()
     }
 }

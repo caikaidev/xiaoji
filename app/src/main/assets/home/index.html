@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'none'; child-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-    <title>Xiaoji</title>
+    <title>小集联调台</title>
     <link rel="stylesheet" href="mock.css">
     <script src="xiaoji-bridge.js" defer></script>
     <script src="mock.js" defer></script>
@@ -12,10 +12,50 @@
 <body>
     <main>
         <span class="badge">本地 Mock</span>
-        <h1>Xiaoji</h1>
-        <p>当前页面为 App 内置的本地 Mock 首页，用于验证 H5 加载与原生页面跳转。</p>
+        <h1>小集联调台</h1>
+        <p>用于查看真实连接、模拟下发消息和测试识别结果上报。仅在 App 内置页面中可用。</p>
         <button id="open-settings" type="button">打开设置</button>
         <button id="ping-h5" type="button">双向通信测试</button>
+        <section aria-labelledby="connection-title">
+            <h2 id="connection-title">常驻 WS 连接</h2>
+            <p id="ws-summary" role="status" aria-live="polite">等待原生连接状态…</p>
+            <p class="hint">由原生常驻服务维护，与语音唤起无关。此页面不会另建 WS 连接。</p>
+            <dl id="ws-details"></dl>
+            <button id="ws-refresh" type="button">刷新状态</button>
+        </section>
+        <section aria-labelledby="simulate-title">
+            <h2 id="simulate-title">模拟 WS 下发</h2>
+            <p class="hint">本地注入，不发送到服务器。本地模拟仅分类，不播放、不执行。真实 WS 的 tts 指令已接入播报，其他模板仍待确认。</p>
+            <label for="ws-template">消息模板</label>
+            <select id="ws-template">
+                <option value="tts">app · 语音播报</option>
+                <option value="camera-open">app · 打开摄像头</option>
+                <option value="camera-close">app · 关闭摄像头</option>
+                <option value="open_app">app · 打开应用</option>
+                <option value="rec_sound">app · 语音识别</option>
+                <option value="h5">h5 · 验证忽略</option>
+                <option value="invalid">无效报文 · 验证诊断</option>
+            </select>
+            <label for="ws-json">下发 JSON（可编辑）</label>
+            <textarea id="ws-json" rows="12" maxlength="16000" spellcheck="false"></textarea>
+            <button id="ws-inject" type="button">注入本地模拟消息</button>
+            <pre id="ws-result" role="status" aria-live="polite">等待模拟消息</pre>
+        </section>
+        <section aria-labelledby="http-title">
+            <h2 id="http-title">HTTP 识别结果测试</h2>
+            <p id="http-endpoint" class="hint">等待读取 /stt 地址…</p>
+            <p class="hint">真实请求可能触发服务端下发。自动携带 type=app、当前设备 code、时间戳和版本；不会自动重发。</p>
+            <label for="stt-text">识别文本</label>
+            <textarea id="stt-text" rows="3" maxlength="4000">播报测试成功</textarea>
+            <button id="http-submit" type="button">发送真实 HTTP 请求</button>
+            <pre id="http-result" role="status" aria-live="polite">等待测试</pre>
+        </section>
+        <section aria-labelledby="downlink-title">
+            <h2 id="downlink-title">下发诊断记录</h2>
+            <p class="hint">标明真实 / 模拟来源，仅展示分类信息，不展示凭据或原始报文。最多保留 60 条。</p>
+            <button id="downlink-clear" type="button">清空页面记录</button>
+            <pre id="downlink-events" aria-live="polite">暂无下发消息</pre>
+        </section>
         <h2>摄像头接口</h2>
         <p class="hint">通道编号尚未绑定左 / 右 / 后方，请先核对设备映射。</p>
         <div class="actions">
@@ -34,7 +74,7 @@
         <p id="voice-state" role="status">等待语音唤醒</p>
         <button id="voice-cancel" type="button">取消本轮语音</button>
         <h2>原生事件</h2>
-        <p class="hint">可说“打开摄像头”“打开视频一”“关闭摄像头”；语音指令统一由 WS 服务器处理，页面仅展示状态。</p>
+        <p class="hint">可说“打开摄像头”“打开视频一”“关闭摄像头”；识别文本通过 HTTP 上报，指令经常驻 WS 下发；页面仅展示语音状态。</p>
         <pre id="events" aria-live="polite"></pre>
     </main>
 </body>

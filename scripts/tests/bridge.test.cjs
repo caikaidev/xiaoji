@@ -61,8 +61,8 @@ test('oversize payload is rejected before transport',async()=>{
 
 test('mock observes voice state without requesting or executing decisions', async () => {
  const handlers = new Map(), calls = [], events = new Map(), nodes = new Map();
- const document = {getElementById(id) {
-   if (!nodes.has(id)) nodes.set(id, {textContent:'', classList:{add(){},remove(){}},addEventListener(){}});
+ const document = {createElement(){return {textContent:''};},getElementById(id) {
+   if (!nodes.has(id)) nodes.set(id, {textContent:'', value:id === 'ws-template' ? 'tts' : '', dataset:{}, classList:{add(){},remove(){}}, addEventListener(){}, replaceChildren(){}, append(){}});
    return nodes.get(id);
  }};
  const bridge = {
@@ -77,5 +77,16 @@ test('mock observes voice state without requesting or executing decisions', asyn
  assert.equal(handlers.has('voice.handle'), false);
  events.get('voice.state')({active:true,answer:'你好，我在。'});
  assert.equal(nodes.get('voice-state').textContent, '你好，我在。');
- assert.deepEqual(calls, []);
+ assert.deepEqual(calls, ['debug.getState']);
+ events.get('debug.state')({status:'CONNECTED',description:'已连接',login:'登录成功',equipCode:'device',retryDelayMillis:0});
+ assert.match(nodes.get('ws-summary').textContent, /已连接/);
+ const receipt={id:1,atMillis:Date.now(),source:'真实 WS',type:'app',cmdType:'tts',chars:30,outcome:'待接入执行'};
+ events.get('debug.downlink')(receipt);
+ events.get('debug.downlink')(receipt);
+ assert.equal(nodes.get('downlink-events').textContent.split('\n').length, 1);
+ assert.match(nodes.get('downlink-events').textContent, /真实 WS.*未执行/);
+ events.get('debug.downlink')({...receipt, executed:true, outcome:'播放完成'});
+ assert.equal(nodes.get('downlink-events').textContent.split('\n').length, 1);
+ assert.match(nodes.get('downlink-events').textContent, /播放完成.*已执行/);
+ assert.deepEqual(calls, ['debug.getState']);
 });

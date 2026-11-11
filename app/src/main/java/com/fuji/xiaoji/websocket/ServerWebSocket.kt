@@ -258,29 +258,21 @@ object ServerWebSocket {
                     Timber.w("无法获取设备标识，暂停登录")
                     return@launch
                 }
-                while (running) {
-                    try {
-                        mutableLoginPhase.value = "正在登录"
-                        val token = withContext(Dispatchers.IO) {
-                            ServerLoginClient(loginClient).login(BuildConfig.HTTP_URL, equipCode)
-                        }
-                        val url = ServerLoginClient.authenticatedUrl(config.url, token, equipCode)
-                        mutableLoginPhase.value = "登录成功"
-                        manager.start(WebSocketConfig(url, config.enabled, config.allowInsecure, config.headers))
-                        Timber.i("登录成功，正在建立服务器连接")
-                        return@launch
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        mutableLoginPhase.value = if (error is LoginHttpException) "登录失败：HTTP ${error.statusCode}，5 秒后重试"
-                            else "登录失败：${error.javaClass.simpleName}，5 秒后重试"
-                        if (error is LoginHttpException) {
-                            Timber.w("服务器登录失败：HTTP %d，5 秒后重试", error.statusCode)
-                        } else {
-                            Timber.w("服务器登录失败：%s，5 秒后重试", error.javaClass.simpleName)
-                        }
-                        delay(5_000)
+                retryLogin(onFailure = { error, attempt, retry ->
+                    val reason = if (error is LoginHttpException) "HTTP ${error.statusCode}"
+                        else error.javaClass.simpleName
+                    mutableLoginPhase.value = if (retry) "登录失败（$attempt/10）：$reason，5 秒后重试"
+                        else "登录连续失败 10 次，已暂停，请检查网络后点击重连（$reason）"
+                    Timber.w("服务器%s", mutableLoginPhase.value)
+                }) { attempt ->
+                    mutableLoginPhase.value = "正在登录（$attempt/10）"
+                    val token = withContext(Dispatchers.IO) {
+                        ServerLoginClient(loginClient).login(BuildConfig.HTTP_URL, equipCode)
                     }
+                    val url = ServerLoginClient.authenticatedUrl(config.url, token, equipCode)
+                    mutableLoginPhase.value = "登录成功"
+                    manager.start(WebSocketConfig(url, config.enabled, config.allowInsecure, config.headers))
+                    Timber.i("登录成功，正在建立服务器连接")
                 }
             }
         } else {
@@ -341,7 +333,7 @@ object ServerWebSocket {
 
     fun statusText(value: WebSocketState = state.value): String {
         val label = when (value.status) {
-            WebSocketStatus.STOPPED -> "服务未启动"
+            WebSocketStatus.STOPPED -> if (running) mutableLoginPhase.value else "服务未启动"
             WebSocketStatus.DISABLED -> "已关闭"
             WebSocketStatus.NOT_CONFIGURED -> "未配置地址"
             WebSocketStatus.WAITING_NETWORK -> "等待网络"

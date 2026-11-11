@@ -103,8 +103,10 @@ class SettingsActivity : AppHostActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                ServerWebSocket.state.collect { state ->
-                    findViewById<TextView>(R.id.websocket_status).text = ServerWebSocket.statusText(state)
+                kotlinx.coroutines.flow.combine(ServerWebSocket.state, ServerWebSocket.loginPhase) { state, _ ->
+                    ServerWebSocket.statusText(state)
+                }.collect { status ->
+                    findViewById<TextView>(R.id.websocket_status).text = status
                 }
             }
         }

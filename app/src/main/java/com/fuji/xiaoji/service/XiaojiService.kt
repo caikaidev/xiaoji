@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import com.fuji.foundation.service.KeepAliveNotification
 import com.fuji.foundation.service.KeepAliveService
 import com.fuji.xiaoji.websocket.ServerWebSocket
+import com.fuji.xiaoji.diagnostics.ServerLogUpload
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.voice.VoiceController
@@ -33,11 +34,13 @@ class XiaojiService : KeepAliveService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var recoveryPrompt: VoiceRecoveryPrompt
+    private lateinit var logUpload: ServerLogUpload
     private var backgroundRestore = false
 
     override fun onCreate() {
         super.onCreate()
         recoveryPrompt = VoiceRecoveryPrompt(this)
+        logUpload = ServerLogUpload(this, scope)
         scope.launch {
             VoiceController.state.map { it.status to it.audioReady }.distinctUntilChanged().collect {
                 refreshNotification()
@@ -91,17 +94,20 @@ class XiaojiService : KeepAliveService() {
         Timber.d("XiaojiService running (source=%s, micAllowed=%s)", source, micAllowed)
         recoveryPrompt.onServiceStarted(source, micAllowed)
         ServerWebSocket.start(this)
+        logUpload.start()
         VoiceController.start(this, micAllowed)
         updateRecoveryPrompt()
     }
 
     override fun onKeepAliveStop() {
         recoveryPrompt.stop()
+        logUpload.stop()
         ServerWebSocket.stop()
         VoiceController.stop()
     }
 
     override fun onDestroy() {
+        logUpload.stop()
         scope.cancel()
         recoveryPrompt.close()
         ServerWebSocket.stop()

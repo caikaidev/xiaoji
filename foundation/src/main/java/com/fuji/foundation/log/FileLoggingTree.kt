@@ -84,6 +84,13 @@ class FileLoggingTree(
             ?.map { it.second }
             .orEmpty()
 
+    /** 后台线程调用。只在写队列中刷新并固定句柄及长度，调用方须关闭快照。 */
+    fun captureSnapshot(): LogSnapshot? = executor.submit<LogSnapshot?> {
+        writer?.flush()
+        val files = logFiles()
+        if (files.isEmpty()) null else LogSnapshot.capture(files)
+    }.get()
+
     private fun writerFor(date: LocalDate): BufferedWriter {
         val existing = writer
         if (existing != null && date == currentDate) {

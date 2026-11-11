@@ -1,9 +1,8 @@
 package com.fuji.xiaoji.location
 
-import okhttp3.MediaType.Companion.toMediaType
+import com.fuji.xiaoji.websocket.ServerPacketCodec
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.IOException
@@ -14,7 +13,9 @@ import kotlin.math.roundToInt
 /** 定位使用 JSON 上报；阻塞调用须在上传线程执行，日志不记录具体位置。 */
 internal class ServerBdsClient(private val client: OkHttpClient = OkHttpClient.Builder()
     .retryOnConnectionFailure(false).followRedirects(false)
-    .callTimeout(15, TimeUnit.SECONDS).build()) {
+    .callTimeout(15, TimeUnit.SECONDS).build(),
+    private val codec: ServerPacketCodec = ServerPacketCodec.http(),
+) {
 
     fun submit(baseUrl: String, equipCode: String, version: String, sample: PendingLocation): Boolean {
         if (equipCode.isBlank()) return false
@@ -27,10 +28,10 @@ internal class ServerBdsClient(private val client: OkHttpClient = OkHttpClient.B
             .put("latWgs", round(sample.latitude * 1_000_000) / 1_000_000)
             .put("speed", speed)
         val request = Request.Builder().url(baseUrl.trimEnd('/') + "/app-api/app/bds")
-            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            .post(codec.body(body.toString())).build()
         return try {
             client.newCall(request).execute().use { response ->
-                val result = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+                val result = runCatching { JSONObject(codec.read(response.body)) }.getOrNull()
                 val code = result?.opt("code") as? Number
                 val successful = response.isSuccessful && code?.toDouble() == 0.0
                 if (!successful) Timber.tag("HttpBds").w("定位上传未确认：HTTP %d，code=%s", response.code, code)

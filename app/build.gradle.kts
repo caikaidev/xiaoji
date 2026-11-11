@@ -66,6 +66,13 @@ android {
         buildConfigField("String", "HOME_ALLOWED_HOSTS", quotedBuildValue("xiaoji.home.allowedHosts"))
 
         // 业务服务器默认地址；WebSocket 地址可在设置页覆盖。
+        // HTTP 使用明文 JSON，WS 业务报文固定 SM4；密钥仅由本机或 CI 注入。
+        buildConfigField("String", "SM4_KEY", quotedBuildValue("xiaoji.sm4.key"))
+        buildConfigField("boolean", "WS_REQUEST_CORRELATION", buildValue("xiaoji.ws.requestCorrelation", "false"))
+        buildConfigField("boolean", "WS_COMMAND_ACK", buildValue("xiaoji.ws.commandAck", "false"))
+        buildConfigField("String", "CAMERA_LEFT", quotedBuildValue("xiaoji.camera.left"))
+        buildConfigField("String", "CAMERA_RIGHT", quotedBuildValue("xiaoji.camera.right"))
+        buildConfigField("String", "CAMERA_BEHIND", quotedBuildValue("xiaoji.camera.behind"))
         buildConfigField("String", "HTTP_URL", quotedBuildValue("xiaoji.http.url", "http://120.26.47.4:9611"))
         buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url", "ws://120.26.47.4:9611/app-api/app/ws"))
 
@@ -94,6 +101,8 @@ android {
         // 唤醒后的回应（讯飞在线合成）与听写（讯飞语音听写流式版）
         buildConfigField("String", "VOICE_REPLY_TEXT", "\"${buildValue("xiaoji.voice.replyText", "在的")}\"")
         buildConfigField("String", "VOICE_TTS_VOICE", "\"${buildValue("xiaoji.voice.ttsVoice", "xiaoyan")}\"")
+        // 填写已开通的超拟人发音人参数后启用新协议；留空沿用普通合成。
+        buildConfigField("String", "VOICE_SMART_TTS_VOICE", quotedBuildValue("xiaoji.voice.smartTtsVoice"))
         buildConfigField("int", "VOICE_IAT_VAD_EOS", buildValue("xiaoji.voice.iatVadEos", "1000"))
     }
 

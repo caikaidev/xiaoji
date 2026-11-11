@@ -25,7 +25,7 @@
         </section>
         <section aria-labelledby="simulate-title">
             <h2 id="simulate-title">模拟 WS 下发</h2>
-            <p class="hint">本地注入，不发送到服务器。本地模拟仅分类，不播放、不执行。真实 WS 的 tts 指令已接入播报，其他模板仍待确认。</p>
+            <p class="hint">本地注入，不发送到服务器。本地模拟仅分类，不播放、不执行。真实 WS 已接入播报、拨号盘、应用、网页和录音控制；摄像头方位需真机配置。</p>
             <label for="ws-template">消息模板</label>
             <select id="ws-template">
                 <option value="tts">app · 语音播报</option>
@@ -52,6 +52,7 @@
         </section>
         <section aria-labelledby="downlink-title">
             <h2 id="downlink-title">下发诊断记录</h2>
+            <pre id="request-events" aria-live="polite">暂无语音请求记录</pre>
             <p class="hint">标明真实 / 模拟来源，仅展示分类信息，不展示凭据或原始报文。最多保留 60 条。</p>
             <button id="downlink-clear" type="button">清空页面记录</button>
             <pre id="downlink-events" aria-live="polite">暂无下发消息</pre>

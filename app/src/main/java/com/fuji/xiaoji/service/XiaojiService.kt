@@ -36,11 +36,21 @@ class XiaojiService : KeepAliveService() {
     private lateinit var recoveryPrompt: VoiceRecoveryPrompt
     private lateinit var logUpload: ServerLogUpload
     private var backgroundRestore = false
+    private var businessStarted = false
+    private var microphoneAllowed = false
+    private var updateJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
         recoveryPrompt = VoiceRecoveryPrompt(this)
         logUpload = ServerLogUpload(this, scope)
+        scope.launch {
+            com.fuji.foundation.update.RequiredUpdate.required.collect { required ->
+                if (businessStarted) {
+                    if (required) VoiceController.stop() else VoiceController.start(this@XiaojiService, microphoneAllowed)
+                }
+            }
+        }
         scope.launch {
             VoiceController.state.map { it.status to it.audioReady }.distinctUntilChanged().collect {
                 refreshNotification()
@@ -95,11 +105,22 @@ class XiaojiService : KeepAliveService() {
         recoveryPrompt.onServiceStarted(source, micAllowed)
         ServerWebSocket.start(this)
         logUpload.start()
-        VoiceController.start(this, micAllowed)
+        if (updateJob?.isActive != true) updateJob = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(10 * 60 * 1000L)
+                com.fuji.foundation.update.UpdateManager.check(this@XiaojiService)
+            }
+        }
+        businessStarted = true
+        microphoneAllowed = micAllowed
+        if (!com.fuji.foundation.update.RequiredUpdate.required.value) VoiceController.start(this, micAllowed)
         updateRecoveryPrompt()
     }
 
     override fun onKeepAliveStop() {
+        businessStarted = false
+        updateJob?.cancel()
+        updateJob = null
         recoveryPrompt.stop()
         logUpload.stop()
         ServerWebSocket.stop()
@@ -107,6 +128,9 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onDestroy() {
+        businessStarted = false
+        updateJob?.cancel()
+        updateJob = null
         logUpload.stop()
         scope.cancel()
         recoveryPrompt.close()

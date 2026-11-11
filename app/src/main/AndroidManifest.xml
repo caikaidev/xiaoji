@@ -41,6 +41,11 @@
     <uses-sdk tools:overrideLibrary="com.hikauto.sdk" />
 
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+
         <!-- Android 11+ 包可见性：SDK 要 bindService 到海康本机服务，不声明会绑定失败 -->
         <package android:name="com.hikauto.device.server" />
         <package android:name="com.hikauto.record" />
@@ -85,6 +90,8 @@
             android:launchMode="singleTask"
             android:taskAffinity="com.fuji.xiaoji.voice"
             android:theme="@style/Theme.Xiaoji.VoicePanel" />
+
+        <activity android:name=".diagnostics.WsCommandTestActivity" android:exported="false" />
 
         <activity android:name=".permission.StartupPermissionActivity" android:exported="false" />
 

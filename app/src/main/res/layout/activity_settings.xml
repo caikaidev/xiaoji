@@ -216,6 +216,25 @@
             android:layout_height="wrap_content"
             android:text="WebSocket 设置" />
 
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/websocket_encryption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="WS 报文加密（SM4）" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="开启使用 SM4，关闭使用明文 JSON。切换后自动保存并重连；HTTP 接口始终使用明文 JSON。" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/websocket_command_test"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="WS 指令联调" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/websocket_reconnect"
             style="@style/Widget.MaterialComponents.Button.TextButton"

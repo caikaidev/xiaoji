@@ -1,10 +1,9 @@
 package com.fuji.xiaoji.update
 
+import com.fuji.xiaoji.websocket.ServerPacketCodec
 import com.fuji.foundation.update.UpdateInfo
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -16,6 +15,7 @@ internal class ServerVersionClient(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .callTimeout(15, TimeUnit.SECONDS).build(),
+    private val codec: ServerPacketCodec = ServerPacketCodec.http(),
 ) {
     fun check(url: String, equipCode: String, version: String, versionCode: Long): UpdateInfo? {
         require(equipCode.isNotBlank()) { "设备编号为空" }
@@ -23,11 +23,11 @@ internal class ServerVersionClient(
             .put("timestamp", System.currentTimeMillis()).put("version", version)
             .put("versionCode", versionCode)
         val request = Request.Builder().url(url).header("Cache-Control", "no-cache")
-            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            .post(codec.body(body.toString())).build()
         return client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("升级接口 HTTP ${response.code}")
             try {
-                val result = JSONObject(response.body?.string().orEmpty())
+                val result = JSONObject(codec.read(response.body))
                 val code = result.opt("code") as? Number
                 if (code?.toDouble() != 0.0) throw IOException("升级接口业务状态未成功")
                 if (!result.has("data")) throw IOException("升级接口缺少 data")

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:fitsSystemWindows="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="WS 指令联调" android:textAppearance="?attr/textAppearanceHeadline5" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/ws_test_back"
+            style="@style/Widget.MaterialComponents.Button.TextButton" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="返回设置" />
+        <TextView android:id="@+id/ws_test_connection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:accessibilityLiveRegion="polite" />
+        <TextView android:id="@+id/ws_test_info" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textIsSelectable="true" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:text="请求类型：app 测试本机原生指令；h5 对应接口截图，原生端不会执行 h5 类型的下发。" />
+        <RadioGroup android:id="@+id/ws_test_type" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:checkedButton="@id/ws_test_app">
+            <RadioButton android:id="@+id/ws_test_app" android:layout_width="wrap_content" android:layout_height="48dp" android:text="app" />
+            <RadioButton android:id="@+id/ws_test_h5" android:layout_width="wrap_content" android:layout_height="48dp" android:text="h5" />
+        </RadioGroup>
+        <EditText android:id="@+id/ws_test_content" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:inputType="textMultiLine|textCapSentences" android:gravity="top" android:minLines="3" android:maxLength="4000"
+            android:hint="输入测试文本，例如：请播报测试成功" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="发送真实 HTTP 请求，服务端可能下发并执行指令。时间戳自动生成，使用本机设备号和版本；不会自动重发。" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/ws_test_send"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:text="发送文本，触发 WS 下发" />
+        <TextView android:id="@+id/ws_test_result" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="尚未发送" android:textIsSelectable="true" android:accessibilityLiveRegion="polite" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp"
+            android:text="发送后的真实 WS 记录" android:textAppearance="?attr/textAppearanceSubtitle1" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="服务端暂不支持请求关联，以下消息仅按收到时间筛选，不能证明属于本次请求。HTTP 成功也不代表指令已执行。" />
+        <TextView android:id="@+id/ws_test_messages" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="发送后在此查看收包、校验和执行结果" android:textIsSelectable="true" />
+    </LinearLayout>
+</ScrollView>

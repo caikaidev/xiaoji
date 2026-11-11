@@ -47,7 +47,8 @@ class ReplyPlayer(context: Context, private val tts: XfTtsClient, private val vo
 
     @Synchronized
     private fun load(text: String): ByteArray {
-        val file = File(cacheDir, "${md5("$voice|$text")}.pcm")
+        // 语速变化后重新合成，避免继续播放旧语速的缓存。
+        val file = File(cacheDir, "${md5("$voice|${tts.cacheProfile}|$text")}.pcm")
         if (file.exists() && file.length() > 0) return file.readBytes()
         val pcm = tts.synthesize(text)
         require(pcm.isNotEmpty()) { "合成结果为空" }

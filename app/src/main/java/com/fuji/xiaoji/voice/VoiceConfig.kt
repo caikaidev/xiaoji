@@ -26,6 +26,7 @@ data class VoiceConfig(
     val ttsVoice: String = "xiaoyan",
     /** 听写后端点：说完后静音多久（毫秒）判定为说完，讯飞取值 1000–10000。 */
     val iatVadEos: Int = 1000,
+    val smartTtsVoice: String = "",
 ) {
     val keywordLabel: String get() = WakeText.parseKeywords(keyword)
         .joinToString("或") { "“$it”" }.ifEmpty { "（未配置）" }
@@ -89,6 +90,7 @@ data class VoiceConfig(
             replyText = BuildConfig.VOICE_REPLY_TEXT,
             ttsVoice = BuildConfig.VOICE_TTS_VOICE,
             iatVadEos = BuildConfig.VOICE_IAT_VAD_EOS,
+            smartTtsVoice = clean(BuildConfig.VOICE_SMART_TTS_VOICE),
         )
     }
 }

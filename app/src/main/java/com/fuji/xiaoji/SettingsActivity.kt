@@ -93,6 +93,15 @@ class SettingsActivity : AppHostActivity() {
         findViewById<MaterialButton>(R.id.websocket_settings).setOnClickListener {
             WebSocketSettingsDialog.show(this)
         }
+        findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.websocket_encryption).apply {
+            isChecked = ServerWebSocket.encryptionEnabled(this@SettingsActivity)
+            setOnCheckedChangeListener { _, checked ->
+                ServerWebSocket.setEncryptionEnabled(this@SettingsActivity, checked)
+            }
+        }
+        findViewById<MaterialButton>(R.id.websocket_command_test).setOnClickListener {
+            startActivity(Intent(this, com.fuji.xiaoji.diagnostics.WsCommandTestActivity::class.java))
+        }
         findViewById<MaterialButton>(R.id.websocket_reconnect).setOnClickListener {
             ServerWebSocket.reconnect(this)
         }

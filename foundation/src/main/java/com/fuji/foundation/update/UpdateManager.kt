@@ -33,6 +33,9 @@ object UpdateManager {
     private fun downloads(context: Context): ApkDownloadManager =
         apkDownloads ?: ApkDownloadManager(context).also { apkDownloads = it }
 
+    /** 任意前台页面都可调用，普通升级从设置授权返回也能续装。 */
+    fun resumePendingInstallation(context: Context): Boolean = downloads(context).resumeAfterPermission()
+
     /**
      * 运行时设置或替换更新配置（如登录后按租户切换检测地址），传 null 关闭检查更新。
      * 不调用时使用 [com.fuji.foundation.FoundationConfig.update]。
@@ -57,7 +60,7 @@ object UpdateManager {
     /** 仅检测，不弹 UI。未配置 [UpdateConfig] 时返回 NoUpdate。 */
     suspend fun check(context: Context, config: UpdateConfig? = Foundation.updateConfig): UpdateResult {
         config ?: return UpdateResult.NoUpdate("update not configured")
-        return UpdateChecker(context.applicationContext, config).check()
+        return UpdateChecker(context.applicationContext, config).check().also { RequiredUpdate.remember(context, it) }
     }
 
     /**
@@ -70,6 +73,12 @@ object UpdateManager {
         config: UpdateConfig? = Foundation.updateConfig,
     ) {
         config ?: return
+        if (downloads(activity).resumeAfterPermission()) return
+        val required = RequiredUpdate.restore(activity)
+        if (required != null && updateDialog?.isShowing != true) {
+            showUpdateDialog(activity, config, required)
+            return
+        }
         if (activity.isFinishing || activity.isDestroyed || promptJob?.isActive == true ||
             updateDialog?.isShowing == true || downloads(activity).isDownloading()) return
         promptJob = activity.lifecycleScope.launch {
@@ -127,7 +136,7 @@ object UpdateManager {
         result: UpdateResult.UpdateAvailable,
     ) {
         if (activity.isFinishing || activity.isDestroyed || updateDialog?.isShowing == true ||
-            downloads(activity).isDownloading()) return
+            (downloads(activity).isDownloading() && !result.force)) return
         val info = result.info
         val alert = UpdateAlertPlayer(activity.applicationContext, config.alertSoundRes)
         alert.start()
@@ -168,6 +177,17 @@ object UpdateManager {
         if (!result.force) {
             builder.setNegativeButton(R.string.foundation_update_later, null)
         }
-        updateDialog = builder.show()
+        val dialog = builder.show()
+        updateDialog = dialog
+        if (result.force) {
+            // 强制更新点击下载后保持门禁，下载失败、系统安装取消均允许再次点击重试。
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                alert.stop()
+                downloads(activity).startDownload(info.url.orEmpty(),
+                    activity.getString(R.string.foundation_update_download_title),
+                    activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty()))
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "继续安装／重试下载"
+            }
+        }
     }
 }

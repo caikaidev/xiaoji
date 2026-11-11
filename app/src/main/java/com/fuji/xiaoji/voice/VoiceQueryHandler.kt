@@ -19,6 +19,9 @@ fun interface VoiceQueryHandler {
     /** 取消尚未完成的处理；实现方不得在取消后执行迟到响应。 */
     fun cancelPending() {}
 
+    /** 用户主动取消还应撤回已接受但未完成的指令；自动收起只取消等待。 */
+    fun cancelAccepted() { cancelPending() }
+
     companion object {
         /** 默认实现：只记日志，浮层保持显示识别结果。 */
         val LOG_ONLY = VoiceQueryHandler { text, respond ->

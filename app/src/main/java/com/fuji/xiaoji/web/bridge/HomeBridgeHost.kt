@@ -89,7 +89,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
                     reply(BridgeReply(JSONObject().put("successful", result.successful)
                         .put("httpCode", result.httpCode).put("code", result.businessCode ?: JSONObject.NULL)
                         .put("elapsedMillis", result.elapsedMillis)
-                        .put("message", if (result.successful) "上报成功；请观察真实 WS 收包和播报状态，当前仅接入 tts 指令" else "上报失败，请检查 HTTP 状态和业务 code")))
+                        .put("message", if (result.successful) "上报成功；请观察真实 WS 指令执行记录" else "上报失败，请检查 HTTP 状态和业务 code")))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -166,6 +166,8 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     }
 
     private fun requireVisibleCameraHost() {
+        if (com.fuji.foundation.update.RequiredUpdate.required.value)
+            throw BridgeFailure("UPDATE_REQUIRED", "请先完成强制更新")
         // 相机覆盖首页后仍允许 H5 切换/关闭；切到其他 App 或锁屏不能从此接口强行拉起。
         if (!resumed && !CameraPreviewController.state.value.visible) {
             throw BridgeFailure("NOT_FOREGROUND", "H5 设备操作要求首页或预览可见；后台车况由原生通道处理")
@@ -216,6 +218,13 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
             .put("retryDelayMillis", state.retryDelayMillis).put("httpCode", state.httpCode ?: JSONObject.NULL)
             .put("lastMessageAtMillis", state.lastMessageAtMillis ?: JSONObject.NULL)
             .put("receivedMessages", state.receivedMessages)
+            .put("packetMode", "HTTP JSON / WS ${ServerWebSocket.packetModeLabel(activity)}")
+            .put("requestCorrelation", BuildConfig.WS_REQUEST_CORRELATION)
+            .put("commandAck", BuildConfig.WS_COMMAND_ACK)
+            .put("commandHistory", org.json.JSONArray(DownlinkDiagnostics.history.value))
+            .put("requestHistory", org.json.JSONArray(com.fuji.xiaoji.websocket.VoiceRequestTracker.shared.records.value.map {
+                JSONObject().put("requestId", it.id).put("stage", it.stage).put("outcome", it.outcome).put("atMillis", it.atMillis)
+            }))
     }
     private fun cameraState(state: CameraPreviewSession.State = CameraPreviewController.state.value) = JSONObject()
         .put("phase", state.phase).put("mode", state.mode.name.lowercase(Locale.ROOT)).put("visible", state.visible)

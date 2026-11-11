@@ -62,7 +62,7 @@ function renderConnection(state) {
     summary.textContent = state.description + ' · ' + state.login;
     deviceCode = state.equipCode;
     const rows = [
-        ['WS 地址', state.url], ['设备 code', state.equipCode], ['版本', state.version],
+        ['报文模式', state.packetMode], ['请求关联', state.requestCorrelation ? '已启用' : '未启用'], ['执行回执', state.commandAck ? '已启用' : '未启用'], ['WS 地址', state.url], ['设备 code', state.equipCode], ['版本', state.version],
         ['连接编号', state.connectionId], ['重试次数', state.retryAttempt],
         ['重试等待', state.retryDelayMillis + ' ms'], ['问题分类', state.problem],
         ['HTTP 状态', state.httpCode ?? '—'], ['真实收包数', state.receivedMessages],
@@ -74,6 +74,9 @@ function renderConnection(state) {
         const dt = document.createElement('dt'), dd = document.createElement('dd');
         dt.textContent = label; dd.textContent = String(value); details.append(dt, dd);
     });
+    (state.commandHistory || []).forEach(recordDownlink);
+    document.getElementById('request-events').textContent = (state.requestHistory || []).slice().reverse().map(item =>
+        item.requestId + ' · ' + item.stage + ' · ' + item.outcome).join('\n') || '暂无语音请求记录';
     document.getElementById('http-endpoint').textContent = 'POST ' + state.httpUrl;
 }
 function receiptLine(data) {

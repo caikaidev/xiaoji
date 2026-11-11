@@ -23,6 +23,19 @@ class ApkDownloadManager(context: Context) {
 
     private val context = context.applicationContext
     private val preferences = this.context.getSharedPreferences("foundation_update", Context.MODE_PRIVATE)
+    private val pendingInstall = PendingApkInstall(
+        { preferences.getString("pending_install", "").orEmpty() },
+        { preferences.edit().putString("pending_install", it).apply() },
+    )
+
+    /** 只在安装权限授权返回后自动续装；安装页取消后由用户点击重试。 */
+    fun resumeAfterPermission(): Boolean {
+        if (!apkFile().exists()) { pendingInstall.clear(); return false }
+        if (!pendingInstall.resumeAfterPermission(context.packageManager.canRequestPackageInstalls())) return false
+        install()
+        return true
+    }
+
     private val downloadId: Long
         get() = preferences.getLong(KEY_DOWNLOAD_ID, -1)
     private val tracker = ApkDownloadTracker(
@@ -54,7 +67,13 @@ class ApkDownloadManager(context: Context) {
 
     fun startDownload(url: String, title: String, description: String) {
         if (isDownloading()) return
+        if (pendingInstall.pending && apkFile().exists() && preferences.getString("apk_url", null) == url) {
+            install()
+            return
+        }
         try {
+            pendingInstall.clear()
+            preferences.edit().putString("apk_url", url).apply()
             apkFile().takeIf { it.exists() }?.delete()
             val request = DownloadManager.Request(Uri.parse(url))
                 .setTitle(title)
@@ -120,6 +139,7 @@ class ApkDownloadManager(context: Context) {
                 val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
                     terminal = true
+                    pendingInstall.downloaded()
                     install()
                 } else if (status == DownloadManager.STATUS_FAILED) {
                     terminal = true
@@ -146,11 +166,27 @@ class ApkDownloadManager(context: Context) {
             return
         }
         try {
+            val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+            if (archive == null || archive.packageName != context.packageName) {
+                // 文件损坏或错误包名必须允许同地址重新下载；权限拒绝和安装取消则保留文件。
+                pendingInstall.clear()
+                file.delete()
+                toast("下载文件无效或包名不匹配，请重新下载")
+                return
+            }
+            val current = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(archive) <=
+                androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(current)) {
+                pendingInstall.clear()
+                toast("下载的版本不高于当前版本，请重新检查更新")
+                return
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 !context.packageManager.canRequestPackageInstalls()
             ) {
                 Timber.w("Install unknown apps not allowed, opening settings")
                 toast(context.getString(R.string.foundation_update_install_permission))
+                pendingInstall.waitingForPermission()
                 context.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

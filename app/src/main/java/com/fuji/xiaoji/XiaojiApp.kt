@@ -34,6 +34,7 @@ class XiaojiApp : Application() {
                 ),
             )
         )
+        com.fuji.foundation.update.RequiredUpdate.restore(this)
         // 所有语音统一交给服务器决策，H5 只观察状态。
         HomeVoiceRuntime.init(this)
         ServerVoiceHandler.init(this)

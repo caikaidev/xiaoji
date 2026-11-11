@@ -11,15 +11,32 @@ internal object DownlinkDiagnostics {
     private val sequence = AtomicLong()
     private val mutableLatest = MutableStateFlow<JSONObject?>(null)
     val latest = mutableLatest.asStateFlow()
+    private val mutableHistory = MutableStateFlow<List<JSONObject>>(emptyList())
+    val history = mutableHistory.asStateFlow()
 
-    fun receive(text: String, simulated: Boolean, connectionId: Long): JSONObject {
-        val result = inspect(text, simulated, connectionId)
-            .put("id", sequence.incrementAndGet()).put("atMillis", System.currentTimeMillis())
+    fun receive(text: String, simulated: Boolean, connectionId: Long): JSONObject =
+        publish(inspect(text, simulated, connectionId))
+
+    /** 解码失败保留真实报文长度与错误原因，不再伪装成收到零字符消息。 */
+    fun decodeFailure(wire: String, connectionId: Long, error: Exception, mode: String = "SM4"): JSONObject = publish(
+        JSONObject().put("source", "真实 WS").put("connectionId", connectionId)
+            .put("chars", wire.length).put("json", false).put("type", "").put("cmdType", "")
+            .put("code", JSONObject.NULL).put("executed", false)
+            .put("decodeDiagnostic", WsDecodeDiagnostics.describe(wire))
+            .put("outcome", "$mode 解码失败：${error.message ?: error.javaClass.simpleName}"),
+    )
+
+    private fun publish(result: JSONObject): JSONObject {
+        result.put("id", sequence.incrementAndGet()).put("atMillis", System.currentTimeMillis())
         mutableLatest.value = result
+        mutableHistory.update { (it + result).takeLast(100) }
         return result
     }
 
     fun playback(id: Long, outcome: String, executed: Boolean) {
+        mutableHistory.update { records -> records.map {
+            if (it.optLong("id") == id) JSONObject(it.toString()).put("outcome", outcome).put("executed", executed) else it
+        } }
         mutableLatest.update { previous ->
             if (previous?.optLong("id") != id) previous
             else JSONObject(previous.toString()).put("outcome", outcome).put("executed", executed)
@@ -38,7 +55,7 @@ internal object DownlinkDiagnostics {
             code == null || code.toDouble() != 0.0 -> "业务状态无效或失败，未处理"
             type != "app" -> "非 app 或未知类型，已忽略"
             command.isBlank() -> "缺少 cmdType，未处理"
-            else -> "app 指令已收到，待接入执行"
+            else -> "app 指令已收到，等待校验和执行"
         }
         return JSONObject().put("source", if (simulated) "本地模拟" else "真实 WS")
             .put("connectionId", connectionId).put("chars", text.length)

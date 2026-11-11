@@ -30,7 +30,7 @@ import kotlin.math.min
  *    不再需要登录凭证；调用时机为 APP 启动时 + 每 10 分钟轮询）。
  *  - HTTP POST /app/bds：速度与定位上行（2026-11-05 新增，每 5 秒一条）。
  *  - HTTP POST /app/checkUploadLog + /app/uploadLog：日志上传（2026-11-05 新增，每 5 分钟问一次是否要传）。
- * 所有业务报文整包 SM4/ECB/PKCS7 加密，密文为小写 hex 字符串，见 [Sm4]。
+ * 当前约定：HTTP 明文 JSON；仅 WS 业务报文 SM4/ECB/PKCS7，小写 hex。
  * 2026-11-05 起心跳、/app/stt 等上行报文统一带 version 字段（APP 版本号，心跳页注明 APP 必填）。
  *
  * 注：文档的 WS 上行只定义了心跳，没给语音内容留通道——这是协议缺口（对接说明待确认 #12）。
@@ -56,6 +56,7 @@ import kotlin.math.min
  * 消息回调三处，协议层（SM4/心跳/分发）不用动；注意 Manager 的 autoPing 是协议帧，
  * 集运 keep_alived 业务心跳仍要应用层定时发加密帧，不能省。
  */
+@Deprecated("旧独立客户端未接入运行入口；请使用 ServerWebSocket 和各 HTTP 客户端")
 class XiaojiServerClient(
     httpBaseUrl: String,
     wsUrl: String,
@@ -257,7 +258,7 @@ class XiaojiServerClient(
 
     /**
      * 语音识别结果上行。阻塞调用，请在子线程执行。
-     * 响应格式文档未定义：这里按加密信封解析并返回 code，解析失败返回 null，不影响主流程（指令走 WS）。
+     * 响应格式文档未定义：这里按明文信封解析并返回 code，解析失败返回 null，不影响主流程（指令走 WS）。
      */
     fun uploadStt(content: String): Int? {
         val body = JSONObject()
@@ -266,16 +267,16 @@ class XiaojiServerClient(
             .put("timestamp", System.currentTimeMillis())
             .put("version", appVersion) // 2026-11-05 文档新增字段
             .put("content", content)
-        val cipher = Sm4.encryptEcbHex(sm4Key, body.toString())
+        val plainBody = body.toString()
         val request = Request.Builder()
             .url(httpBaseUrl.trimEnd('/') + "/app/stt")
-            .post(cipher.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+            .post(plainBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         return runCatching {
             client.newCall(request).execute().use { resp ->
                 val text = resp.body?.string()?.trim().orEmpty()
                 if (text.isEmpty()) null
-                else runCatching { JSONObject(Sm4.decryptEcbHex(sm4Key, text)).optInt("code") }.getOrNull()
+                else runCatching { JSONObject(text).optInt("code") }.getOrNull()
             }
         }.getOrElse { Log.w(TAG, "uploadStt failed", it); null }
     }
@@ -284,8 +285,8 @@ class XiaojiServerClient(
 
     /**
      * 版本检查。阻塞调用，请在子线程执行；调用时机（文档）：APP 启动时 + 每 10 分钟轮询一次。
-     * 2026-11-05 文档改版：POST + 整包 SM4 加密 body {type, equipCode, timestamp, version}，
-     * 不再需要 username/password（原 GET query 方案已废弃）。响应仍是无信封的加密裸 JSON。
+     * 2026-11-05 文档改版：POST + 明文 JSON body {type, equipCode, timestamp, version}，
+     * 不再需要 username/password（原 GET query 方案已废弃）。响应格式见当前 HTTP 协议。
      */
     fun checkVersion(): VersionInfo? {
         val body = JSONObject()
@@ -293,15 +294,15 @@ class XiaojiServerClient(
             .put("equipCode", equipCode)
             .put("timestamp", System.currentTimeMillis())
             .put("version", appVersion)
-        val cipher = Sm4.encryptEcbHex(sm4Key, body.toString())
+        val plainBody = body.toString()
         val request = Request.Builder()
             .url(httpBaseUrl.trimEnd('/') + "/app/version")
-            .post(cipher.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+            .post(plainBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         return runCatching {
             client.newCall(request).execute().use { resp ->
                 val text = resp.body?.string()?.trim().orEmpty()
-                val obj = JSONObject(Sm4.decryptEcbHex(sm4Key, text))
+                val obj = JSONObject(text)
                 VersionInfo(
                     versionCode = obj.optInt("versionCode"),
                     versionName = obj.optString("versionName"),
@@ -331,10 +332,10 @@ class XiaojiServerClient(
             .put("lngWgs", lngWgs)
             .put("latWgs", latWgs)
             .put("speed", speedKmh)
-        val cipher = Sm4.encryptEcbHex(sm4Key, body.toString())
+        val plainBody = body.toString()
         val request = Request.Builder()
             .url(httpBaseUrl.trimEnd('/') + "/app/bds")
-            .post(cipher.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+            .post(plainBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         return runCatching {
             client.newCall(request).execute().use { it.isSuccessful }
@@ -346,7 +347,7 @@ class XiaojiServerClient(
     /**
      * 问服务端要不要上传日志，文档要求每 5 分钟问一次。阻塞调用，请在子线程执行。
      * 返回 true = 服务端要求上传（data.upload == "1"）；false = 不上传；null = 请求/解析失败。
-     * 文档返回示例未注明是否加密，按协议总则（HTTP 响应整包 SM4 加密）先解密、失败再按明文兜底。
+     * HTTP 响应按明文 JSON 解析。
      */
     fun checkUploadLog(): Boolean? {
         val body = JSONObject()
@@ -354,15 +355,15 @@ class XiaojiServerClient(
             .put("equipCode", equipCode)
             .put("timestamp", System.currentTimeMillis())
             .put("version", appVersion)
-        val cipher = Sm4.encryptEcbHex(sm4Key, body.toString())
+        val plainBody = body.toString()
         val request = Request.Builder()
             .url(httpBaseUrl.trimEnd('/') + "/app/checkUploadLog")
-            .post(cipher.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+            .post(plainBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         return runCatching {
             client.newCall(request).execute().use { resp ->
                 val text = resp.body?.string()?.trim().orEmpty()
-                val plain = runCatching { Sm4.decryptEcbHex(sm4Key, text) }.getOrDefault(text)
+                val plain = text
                 val data = JSONObject(plain).optJSONObject("data")
                 data?.optString("upload") == "1"
             }
@@ -370,7 +371,7 @@ class XiaojiServerClient(
     }
 
     /**
-     * 上传日志文件：multipart/form-data，file 为日志文件本体，data 为 SM4 加密的 JSON 包
+     * 上传日志文件：multipart/form-data，file 为日志文件本体，data 为明文 JSON 包
      * {type, equipCode, timestamp, version}（以字符串 part 发送，本身不再套信封）。
      * 阻塞调用，请在子线程执行。响应格式文档未定义，只看 HTTP 是否成功。
      * 日志文件的采集/打包（范围、脱敏、大小）文档未写，由调用方决定。
@@ -385,7 +386,7 @@ class XiaojiServerClient(
             .setType(MultipartBody.FORM)
             .addFormDataPart("file", logFile.name,
                 logFile.asRequestBody("application/octet-stream".toMediaType()))
-            .addFormDataPart("data", Sm4.encryptEcbHex(sm4Key, dataJson.toString()))
+            .addFormDataPart("data", dataJson.toString())
             .build()
         val request = Request.Builder()
             .url(httpBaseUrl.trimEnd('/') + "/app/uploadLog")

@@ -31,6 +31,41 @@ import timber.log.Timber
  */
 object VoiceController {
 
+    private val playbackGate = PlaybackGate()
+    private val playbackSequence = java.util.concurrent.atomic.AtomicLong()
+    private var resumeAfterPlayback: Int? = null
+
+    /** 播报等待当前听写结束；占用期间不向唤醒或听写引擎送音频，结束后恢复。 */
+    internal suspend fun withServerPlayback(block: suspend () -> Unit) {
+        val token = playbackSequence.incrementAndGet()
+        try {
+            kotlinx.coroutines.withTimeout(20_000) {
+                while (true) {
+                    val acquired = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                    handler.post {
+                        if (!acquired.isActive) return@post
+                        val ok = playbackGate.acquire(token, machine.state)
+                        if (ok) engine?.stopWake()
+                        acquired.complete(ok)
+                    }
+                    val ok = try { acquired.await() } finally { acquired.cancel() }
+                    if (ok) break
+                    kotlinx.coroutines.delay(50)
+                }
+            }
+            block()
+        } finally {
+            handler.post {
+                if (playbackGate.release(token)) {
+                    val session = resumeAfterPlayback
+                    resumeAfterPlayback = null
+                    if (session != null) dispatch(Event.ResumeListen(session))
+                    if (active && machine.state == VoiceStateMachine.State.WaitingWake) startWake(0)
+                }
+            }
+        }
+    }
+
     enum class Status {
         IDLE, NOT_CONFIGURED, NO_PERMISSION, NO_MIC_ACCESS, PREPARING, WAITING_WAKE, ERROR
     }
@@ -145,9 +180,11 @@ object VoiceController {
         _panel.value = null
         mainHandler.removeCallbacksAndMessages(null)
         handler.post {
-            queryHandler.cancelPending()
+            queryHandler.cancelAccepted()
             diagnostic(Stage.SESSION, "service_stop")
             active = false
+            playbackGate.clear()
+            resumeAfterPlayback = null
             execute(machine.handle(Event.Stop))
             audio?.stop()
             audio = null
@@ -157,10 +194,11 @@ object VoiceController {
     }
 
     /** 手动唤醒保持会话，直到用户停止或达到整轮超时。 */
-    fun wakeManually(onRejected: (String) -> Unit) {
+    fun wakeManually(onStarted: () -> Unit = {}, onRejected: (String) -> Unit) {
         handler.post {
             val state = _state.value
             val reason = when {
+                playbackGate.busy -> "正在播报，请播报结束后再说话"
                 !::appContext.isInitialized -> "语音服务尚未启动，请稍后重试"
                 !StartupPermissions.ready(appContext) -> "请先完成必需权限授权"
                 _panel.value != null || machine.state is VoiceStateMachine.State.Replying ||
@@ -180,13 +218,44 @@ object VoiceController {
             manualSession = true
             dispatch(Event.Wake)
             diagnostic(Stage.WAKE, "manual")
+            onStarted()
         }
+    }
+
+    /** 服务端录音控制串行进入语音线程；结束会提交最终听写，取消不会提交。 */
+    suspend fun controlRecording(status: String): String {
+        val result = kotlinx.coroutines.CompletableDeferred<String>()
+        handler.post {
+            if (!result.isActive) return@post
+            try {
+                when (status) {
+                    "0" -> wakeManually(
+                        onStarted = { result.complete("语音会话已开启") },
+                        onRejected = { result.completeExceptionally(IllegalStateException(it)) },
+                    )
+                    "1" -> {
+                        val current = machine.state as? VoiceStateMachine.State.Listening
+                            ?: error("当前没有正在进行的听写")
+                        dispatch(Event.ListenTimeout(current.session))
+                        result.complete("听写输入已结束，等待最终识别")
+                    }
+                    "2" -> {
+                        queryHandler.cancelAccepted()
+                        dispatch(Event.Cancel)
+                        result.complete("语音会话已取消")
+                    }
+                    else -> error("录音状态无效")
+                }
+            } catch (e: Exception) { result.completeExceptionally(e) }
+        }
+        return try { kotlinx.coroutines.withTimeout(5_000) { result.await() } }
+        finally { result.cancel() }
     }
 
     /** 用户关闭浮层。 */
     fun cancelPanel() {
         handler.post {
-            queryHandler.cancelPending()
+            queryHandler.cancelAccepted()
             diagnostic(Stage.SESSION, "user_cancel", _panel.value?.session)
             dispatch(Event.Cancel)
         }
@@ -318,7 +387,7 @@ object VoiceController {
 
     /** 同一路录音按状态分发：等待唤醒时送唤醒引擎，听写时送讯飞听写，回应与等待处理期间丢弃。 */
     private fun onAudio(pcm: ByteArray) {
-        if (!active) return
+        if (!active || playbackGate.busy) return
         when (machine.state) {
             VoiceStateMachine.State.WaitingWake -> {
                 val engine = engine ?: return
@@ -336,6 +405,10 @@ object VoiceController {
     }
 
     private fun dispatch(event: Event) {
+        if (playbackGate.busy) {
+            if (event is Event.ResumeListen) { resumeAfterPlayback = event.session; return }
+            if (event == Event.Wake) return
+        }
         // 听写事件显式携带原始 session；过期超时 / 回调单独标记，避免误判成当前轮失败。
         when (event) {
             is Event.ListenError -> diagnostic(Stage.IAT,
@@ -383,6 +456,7 @@ object VoiceController {
      * 所以先静默重试几次，再重置唤醒引擎，都不行才报错（报错后仍会自动恢复）。
      */
     private fun startWake(attempt: Int) {
+        if (playbackGate.busy) return
         val engine = engine ?: return
         if (!active || machine.state != VoiceStateMachine.State.WaitingWake) return
         diagnostic(Stage.WAKE_START, if (attempt == 0) "begin" else "retry", wakeDiagnosticSession)

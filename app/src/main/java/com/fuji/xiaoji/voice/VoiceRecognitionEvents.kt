@@ -17,6 +17,8 @@ object VoiceRecognitionEvents {
 
         override fun cancelPending() = delegate.cancelPending()
 
+        override fun cancelAccepted() = delegate.cancelAccepted()
+
         override fun onQuery(text: String, respond: (VoiceAnswer) -> Unit) {
             val event = Recognition(UUID.randomUUID().toString(), text, System.currentTimeMillis())
             latest = event

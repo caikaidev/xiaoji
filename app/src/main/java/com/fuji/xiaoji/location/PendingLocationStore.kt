@@ -7,14 +7,6 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.location.Location
 import java.io.File
 
-data class PendingLocation(
-    val id: Long,
-    val capturedAtMillis: Long,
-    val latitude: Double,
-    val longitude: Double,
-    val speedMps: Float?,
-)
-
 /** 待上传队列。请在工作线程使用；只有服务端确认后才删除对应记录。 */
 class PendingLocationStore(context: Context) : SQLiteOpenHelper(
     context.applicationContext, File(context.noBackupFilesDir, "pending_locations.db").absolutePath, null, 1,

@@ -18,10 +18,12 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.fuji.xiaoji.MainActivity
+import com.fuji.xiaoji.BuildConfig
 import timber.log.Timber
 
 class LocationSamplingService : Service() {
@@ -29,6 +31,11 @@ class LocationSamplingService : Service() {
     private val worker = HandlerThread("location-sampling")
     private lateinit var handler: Handler
     private lateinit var store: PendingLocationStore
+    private val uploadWorker = HandlerThread("location-upload")
+    private lateinit var uploadHandler: Handler
+    private lateinit var uploadStore: PendingLocationStore
+    private lateinit var uploader: PendingLocationUploader
+    @Volatile private var uploading = false
     private var listening = false
     // 以下定位状态仅在 worker 上访问。每个周期优先选择新到的 GPS 点。
     private val fixes = mutableMapOf<String, Location>()
@@ -64,12 +71,34 @@ class LocationSamplingService : Service() {
             handler.postDelayed(this, INTERVAL_MS)
         }
     }
+    private val upload = object : Runnable {
+        override fun run() {
+            if (!uploading) return
+            try {
+                uploader.flush { uploading }
+            } catch (e: Exception) {
+                Timber.w("定位补传失败，保留待上传记录：%s", e.javaClass.simpleName)
+            }
+            if (uploading) uploadHandler.postDelayed(this, INTERVAL_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         worker.start()
         handler = Handler(worker.looper)
         store = PendingLocationStore(this)
+        uploadWorker.start()
+        uploadHandler = Handler(uploadWorker.looper)
+        // 两个工作线程各自管理数据库连接及关闭时机，避免停止时与采样或上传争用。
+        uploadStore = PendingLocationStore(this)
+        val client = ServerBdsClient()
+        val equipCode = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+        uploader = PendingLocationUploader(
+            readPending = { uploadStore.readPending(it) },
+            acknowledge = { uploadStore.acknowledge(listOf(it)) },
+            upload = { client.submit(BuildConfig.HTTP_URL, equipCode, BuildConfig.VERSION_NAME, it) },
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -89,7 +118,7 @@ class LocationSamplingService : Service() {
             startForeground(NOTIFICATION_ID, NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
                 .setContentTitle("小集行车定位已开启")
-                .setContentText("采集经纬度和速度，数据保存在本机")
+                .setContentText("采集并上传经纬度和速度，断网后自动补传")
                 .setContentIntent(openHome).setOngoing(true).build())
             val providers = manager.allProviders.filter {
                 it == LocationManager.NETWORK_PROVIDER || (it == LocationManager.GPS_PROVIDER &&
@@ -102,6 +131,8 @@ class LocationSamplingService : Service() {
             for (provider in providers) manager.requestLocationUpdates(provider, INTERVAL_MS, 0f, listener, worker.looper)
             listening = true
             handler.postDelayed(sample, INTERVAL_MS)
+            uploading = true
+            uploadHandler.post(upload)
         } catch (e: RuntimeException) {
             Timber.w(e, "定位启动失败")
             stopSelf()
@@ -111,6 +142,10 @@ class LocationSamplingService : Service() {
     }
 
     override fun onDestroy() {
+        uploading = false
+        uploadHandler.removeCallbacksAndMessages(null)
+        uploadHandler.post { uploadStore.close() }
+        uploadWorker.quitSafely()
         runCatching { manager.removeUpdates(listener) }
         handler.removeCallbacksAndMessages(null)
         handler.post { store.close() }

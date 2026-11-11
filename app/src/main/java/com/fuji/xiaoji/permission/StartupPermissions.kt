@@ -21,7 +21,7 @@ object StartupPermissions {
             PermissionAccess.Runtime(Manifest.permission.RECORD_AUDIO)),
         PermissionRequirement("camera", "相机", "用于相机相关功能，是本版本启动的必需权限。海康设备连接与取流仍需单独验证。",
             PermissionAccess.Runtime(Manifest.permission.CAMERA)),
-        PermissionRequirement("location", "行车定位", "允许后，常驻服务每 5 秒采集经纬度和速度并保存在本机。建议选择精确位置，以获取 GPS 车速。",
+        PermissionRequirement("location", "行车定位", "允许后，常驻服务每 5 秒采集经纬度和速度并上传至业务服务器，断网时保存在本机等待补传。建议选择精确位置，以获取 GPS 车速。",
             PermissionAccess.Runtime(Manifest.permission.ACCESS_COARSE_LOCATION,
                 additionalPermissions = listOf(Manifest.permission.ACCESS_FINE_LOCATION)), required = false),
         PermissionRequirement("notification", "允许通知", "展示语音运行状态；开机自动恢复失败时，可点击通知打开小集。请开启通知总开关和常驻服务通知。",

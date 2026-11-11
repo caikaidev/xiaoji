@@ -65,8 +65,9 @@ android {
         buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url"))
         buildConfigField("String", "HOME_ALLOWED_HOSTS", quotedBuildValue("xiaoji.home.allowedHosts"))
 
-        // 服务端 WebSocket 默认留空，可在设置页覆盖。
-        buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url"))
+        // 业务服务器默认地址；WebSocket 地址可在设置页覆盖。
+        buildConfigField("String", "HTTP_URL", quotedBuildValue("xiaoji.http.url", "http://120.26.47.4:9611"))
+        buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url", "ws://120.26.47.4:9611/app-api/app/ws"))
 
         // 测试上传独立开关；关闭时不把令牌写入 APK。
         val logUploadEnabled = buildValue("xiaoji.log.upload.enabled", "false") == "true"

@@ -43,8 +43,8 @@ Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 
 ### 3. 检查更新（`update/`）
 - 检测地址完全由宿主注入，foundation 不内置任何地址。生效优先级：App 内手动修改（`allowUrlOverride = true`）> `UpdateConfig.urlProvider` > `UpdateConfig.defaultUrl`。
-  - 小集默认使用 `HTTP_URL + /app-api/app/version`，POST JSON `{type:"app", equipCode, timestamp, version, versionCode}`，时间戳为毫秒；从 `{code:0,data:{...}}` 读取版本信息，`data:null` 表示暂无升级。`equipCode` 使用 ANDROID_ID。
-  - 构建时覆盖完整接口地址：`xiaoji.updateUrl.debug / xiaoji.updateUrl.release` 写入 `BuildConfig.UPDATE_URL`，可放在 `gradle.properties`、`local.properties`、`-P` 参数或环境变量 `XIAOJI_UPDATEURL_RELEASE`。
+  - 小集统一使用 `HTTP_URL + /app-api/app/version`，POST JSON `{type:"app", equipCode, timestamp, version, versionCode}`，时间戳为毫秒；从 `{code:0,data:{...}}` 读取版本信息，`data:null` 表示暂无升级。`equipCode` 使用 ANDROID_ID。
+  - 小集设置 `allowUrlOverride = false`，不提供独立更新地址配置，历史手动覆盖值不再生效。
   - 运行时注入：`UpdateConfig(urlProvider = { ctx -> ... })` 动态计算；或随时调用 `UpdateManager.configure(newConfig)` 替换整份配置、`UpdateManager.setUpdateUrl(ctx, url)` 持久化覆盖地址（传空串恢复注入值）、`UpdateManager.currentUrl(ctx)` 查看当前地址。
   - `UpdateManager.showUrlSettingsDialog` 提供现成的修改对话框，留空恢复注入值。
 - `UpdateManager.checkAndPrompt(activity, silent)`：检测 → 弹窗 → DownloadManager 下载 → 安装（Android 8+ 自动引导"安装未知应用"授权）。
@@ -106,7 +106,7 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 ## 构建
 - `./gradlew assembleDebug`
 - `./gradlew test`
-- 升级接口默认使用业务服务器的 `/app-api/app/version`，可通过 `xiaoji.updateUrl.debug / xiaoji.updateUrl.release` 或 App 内「更新地址」覆盖完整地址。
+- 升级接口统一使用业务 HTTP 地址（`xiaoji.http.url`）下的 `/app-api/app/version`。
 - release 签名从环境变量 `SIGNING_KEYSTORE_PATH / SIGNING_KEYSTORE_PASSWORD / SIGNING_KEY_ALIAS / SIGNING_KEY_PASSWORD` 读取；本地未配置时自动回退 debug 签名。
 - APK 命名为 `xiaoji-v{versionName}-{yyyyMMdd-HHmm}.apk`（如 `xiaoji-v0.0.1-20261018-1630.apk`，debug 包追加 `-debug`），AAB 同名，release 开启 R8 混淆与资源压缩。
 

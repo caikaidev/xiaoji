@@ -6,11 +6,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.webkit.WebView
 import com.fuji.xiaoji.websocket.DownlinkDiagnostics
-import com.fuji.xiaoji.websocket.ServerSttClient
 import com.fuji.xiaoji.BuildConfig
 import android.provider.Settings
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.CancellationException
 import com.fuji.xiaoji.MainActivity
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.SettingsActivity
@@ -37,8 +34,6 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     private var destroyed = false
     private var resumed = false
     private var openingSettings = false
-    private var httpTesting = false
-    private val sttClient = ServerSttClient()
     private val session = BridgeSession(::send, SystemClock::elapsedRealtime, ::snapshot)
     val transport = HomeBridge(
         receive = { message -> main.post { if (trusted()) session.receive(message) } },
@@ -67,38 +62,6 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         session.register("app.getState") { _, reply -> reply(BridgeReply(appState())) }
         session.register("settings.open") { _, reply -> openSettings(); reply(BridgeReply(accepted())) }
         session.register("debug.getState") { _, reply -> reply(BridgeReply(debugState())) }
-        session.register("debug.simulate") { params, reply ->
-            requireVisibleDebugHost()
-            val text = params.opt("text") as? String
-                ?: throw BridgeFailure("INVALID_PARAMS", "请输入 JSON 消息")
-            if (text.length > 16_000) throw BridgeFailure("INVALID_PARAMS", "模拟消息不得超过 16000 字符")
-            reply(BridgeReply(DownlinkDiagnostics.receive(text, true, ServerWebSocket.state.value.connectionId)))
-        }
-        session.register("debug.stt") { params, reply ->
-            requireVisibleDebugHost()
-            if (httpTesting) throw BridgeFailure("BUSY", "HTTP 测试正在进行")
-            val text = (params.opt("text") as? String).orEmpty().trim()
-            if (text.isEmpty() || text.length > 4_000) throw BridgeFailure("INVALID_PARAMS", "识别文本需为 1 至 4000 字符")
-            httpTesting = true
-            scope.launch {
-                val started = SystemClock.elapsedRealtime()
-                try {
-                    val result = withContext(Dispatchers.IO) {
-                        sttClient.test(BuildConfig.HTTP_URL, deviceCode(), BuildConfig.VERSION_NAME, text)
-                    }
-                    reply(BridgeReply(JSONObject().put("successful", result.successful)
-                        .put("httpCode", result.httpCode).put("code", result.businessCode ?: JSONObject.NULL)
-                        .put("elapsedMillis", result.elapsedMillis)
-                        .put("message", if (result.successful) "上报成功；请观察真实 WS 指令执行记录" else "上报失败，请检查 HTTP 状态和业务 code")))
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    reply(BridgeReply(JSONObject().put("successful", false)
-                        .put("elapsedMillis", SystemClock.elapsedRealtime() - started)
-                        .put("error", error.javaClass.simpleName).put("message", "HTTP 请求未完成，不自动重试")))
-                } finally { httpTesting = false }
-            }
-        }
         session.register("camera.getState") { _, reply -> reply(BridgeReply(cameraState())) }
         session.register("camera.open") { params, reply ->
             requireVisibleCameraHost()
@@ -195,11 +158,6 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         .put("camera", cameraState()).put("backgroundVehicleChannel", "not_configured")
         .put("voiceBackend", "http")
         .put("voiceConfigured", ServerWebSocket.configuration(activity).url.isNotBlank())
-    private fun requireVisibleDebugHost() {
-        if (!resumed || activity.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) {
-            throw BridgeFailure("NOT_FOREGROUND", "请在解锁且首页可见时测试")
-        }
-    }
     private fun deviceCode() = Settings.Secure.getString(activity.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
     private fun debugState(): JSONObject {
         val state = ServerWebSocket.state.value

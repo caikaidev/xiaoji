@@ -63,7 +63,7 @@ class WsCommandTestActivity : PermissionGuardActivity() {
         if (ServerWebSocket.state.value.status != WebSocketStatus.CONNECTED) { renderConnection(); return }
         val input = findViewById<EditText>(R.id.ws_test_content)
         val text = input.text.toString().trim()
-        if (text.isBlank()) { input.error = "请输入测试文本"; return }
+        if (text.isBlank()) { input.error = "请输入指令"; return }
         val type = if (findViewById<RadioGroup>(R.id.ws_test_type).checkedRadioButtonId == R.id.ws_test_h5) "h5" else "app"
         afterId = DownlinkDiagnostics.history.value.maxOfOrNull { it.optLong("id") } ?: 0L
         sending = true
@@ -74,7 +74,7 @@ class WsCommandTestActivity : PermissionGuardActivity() {
             try {
                 val response = client.testCancellable(BuildConfig.HTTP_URL, device, BuildConfig.VERSION_NAME, text, type)
                 result.text = "type=$type · HTTP ${response.httpCode} · 业务 code=${response.businessCode ?: "无法解析"} · ${response.elapsedMillis} ms\n" +
-                    if (response.successful) "HTTP 已接受，请观察下方 WS 记录；尚不能据此判断执行成功。"
+                    if (response.successful) "请求已接受，请查看下方执行结果。"
                     else "请求未确认成功，请检查接口响应；不会自动重试。"
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -92,7 +92,7 @@ class WsCommandTestActivity : PermissionGuardActivity() {
         findViewById<TextView>(R.id.ws_test_messages).text = messages.takeLast(30).reversed().joinToString("\n\n") {
             val time = android.text.format.DateFormat.format("HH:mm:ss", it.optLong("atMillis"))
             "$time · ${it.optString("type").ifBlank { "未知类型" }} / ${it.optString("cmdType").ifBlank { "未知指令" }}\n${it.optString("outcome")}"
-        }.ifBlank { "暂无新的真实 WS 消息；请确认服务端下发目标设备和类型。" }
+        }.ifBlank { "暂无下发消息，请确认目标设备和类型。" }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

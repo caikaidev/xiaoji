@@ -18,7 +18,6 @@
     <string name="perm_state_unknown">无法检测，请手动确认</string>
     <string name="section_update">版本更新</string>
     <string name="action_check_update">检查更新</string>
-    <string name="action_update_settings">更新地址设置</string>
     <string name="section_voice">语音助手</string>
     <string name="section_voice_debug">讯飞配置（调试）</string>
     <string name="voice_idle">语音：未启动</string>
@@ -41,11 +40,7 @@
     <string name="voice_panel_failed">出错了</string>
     <string name="voice_panel_thinking">正在处理…</string>
     <string name="voice_answer_last">最近一次回复：%1$s</string>
-    <string name="section_assistant_debug">指令调试（不用说话，直接发文字给大模型）</string>
-    <string name="assistant_input_hint">例如：打开高德地图 / 给张三打电话 / 打开百度</string>
-    <string name="action_assistant_send">发送指令</string>
-    <string name="action_open_web_test">测试内嵌网页</string>
-    <string name="assistant_thinking">正在处理…</string>
+    <string name="action_open_web_test">打开内嵌网页</string>
     <string name="perm_call_title">需要电话和通讯录权限</string>
     <string name="perm_call_message">说“给张三打电话”时，小集在手机本地的通讯录里查号码并直接拨出，通讯录不会上传。不授权时只会打开拨号盘。</string>
     <string name="web_load_failed">网页加载失败</string>

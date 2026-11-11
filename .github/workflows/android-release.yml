@@ -83,9 +83,6 @@ jobs:
       - name: Build Release APK and AAB
         run: ./gradlew test assembleRelease bundleRelease --no-daemon --stacktrace --console=plain
         env:
-          XIAOJI_LOG_UPLOAD_ENABLED: ${{ vars.XIAOJI_LOG_UPLOAD_ENABLED || 'false' }}
-          XIAOJI_LOG_UPLOAD_URL: ${{ vars.XIAOJI_LOG_UPLOAD_URL }}
-          XIAOJI_LOG_UPLOAD_TOKEN: ${{ secrets.XIAOJI_LOG_UPLOAD_TOKEN }}
           SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
           # 与本机 local.properties 对应；密钥只从 Secrets 注入。
           XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL }}

@@ -30,7 +30,7 @@ val localProperties = Properties().apply {
 
 /**
  * 读取构建配置，优先级：-P 命令行参数 / gradle.properties > local.properties > 环境变量 > 默认值。
- * 例：`./gradlew assembleRelease -Pxiaoji.updateUrl.release=https://example.com/app-api/app/version`
+ * 例：`./gradlew assembleRelease -Pxiaoji.http.url=https://example.com`
  */
 fun buildValue(key: String, default: String = ""): String =
     providers.gradleProperty(key).orNull
@@ -76,12 +76,6 @@ android {
         buildConfigField("String", "HTTP_URL", quotedBuildValue("xiaoji.http.url", "http://120.26.47.4:9611"))
         buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url", "ws://120.26.47.4:9611/app-api/app/ws"))
 
-        // 测试上传独立开关；关闭时不把令牌写入 APK。
-        val logUploadEnabled = buildValue("xiaoji.log.upload.enabled", "false") == "true"
-        buildConfigField("boolean", "LOG_UPLOAD_ENABLED", logUploadEnabled.toString())
-        buildConfigField("String", "LOG_UPLOAD_URL", quotedBuildValue("xiaoji.log.upload.url"))
-        buildConfigField("String", "LOG_UPLOAD_TOKEN", if (logUploadEnabled) quotedBuildValue("xiaoji.log.upload.token") else "\"\"")
-
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 讯飞 AIKit 密钥：本地写在 local.properties，CI 用 Secrets 注入环境变量
@@ -120,10 +114,6 @@ android {
     }
 
     buildTypes {
-        debug {
-            // 升级接口地址可由构建时覆盖，留空则使用业务服务器 /app-api/app/version。
-            buildConfigField("String", "UPDATE_URL", "\"${buildValue("xiaoji.updateUrl.debug")}\"")
-        }
         release {
             val releaseSigning = signingConfigs.getByName("release")
             // 环境变量具备有效签名时使用 release 签名，否则回退到 debug 签名，保证本地构建不报错
@@ -139,7 +129,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            buildConfigField("String", "UPDATE_URL", "\"${buildValue("xiaoji.updateUrl.release")}\"")
         }
     }
     buildFeatures {

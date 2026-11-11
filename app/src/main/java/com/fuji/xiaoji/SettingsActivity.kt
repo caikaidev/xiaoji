@@ -86,10 +86,6 @@ class SettingsActivity : AppHostActivity() {
         findViewById<MaterialButton>(R.id.check_update).setOnClickListener {
             UpdateManager.checkAndPrompt(this, silent = false)
         }
-        findViewById<MaterialButton>(R.id.update_settings).setOnClickListener {
-            UpdateManager.showUrlSettingsDialog(this)
-        }
-
         findViewById<MaterialButton>(R.id.websocket_settings).setOnClickListener {
             WebSocketSettingsDialog.show(this)
         }

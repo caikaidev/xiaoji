@@ -39,6 +39,13 @@ class OkHttpWebSocketTransportTest {
                 WebSocketConfig(server.url("/ws").toString().replace("http:", "ws:"), true, true), events)
             try {
                 assertEquals("open", events.next())
+                // 验证实际线上请求包含升级头；调试器中的 originalRequest 尚未附加这些头。
+                val handshake = server.takeRequest(5, TimeUnit.SECONDS)!!
+                assertEquals("GET", handshake.method)
+                assertEquals("websocket", handshake.getHeader("Upgrade"))
+                assertEquals("Upgrade", handshake.getHeader("Connection"))
+                assertEquals("13", handshake.getHeader("Sec-WebSocket-Version"))
+                assertFalse(handshake.getHeader("Sec-WebSocket-Key").isNullOrBlank())
                 assertEquals("hello", events.next())
                 assertTrue(connection.send("client"))
                 assertEquals("client", received.poll(5, TimeUnit.SECONDS))

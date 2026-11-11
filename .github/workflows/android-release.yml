@@ -87,6 +87,11 @@ jobs:
           XIAOJI_LOG_UPLOAD_URL: ${{ vars.XIAOJI_LOG_UPLOAD_URL }}
           XIAOJI_LOG_UPLOAD_TOKEN: ${{ secrets.XIAOJI_LOG_UPLOAD_TOKEN }}
           SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
+          # 与本机 local.properties 对应；密钥只从 Secrets 注入。
+          XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL }}
+          XIAOJI_SM4_KEY: ${{ secrets.XIAOJI_SM4_KEY }}
+          # 留空沿用普通合成；超拟人填写已开通的 vcn，例如 x6_lingxiaoxuan_pro。
+          XIAOJI_VOICE_SMARTTTSVOICE: ${{ vars.XIAOJI_VOICE_SMARTTTSVOICE }}
           # 讯飞 AIKit 密钥：仓库 Settings → Secrets and variables → Actions，Secrets 或 Variables 均可（优先 Secrets）；
           # 未配置时 App 照常打包，语音功能不启用
           XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}

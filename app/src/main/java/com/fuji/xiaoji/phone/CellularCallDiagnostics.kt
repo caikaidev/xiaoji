@@ -15,6 +15,7 @@ object CellularCallDiagnostics {
     @Volatile var answer = "尚未点击"
     @Volatile var callerMatch = "尚未识别"
     @Volatile var probe = "尚未测试"
+    @Volatile var speaker = "尚未测试免提（不依赖网络）"
 
     fun state(value: Int) {
         callState = when (value) {
@@ -35,6 +36,7 @@ object CellularCallDiagnostics {
         appendLine("来电识别：$callerMatch")
         appendLine("弹框：$popup")
         appendLine("接听：$answer")
-        append("麦克风/讯飞：$probe")
+        appendLine("麦克风/讯飞：$probe")
+        append("免提路由：$speaker")
     }
 }

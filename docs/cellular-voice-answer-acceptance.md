@@ -58,3 +58,27 @@
 ```bash
 adb logcat -s XiaojiService CellularCallMonitor IncomingCallAnnouncer CallerScreeningService WsCommand VoiceController
 ```
+
+
+## 第三阶段：vivo 免提音频路由 POC（独立于 HTTP/WS）
+
+### 来电号码时序修复
+- 手机一旦收到来电号码广播或 CallScreeningService 消息，在 RINGING 且 TTS 尚未启动的阶段立即触发 PhoneLookup；若号码未出现，则等待最多 1800ms 再播报“有电话打进来了”。
+- 异步联系人查询按 lookup 代次丢弃迟到结果，避免旧查询覆盖新号码、跨来电混淆。
+- 仍有边界：TTS 已开始后到达的号码不会打断播报；这属于有界等待的预期行为。
+
+### 免提测试流程
+- 新声明普通权限 MODIFY_AUDIO_SETTINGS，安装自动授予，无需单独的运行时对话框。
+- 无论通过系统拨号器、人工按钮还是未来 WS 自动接听，手机进入 OFFHOOK 后，小集显示“通话免提验证”悬浮窗。
+- 点“测试开启免提”：Android 12+ 从 availableCommunicationDevices 中寻找 TYPE_BUILTIN_SPEAKER，并调用 setCommunicationDevice()；旧设备回退 setSpeakerphoneOn(true)。
+- 观察 API 是否接受、getCommunicationDevice() 返回何种类型，以及 350ms/1500ms 之后的通信路由；**必须同时观察 vivo 通话界面的免提状态，并实际听通话声音**。
+- 点“恢复系统默认路由”执行 clearCommunicationDevice()。通话挂断、服务停止/销毁时自动清理小集自己的路由请求。
+- 不修改 AudioManager.mode，不申请 MODIFY_PHONE_STATE，不修改默认拨号器角色；不发送任何 WS/HTTP 请求。接听本身仍走原有人工按钮。
+- 普通第三方 App 的路由优先级低于系统拨号器；即使 API 返回 true，也可能不改变真正的蜂窝通话路由。失败时不要盲目循环抢路由。
+
+### vivo 验收
+1. 运行小集常驻服务，另一手机来电，在 vivo 系统界面或小集悬浮窗中人工接听（不依赖 WS）。
+2. 进入 OFFHOOK 后，点击新弹框“测试开启免提”，记录返回的通信设备及 1.5 秒后的状态，并观察 vivo 通话界面的免提按钮。
+3. 实际听声音是否经外放；点击“恢复系统默认路由”，观察是否恢复为系统拨号器选择。
+4. 挂断后再次拨号验证音频恢复，避免路由配置残留；分别在有线/蓝牙耳机连接时对照。
+5. 如果仅通信设备报告为扬声器，而手机通话声音没有变化，则只能说明普通 AudioManager 录音/通信路由接口被接受，无法证明蜂窝通话免提已生效。下一阶段应考虑默认拨号器 + InCallService，不能声称已实现。

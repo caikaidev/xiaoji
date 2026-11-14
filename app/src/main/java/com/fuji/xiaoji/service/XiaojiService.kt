@@ -27,6 +27,7 @@ import com.fuji.xiaoji.phone.IncomingCallerNumberHub
 import com.fuji.xiaoji.phone.CallerIdentityLookup
 import com.fuji.xiaoji.phone.IncomingCallAnnouncer
 import com.fuji.xiaoji.phone.IncomingCallSessionRegistry
+import com.fuji.xiaoji.phone.CellularSpeakerRouteProbe
 import com.fuji.xiaoji.websocket.IncomingCallVoiceGateway
 import kotlinx.coroutines.withContext
 import com.fuji.xiaoji.voice.VoiceController
@@ -59,6 +60,8 @@ class XiaojiService : KeepAliveService() {
     private lateinit var callOverlay: CellularCallOverlay
     private lateinit var callProbe: CellularCallAudioProbe
     private lateinit var callAnnouncer: IncomingCallAnnouncer
+    private lateinit var speakerProbe: CellularSpeakerRouteProbe
+    private var callerLookupGeneration = 0
     private lateinit var callGateway: IncomingCallVoiceGateway
     private var currentCallId: String? = null
     private var incomingNumber: String? = null
@@ -76,6 +79,9 @@ class XiaojiService : KeepAliveService() {
         super.onCreate()
         recoveryPrompt = VoiceRecoveryPrompt(this)
         callOverlay = CellularCallOverlay(this)
+        speakerProbe = CellularSpeakerRouteProbe(this) { text ->
+            callOverlay.updateSpeaker(text)
+        }
         callAnnouncer = IncomingCallAnnouncer(this)
         callGateway = IncomingCallVoiceGateway(this) { message ->
             CellularCallDiagnostics.probe = message
@@ -206,18 +212,33 @@ class XiaojiService : KeepAliveService() {
                     }) {
                     Timber.w("Call event received but no overlay; inspect vivo overlay permission")
                 }
-                // 等待系统的双份来电广播（有号码/无号码可能乱序），再查询联系人。
-                mainHandler.postDelayed({ resolveCaller(eventId) }, 650L)
+                // 已拿到号码就立即查询；广播可能晚于 RINGING，最长 1.8 秒无号码再降级。
+                if (!incomingNumber.isNullOrBlank()) {
+                    resolveCaller(eventId)
+                } else {
+                    CellularCallDiagnostics.callerMatch = "等待读取来电号码（最多 1.8 秒）"
+                    mainHandler.postDelayed({
+                        if (businessStarted && currentCallState == TelephonyManager.CALL_STATE_RINGING &&
+                            eventId == phoneEventGeneration && !callAnnouncementStarted &&
+                            !callerResolved) {
+                            resolveCaller(eventId, allowUnknown = true)
+                        }
+                    }, CALLER_NUMBER_GRACE_MS)
+                }
             }
             TelephonyManager.CALL_STATE_OFFHOOK -> {
                 endCurrentCallAutomation()
                 autoAnswerAttempted = true
-                callProbe.stop("已接通，停止测试并释放麦克风")
                 callOverlay.dismiss()
                 shownForCurrentCall = true
                 CellularCallDiagnostics.answer = "收到 OFFHOOK 回调"
+                // HTTP/WS 均不可用时也能验证；由用户在通话中点击按钮请求免提。
+                if (!callOverlay.showSpeakerTest(::requestSpeakerTest, ::restoreSpeakerTest)) {
+                    Timber.w("OFFHOOK observed but speaker test overlay not visible")
+                }
             }
             TelephonyManager.CALL_STATE_IDLE -> {
+                speakerProbe.onCallEnded()
                 endCurrentCallAutomation()
                 autoAnswerAttempted = false
                 callProbe.stop("来电结束，停止测试并释放麦克风")
@@ -228,21 +249,28 @@ class XiaojiService : KeepAliveService() {
     }
 
     private fun onIncomingCallerNumber(number: String) {
-        // 广播可能早于 RINGING 回调，号码由 Hub 暂存；当前通话内若尚未播报则可更新。
-        if (currentCallState == TelephonyManager.CALL_STATE_RINGING && !callAnnouncementStarted)
+        if (currentCallState == TelephonyManager.CALL_STATE_RINGING && !callAnnouncementStarted &&
+            number.isNotBlank() && incomingNumber != number) {
             incomingNumber = number
+            CellularCallDiagnostics.callerMatch = "已收到来电号码，正在匹配本机联系人"
+            // 号码事件触发查询；取消较早的未知号码结果，不再只依赖一个 650ms 定时点。
+            resolveCaller(phoneEventGeneration)
+        }
     }
 
-    private fun resolveCaller(eventId: Int) {
+    private fun resolveCaller(eventId: Int, allowUnknown: Boolean = false) {
         if (!businessStarted || currentCallState != TelephonyManager.CALL_STATE_RINGING ||
-            eventId != phoneEventGeneration) return
+            eventId != phoneEventGeneration || callAnnouncementStarted) return
         val number = incomingNumber
+        if (number.isNullOrBlank() && !allowUnknown) return
+        val lookup = ++callerLookupGeneration
         scope.launch {
             val label = withContext(Dispatchers.IO) {
                 CallerIdentityLookup.label(this@XiaojiService, number)
             }
             if (!businessStarted || currentCallState != TelephonyManager.CALL_STATE_RINGING ||
-                eventId != phoneEventGeneration) return@launch
+                eventId != phoneEventGeneration || lookup != callerLookupGeneration ||
+                callAnnouncementStarted) return@launch
             callerLabel = label
             callerResolved = true
             CellularCallDiagnostics.callerMatch = when (label) {
@@ -281,6 +309,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     private fun endCurrentCallAutomation() {
+        callerLookupGeneration++
         callAnnouncer.stop()
         callGateway.stop()
         callProbe.stop("本次来电自动语音会话已结束")
@@ -294,6 +323,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onKeepAliveStop() {
+        speakerProbe.onCallEnded()
         endCurrentCallAutomation()
         IncomingCallerNumberHub.listener = null
         phoneEventGeneration++
@@ -313,6 +343,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onDestroy() {
+        speakerProbe.onCallEnded()
         endCurrentCallAutomation()
         IncomingCallerNumberHub.listener = null
         callAnnouncer.close()
@@ -334,6 +365,13 @@ class XiaojiService : KeepAliveService() {
         VoiceController.stop()
         super.onDestroy()
     }
+
+    /** 只在通话建立后由用户点击测试；使用普通 AudioManager，完全不依赖 HTTP/WS。 */
+    private fun requestSpeakerTest(): String =
+        if (businessStarted && currentCallState == TelephonyManager.CALL_STATE_OFFHOOK)
+            speakerProbe.requestSpeaker() else "当前不在通话中，免提测试已拒绝"
+
+    private fun restoreSpeakerTest(): String = speakerProbe.restoreDefault()
 
     /** 本阶段只做独立手动测试，不会根据识别到的文字自动接听电话。 */
     private fun startCellularAudioProbe(auto: Boolean = false): String {
@@ -386,6 +424,10 @@ class XiaojiService : KeepAliveService() {
         Timber.i("Manual phone answer: %s", result)
         CellularCallDiagnostics.answer = result
         return result
+    }
+
+    private companion object {
+        const val CALLER_NUMBER_GRACE_MS = 1_800L
     }
 
     private fun hasRecordAudio() =

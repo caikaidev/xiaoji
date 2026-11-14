@@ -24,6 +24,7 @@ class CellularCallOverlay(private val context: Context) {
     private var current: View? = null
     private var info: TextView? = null
     private var probeInfo: TextView? = null
+    private var speakerInfo: TextView? = null
 
     fun showCall(onAnswer: () -> String, onProbe: () -> String, onClose: () -> Unit): Boolean =
         show(false, onAnswer, onProbe, onClose)
@@ -132,6 +133,86 @@ class CellularCallOverlay(private val context: Context) {
         }
     }
 
+    /** 接通后专门验证 Android AudioManager，保留系统默认拨号器，不需要 HTTP/WS/讯飞。 */
+    fun showSpeakerTest(onRequest: () -> String, onRestore: () -> String): Boolean {
+        dismiss()
+        if (!Settings.canDrawOverlays(context)) {
+            CellularCallDiagnostics.popup = "免提测试弹框无法显示：悬浮窗未授权"
+            return false
+        }
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(18).toFloat()
+            }
+            elevation = dp(12).toFloat()
+        }
+        root.addView(TextView(context).apply {
+            text = "小集 · 通话免提验证"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.BLACK)
+        })
+        val status = TextView(context).apply {
+            text = "已进入 OFFHOOK。请点击测试免提，然后观察 vivo 通话界面的免提按钮和实际声音。"
+            textSize = 14f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        speakerInfo = status
+        root.addView(status)
+        root.addView(Button(context).apply {
+            text = "测试开启免提"
+            isAllCaps = false
+            setOnClickListener {
+                status.text = runCatching { onRequest() }.getOrElse {
+                    "免提请求异常：${it.javaClass.simpleName}"
+                }
+            }
+        })
+        root.addView(Button(context).apply {
+            text = "恢复系统默认路由"
+            isAllCaps = false
+            setOnClickListener {
+                status.text = runCatching { onRestore() }.getOrElse {
+                    "恢复路由失败：${it.javaClass.simpleName}"
+                }
+            }
+        })
+        root.addView(Button(context).apply {
+            text = "关闭提示（不挂断）"
+            isAllCaps = false
+            setOnClickListener { dismiss() }
+        })
+        val params = WindowManager.LayoutParams(
+            minOf(dp(400), (context.resources.displayMetrics.widthPixels * .92f).toInt()),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(48)
+        }
+        return runCatching {
+            windows.addView(root, params)
+            current = root
+            CellularCallDiagnostics.popup = "免提测试弹框 addView 成功"
+            true
+        }.getOrElse {
+            CellularCallDiagnostics.popup = "免提测试弹框失败：${it.javaClass.simpleName}"
+            Timber.w(it, "Speaker test overlay failed")
+            speakerInfo = null
+            false
+        }
+    }
+
+    fun updateSpeaker(status: String) {
+        if (current != null) speakerInfo?.text = status
+    }
+
     fun updateCaller(label: String) {
         if (current != null) info?.text = if (label == "有电话") {
             "有电话打进来了，是否接听？"
@@ -147,6 +228,7 @@ class CellularCallOverlay(private val context: Context) {
         current = null
         info = null
         probeInfo = null
+        speakerInfo = null
     }
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()

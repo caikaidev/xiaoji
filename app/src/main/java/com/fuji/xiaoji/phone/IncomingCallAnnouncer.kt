@@ -32,7 +32,8 @@ internal class IncomingCallAnnouncer(context: Context) {
 
     fun play(label: String, onFinished: (Boolean) -> Unit) {
         stop()
-        val text = "${label}来电，是否接听？"
+        val text = if (label == "有电话") "有电话打进来了，是否接听？"
+            else "${label}来电，是否接听？"
         job = scope.launch {
             var success = false
             try {

@@ -36,6 +36,13 @@
             android:text="@string/action_open_web_test" />
 
 
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/diagnostics_call_auto_voice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="来电自动监听并语音接听"
+            android:checked="true" />
         <com.google.android.material.button.MaterialButton
             android:id="@+id/diagnostics_call_overlay_test"
             style="@style/Widget.MaterialComponents.Button.OutlinedButton"

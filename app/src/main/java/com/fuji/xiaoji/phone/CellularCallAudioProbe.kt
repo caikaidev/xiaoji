@@ -15,9 +15,10 @@ import okhttp3.OkHttpClient
 import timber.log.Timber
 
 /**
- * 来电响铃时由用户点击启动的 8 秒诊断实验：
- * - 只验证 AudioRecord → PCM → 讯飞 IAT（若配置好）；
- * - 不读取号码、不存储音频、不调用接听 API；
+ * 来电响铃时的 8 秒短时识别：支持来电自动识别或手动重试。
+ * - 自动模式只在最终完整短口令命中时回调接听；
+ * - 手动重试只展示数据、不自动接听；本类不调用 Telecom API；
+ * - 不读取号码、不存储音频；
  * - 所有状态在主线程维护，录音线程/WS 回调统一切回主线程。
  */
 class CellularCallAudioProbe(
@@ -38,17 +39,19 @@ class CellularCallAudioProbe(
     private var latestText = ""
     private var startAt = 0L
     private var waitingFinal = false
+    private var autoAnswerCallback: ((String) -> Unit)? = null
 
-    fun start(): String {
+    fun start(onConfirmedAnswer: ((String) -> Unit)? = null): String {
         if (Looper.myLooper() != Looper.getMainLooper())
             return "操作必须在主线程执行"
-        if (active) return "测试正在进行，请说一句“接听电话”"
+        if (active) return "正在监听，请说“接听”，无需重复启动"
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) return "缺少麦克风权限 RECORD_AUDIO"
         stopInternal()
         val token = ++generation
         active = true
         waitingFinal = false
+        autoAnswerCallback = onConfirmedAnswer
         frames = 0
         nonSilentFrames = 0
         peakRms = 0.0
@@ -68,8 +71,15 @@ class CellularCallAudioProbe(
                 }
                 override fun onFinal(text: String) {
                     main.post {
-                        if (token == generation && active)
-                            finish("讯飞最终结果：${text.ifBlank { "（空）" }}", token)
+                        if (token != generation || !active) return@post
+                        latestText = text.take(160)
+                        val onAnswer = autoAnswerCallback?.takeIf { PhoneAnswerCommand.matches(text) }
+                        // 先关闭 AudioRecord/IAT 再请求 Telecom，避免接通瞬间的麦克风争用。
+                        finish("讯飞最终结果：${text.ifBlank { "（空）" }}", token)
+                        if (onAnswer != null) {
+                            Timber.i("Cellular ASR complete: exact answer command")
+                            onAnswer(text)
+                        }
                     }
                 }
                 override fun onError(message: String) {
@@ -138,7 +148,9 @@ class CellularCallAudioProbe(
                 }
             }
         }, PROBE_DURATION_MS)
-        return "已启动 8 秒测试，请说“接听电话”；不会自动接听"
+        return if (onConfirmedAnswer != null)
+            "自动监听开启（8秒），直接说“接听”即可接听"
+        else "已启动手动诊断（8秒），本次不会语音接听"
     }
 
     fun stop(reason: String) {
@@ -160,6 +172,7 @@ class CellularCallAudioProbe(
     }
 
     private fun stopInternal() {
+        autoAnswerCallback = null
         generation++
         active = false
         waitingFinal = false

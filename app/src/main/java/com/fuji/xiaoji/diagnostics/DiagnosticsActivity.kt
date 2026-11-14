@@ -10,6 +10,8 @@ import androidx.lifecycle.lifecycleScope
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.phone.CellularCallOverlay
 import com.fuji.xiaoji.phone.CellularCallDiagnostics
+import com.fuji.xiaoji.phone.CellularCallSettings
+import com.google.android.material.switchmaterial.SwitchMaterial
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.assistant.CommandCatalog
 import com.fuji.xiaoji.websocket.ServerWebSocket
@@ -32,6 +34,13 @@ class DiagnosticsActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.diagnostics_back).setOnClickListener { finish() }
         status = findViewById(R.id.diagnostics_status)
         testOverlay = CellularCallOverlay(this)
+        findViewById<SwitchMaterial>(R.id.diagnostics_call_auto_voice).apply {
+            isChecked = CellularCallSettings.autoVoiceAnswer(this@DiagnosticsActivity)
+            setOnCheckedChangeListener { _, checked ->
+                CellularCallSettings.setAutoVoiceAnswer(this@DiagnosticsActivity, checked)
+                refresh()
+            }
+        }
         findViewById<MaterialButton>(R.id.diagnostics_call_overlay_test).setOnClickListener {
             if (!testOverlay.showDemo()) {
                 Toast.makeText(this, "请先授权“显示在其他应用上层”", Toast.LENGTH_LONG).show()

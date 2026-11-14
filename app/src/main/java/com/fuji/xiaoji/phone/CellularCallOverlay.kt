@@ -58,7 +58,7 @@ class CellularCallOverlay(private val context: Context) {
         })
         val message = TextView(context).apply {
             text = if (demo) "只测试能否弹出悬浮窗，不会接听任何电话。" else
-                "人工验证模式：点击“接听电话”测试系统接口。\n不会启动语音识别，不会改变铃声。"
+                "小集自动监听来电，请直接说“接听”。\n也可以手动接听，不修改系统铃声。"
             textSize = 15f
             setTextColor(Color.DKGRAY)
             setPadding(0, dp(10), 0, dp(12))
@@ -67,7 +67,7 @@ class CellularCallOverlay(private val context: Context) {
         root.addView(message)
         if (!demo) {
             val liveStatus = TextView(context).apply {
-                text = "录音测试尚未开始（不影响人工接听）"
+                text = "正在准备来电语音监听…"
                 textSize = 14f
                 setTextColor(Color.rgb(24, 72, 114))
                 setPadding(0, dp(6), 0, dp(8))
@@ -75,7 +75,7 @@ class CellularCallOverlay(private val context: Context) {
             probeInfo = liveStatus
             root.addView(liveStatus)
             root.addView(Button(context).apply {
-                text = "测试麦克风＋讯飞识别（8秒）"
+                text = "重新测试语音识别（不自动接听）"
                 isAllCaps = false
                 setOnClickListener {
                     val status = runCatching { onProbe?.invoke() ?: "测试不可用" }

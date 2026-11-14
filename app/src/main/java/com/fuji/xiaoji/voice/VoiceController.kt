@@ -234,14 +234,14 @@ object VoiceController {
         }
     }
 
-    /** 来电人工验证：关闭 KWS/ASR 和录音，保留电话原始铃声。 */
-    fun onCellularCallStateChanged(newState: Int) {
+    /** 停止正常 KWS/AudioRecord 后通知 Service，避免同时打开两路麦克风。 */
+    fun onCellularCallStateChanged(newState: Int, onRingingAudioReleased: () -> Unit = {}) {
         handler.post {
             if (cellularCallState == newState) return@post
             cellularCallState = newState
             // 保证此前未完成的短语音听写不会在电话结束后执行接听操作。
             stopCellularCallListen()
-            Timber.i("Cellular call state=%s, manual overlay mode", newState)
+            Timber.i("Cellular call state=%s, phone audio coordinator", newState)
             when (newState) {
                 TelephonyManager.CALL_STATE_RINGING, TelephonyManager.CALL_STATE_OFFHOOK -> {
                     if (machine.state is VoiceStateMachine.State.Replying ||
@@ -254,7 +254,9 @@ object VoiceController {
                     audio?.stop()
                     audio = null
                     _state.update { it.copy(audioReady = false) }
-                    Timber.i("Cellular voice capture stopped for manual answer verification")
+                    Timber.i("Cellular voice capture stopped for ringing/call")
+                    if (newState == TelephonyManager.CALL_STATE_RINGING)
+                        mainHandler.post(onRingingAudioReleased)
                 }
                 TelephonyManager.CALL_STATE_IDLE -> {
                     if (active && dataLoaded) {
@@ -472,7 +474,8 @@ object VoiceController {
     }
 
     private fun ensureAudio() {
-        if (cellularCallState == TelephonyManager.CALL_STATE_OFFHOOK) return
+        // SDK 授权/自动恢复回调也不能在来电正在响铃时抢开原 KWS 录音。
+        if (cellularCallState != TelephonyManager.CALL_STATE_IDLE) return
         if (audio?.isRunning == true) return
         _state.update { it.copy(audioReady = false) }
         diagnostic(Stage.RECORDING, "start_requested")

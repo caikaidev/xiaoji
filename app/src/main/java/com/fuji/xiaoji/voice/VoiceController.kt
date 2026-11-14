@@ -256,7 +256,7 @@ object VoiceController {
                     _state.update { it.copy(audioReady = false) }
                     Timber.i("Cellular voice capture stopped for ringing/call")
                     if (newState == TelephonyManager.CALL_STATE_RINGING)
-                        mainHandler.post(onRingingAudioReleased)
+                        mainHandler.post { onRingingAudioReleased() }
                 }
                 TelephonyManager.CALL_STATE_IDLE -> {
                     if (active && dataLoaded) {

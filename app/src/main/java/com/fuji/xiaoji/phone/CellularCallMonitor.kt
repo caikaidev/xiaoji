@@ -24,13 +24,16 @@ class CellularCallMonitor(
 
     fun start() {
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+            CellularCallDiagnostics.monitor = "未注册：设备未声明 telephony 功能"
             Timber.i("Cellular call monitor disabled: no telephony feature")
             return
         }
-        val permissionsGranted = listOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS)
-            .all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-        if (!permissionsGranted) {
-            Timber.i("Cellular call monitor disabled: phone permissions not granted")
+        // 为了隔离故障，只要 READ_PHONE_STATE 就允许诊断来电事件。
+        // ANSWER_PHONE_CALLS 仅在真正点击“接听”时校验。
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE)
+            != PackageManager.PERMISSION_GRANTED) {
+            CellularCallDiagnostics.monitor = "未注册：电话状态权限未授权"
+            Timber.i("Cellular call monitor disabled: READ_PHONE_STATE missing")
             return
         }
         val telephony = manager ?: return
@@ -52,8 +55,12 @@ class CellularCallMonitor(
                 telephony.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
                 legacyListener = listener
             }
+            CellularCallDiagnostics.monitor = "已注册（SDK ${Build.VERSION.SDK_INT}）"
             Timber.i("Cellular call monitor registered (SDK=%s)", Build.VERSION.SDK_INT)
-        }.onFailure { Timber.e(it, "Cellular call monitor registration failed") }
+        }.onFailure {
+            CellularCallDiagnostics.monitor = "注册失败：${it.javaClass.simpleName}"
+            Timber.e(it, "Cellular call monitor registration failed")
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -72,5 +79,6 @@ class CellularCallMonitor(
         }
         modernCallback = null
         legacyListener = null
+        CellularCallDiagnostics.monitor = "已停止"
     }
 }

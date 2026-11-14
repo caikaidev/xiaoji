@@ -8,6 +8,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.fuji.xiaoji.permission.StartupPermissions
+import com.fuji.xiaoji.phone.CellularCallOverlay
+import com.fuji.xiaoji.phone.CellularCallDiagnostics
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.assistant.CommandCatalog
 import com.fuji.xiaoji.websocket.ServerWebSocket
@@ -23,11 +25,19 @@ import kotlinx.coroutines.withContext
 /** 展示运行状态和配置摘要，支持本地日志导出。 */
 class DiagnosticsActivity : AppCompatActivity() {
     private lateinit var status: TextView
+    private lateinit var testOverlay: CellularCallOverlay
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_diagnostics)
         findViewById<MaterialButton>(R.id.diagnostics_back).setOnClickListener { finish() }
         status = findViewById(R.id.diagnostics_status)
+        testOverlay = CellularCallOverlay(this)
+        findViewById<MaterialButton>(R.id.diagnostics_call_overlay_test).setOnClickListener {
+            if (!testOverlay.showDemo()) {
+                Toast.makeText(this, "请先授权“显示在其他应用上层”", Toast.LENGTH_LONG).show()
+            }
+            refresh()
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { ServerWebSocket.state.collect { refresh() } }
@@ -63,6 +73,11 @@ class DiagnosticsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (::testOverlay.isInitialized) testOverlay.dismiss()
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         refresh()
@@ -80,7 +95,8 @@ class DiagnosticsActivity : AppCompatActivity() {
                 else -> ""
             }
         val events = VoiceDiagnostics.journal.snapshot().lineSequence().takeLastLines(30)
-        status.text = DiagnosticsExporter.statusSnapshot() + "\n\n" +
+        status.text = CellularCallDiagnostics.snapshot(this) + "\n\n" +
+            DiagnosticsExporter.statusSnapshot() + "\n\n" +
             events.ifBlank { getString(R.string.diagnostics_empty) }
     }
 

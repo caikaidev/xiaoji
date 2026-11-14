@@ -1,0 +1,117 @@
+package com.fuji.xiaoji.phone
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.provider.Settings
+import android.telephony.TelephonyManager
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import timber.log.Timber
+
+/**
+ * 简单的蜂窝电话人工验证弹框。必须在主线程调用。
+ * 悬浮窗可能被 OEM 系统电话 UI 遮挡；addView 成功不保证视觉可见。
+ */
+class CellularCallOverlay(private val context: Context) {
+    private val windows = context.getSystemService(WindowManager::class.java)
+    private var current: View? = null
+    private var info: TextView? = null
+
+    fun showCall(onAnswer: () -> String): Boolean = show(false, onAnswer)
+    fun showDemo(): Boolean = show(true, null)
+
+    private fun show(demo: Boolean, onAnswer: (() -> String)?): Boolean {
+        dismiss()
+        if (!Settings.canDrawOverlays(context)) {
+            CellularCallDiagnostics.popup = "未显示：缺少悬浮窗权限"
+            Timber.w("CellularCallOverlay: missing overlay permission")
+            return false
+        }
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(18).toFloat()
+            }
+            elevation = dp(12).toFloat()
+        }
+        root.addView(TextView(context).apply {
+            text = if (demo) "小集 · 模拟来电弹框" else "小集 · 检测到来电"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.BLACK)
+        })
+        val message = TextView(context).apply {
+            text = if (demo) "只测试能否弹出悬浮窗，不会接听任何电话。" else
+                "人工验证模式：点击“接听电话”测试系统接口。\n不会启动语音识别，不会改变铃声。"
+            textSize = 15f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, dp(10), 0, dp(12))
+        }
+        info = message
+        root.addView(message)
+        if (!demo) {
+            root.addView(Button(context).apply {
+                text = "接听电话"
+                isAllCaps = false
+                setOnClickListener {
+                    isEnabled = false
+                    val status = runCatching { onAnswer?.invoke() ?: "接听接口不可用" }
+                        .getOrElse { "接听异常：${it.javaClass.simpleName}" }
+                    message.text = status
+                    CellularCallDiagnostics.answer = status
+                    Timber.i("CellularCallOverlay answer clicked: %s", status)
+                }
+            })
+        }
+        root.addView(Button(context).apply {
+            text = if (demo) "关闭模拟弹框" else "关闭提示（不挂断）"
+            isAllCaps = false
+            setOnClickListener {
+                CellularCallDiagnostics.popup = if (demo) "模拟弹框被关闭" else "用户关闭提示"
+                dismiss()
+            }
+        })
+        val width = minOf(dp(400), (context.resources.displayMetrics.widthPixels * 0.92f).toInt())
+        val params = WindowManager.LayoutParams(
+            width, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(48)
+        }
+        return runCatching {
+            windows.addView(root, params)
+            current = root
+            CellularCallDiagnostics.popup = if (demo) "模拟弹框 addView 成功" else "来电弹框 addView 成功"
+            Timber.i("CellularCallOverlay added demo=%s", demo)
+            root.post {
+                Timber.i("CellularCallOverlay attached=%s visible=%s", root.isAttachedToWindow, root.windowVisibility)
+            }
+            true
+        }.getOrElse {
+            CellularCallDiagnostics.popup = "弹框失败：${it.javaClass.simpleName}"
+            Timber.w(it, "CellularCallOverlay addView failed")
+            info = null
+            false
+        }
+    }
+
+    fun dismiss() {
+        current?.let { runCatching { windows.removeViewImmediate(it) }.onFailure { e -> Timber.w(e, "CellularCallOverlay remove failed") } }
+        current = null
+        info = null
+    }
+
+    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+}

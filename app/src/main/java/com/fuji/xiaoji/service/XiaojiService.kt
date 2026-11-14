@@ -5,6 +5,8 @@ import android.app.Notification
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import com.fuji.foundation.service.KeepAlive
@@ -16,6 +18,8 @@ import com.fuji.xiaoji.diagnostics.ServerLogUpload
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.phone.CellularCallMonitor
+import com.fuji.xiaoji.phone.CellularCallDiagnostics
+import com.fuji.xiaoji.phone.CellularCallOverlay
 import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
 import kotlinx.coroutines.CoroutineScope
@@ -43,11 +47,15 @@ class XiaojiService : KeepAliveService() {
     private var microphoneAllowed = false
     private var updateJob: kotlinx.coroutines.Job? = null
     private var callMonitor: CellularCallMonitor? = null
+    private lateinit var callOverlay: CellularCallOverlay
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var shownForCurrentCall = false
     @Volatile private var currentCallState: Int = TelephonyManager.CALL_STATE_IDLE
 
     override fun onCreate() {
         super.onCreate()
         recoveryPrompt = VoiceRecoveryPrompt(this)
+        callOverlay = CellularCallOverlay(this)
         logUpload = ServerLogUpload(this, scope)
         scope.launch {
             com.fuji.foundation.update.RequiredUpdate.required.collect { required ->
@@ -121,14 +129,42 @@ class XiaojiService : KeepAliveService() {
         if (!com.fuji.foundation.update.RequiredUpdate.required.value) VoiceController.start(this, micAllowed)
         // 监听手机本机的蜂窝来电；权限缺失时静默禁用，不影响其他业务。
         callMonitor?.stop()
+        shownForCurrentCall = false
         callMonitor = CellularCallMonitor(this) { state ->
-            currentCallState = state
-            VoiceController.onCellularCallStateChanged(state, ::answerIncomingCellularCall)
+            mainHandler.post { onCellularCallState(state) }
         }.also { it.start() }
         updateRecoveryPrompt()
     }
 
+    private fun onCellularCallState(state: Int) {
+        if (!businessStarted) return
+        val last = currentCallState
+        currentCallState = state
+        CellularCallDiagnostics.state(state)
+        Timber.i("CellularCall event state=%s previous=%s", state, last)
+        VoiceController.onCellularCallStateChanged(state)
+        when (state) {
+            TelephonyManager.CALL_STATE_RINGING -> if (!shownForCurrentCall) {
+                shownForCurrentCall = true
+                if (!callOverlay.showCall(::answerIncomingCellularCall)) {
+                    Timber.w("Call event received but no overlay; inspect vivo overlay permission")
+                }
+            }
+            TelephonyManager.CALL_STATE_OFFHOOK -> {
+                callOverlay.dismiss()
+                shownForCurrentCall = true
+                CellularCallDiagnostics.answer = "收到 OFFHOOK 回调"
+            }
+            TelephonyManager.CALL_STATE_IDLE -> {
+                callOverlay.dismiss()
+                shownForCurrentCall = false
+            }
+        }
+    }
+
     override fun onKeepAliveStop() {
+        callOverlay.dismiss()
+        shownForCurrentCall = false
         callMonitor?.stop()
         callMonitor = null
         currentCallState = TelephonyManager.CALL_STATE_IDLE
@@ -142,6 +178,8 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onDestroy() {
+        callOverlay.dismiss()
+        shownForCurrentCall = false
         callMonitor?.stop()
         callMonitor = null
         currentCallState = TelephonyManager.CALL_STATE_IDLE
@@ -156,30 +194,28 @@ class XiaojiService : KeepAliveService() {
         super.onDestroy()
     }
 
-    /** 仅发起接听请求；是否成功必须以后续 OFFHOOK 回调为准。 */
+    /** 点击按钮才调用；成功返回不等于电话已接通，需要等 OFFHOOK。 */
     @Suppress("DEPRECATION")
-    private fun answerIncomingCellularCall() {
-        if (currentCallState != TelephonyManager.CALL_STATE_RINGING) return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS)
-            != PackageManager.PERMISSION_GRANTED) {
-            Timber.w("Cellular answer blocked: ANSWER_PHONE_CALLS missing")
-            return
+    private fun answerIncomingCellularCall(): String {
+        val result = when {
+            currentCallState != TelephonyManager.CALL_STATE_RINGING -> "来电已结束，未调用接听 API"
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS)
+                != PackageManager.PERMISSION_GRANTED -> "尚未授权接听电话，请到权限引导页授权"
+            else -> {
+                val telecom = getSystemService(TelecomManager::class.java)
+                if (telecom == null) "TelecomManager 不可用"
+                else runCatching {
+                    telecom.acceptRingingCall()
+                    "已调用接听 API，等待电话进入 OFFHOOK"
+                }.getOrElse {
+                    Timber.e(it, "Cellular answer call failed")
+                    "系统接听异常：${it.javaClass.simpleName}"
+                }
+            }
         }
-        val currentState = runCatching {
-            getSystemService(TelephonyManager::class.java)?.callState
-        }.getOrNull()
-        if (currentState != TelephonyManager.CALL_STATE_RINGING) {
-            Timber.i("Cellular answer skipped: phone no longer ringing (state=%s)", currentState)
-            return
-        }
-        val telecom = getSystemService(TelecomManager::class.java)
-        if (telecom == null) {
-            Timber.w("Cellular answer blocked: TelecomManager missing")
-            return
-        }
-        runCatching { telecom.acceptRingingCall() }
-            .onSuccess { Timber.i("Cellular answer dispatched, waiting for OFFHOOK confirmation") }
-            .onFailure { Timber.e(it, "Cellular answer API failed") }
+        Timber.i("Manual phone answer: %s", result)
+        CellularCallDiagnostics.answer = result
+        return result
     }
 
     private fun hasRecordAudio() =

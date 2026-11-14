@@ -234,56 +234,34 @@ object VoiceController {
         }
     }
 
-    /**
-     * 普通手机蜂窝来电处理。复用已运行的 microphone FGS 与 AudioRecord，
-     * Android 14+ 不会尝试在后台新建麦克风服务。
-     */
-    fun onCellularCallStateChanged(newState: Int, onAnswerRequested: () -> Unit) {
+    /** 来电人工验证：关闭 KWS/ASR 和录音，保留电话原始铃声。 */
+    fun onCellularCallStateChanged(newState: Int) {
         handler.post {
             if (cellularCallState == newState) return@post
             cellularCallState = newState
-            Timber.i("Cellular call state changed: %s", newState)
+            // 保证此前未完成的短语音听写不会在电话结束后执行接听操作。
+            stopCellularCallListen()
+            Timber.i("Cellular call state=%s, manual overlay mode", newState)
             when (newState) {
-                TelephonyManager.CALL_STATE_RINGING -> {
-                    // 来电优先于正在进行的普通会话，不把“接听”转发给服务端。
+                TelephonyManager.CALL_STATE_RINGING, TelephonyManager.CALL_STATE_OFFHOOK -> {
                     if (machine.state is VoiceStateMachine.State.Replying ||
                         machine.state is VoiceStateMachine.State.Listening ||
                         machine.state is VoiceStateMachine.State.Holding) {
                         queryHandler.cancelAccepted()
                         dispatch(Event.Cancel)
                     }
-                    if (!active || !dataLoaded || playbackGate.busy ||
-                        machine.state != VoiceStateMachine.State.WaitingWake ||
-                        audio?.isRunning != true || !_state.value.audioReady) {
-                        Timber.w("Cellular voice listen skipped: microphone/voice not ready")
-                        engine?.stopWake()
-                        return@post
-                    }
                     engine?.stopWake()
-                    startCellularCallListen(onAnswerRequested)
-                }
-                TelephonyManager.CALL_STATE_OFFHOOK -> {
-                    stopCellularCallListen()
-                    engine?.stopWake()
-                    if (machine.state is VoiceStateMachine.State.Replying ||
-                        machine.state is VoiceStateMachine.State.Listening ||
-                        machine.state is VoiceStateMachine.State.Holding) {
-                        queryHandler.cancelAccepted()
-                        dispatch(Event.Cancel)
-                    }
-                    // 接通后主动释放 AudioRecord，让系统电话音频获得独占使用权。
                     audio?.stop()
                     audio = null
                     _state.update { it.copy(audioReady = false) }
-                    Timber.i("Cellular call active: microphone capture suspended")
+                    Timber.i("Cellular voice capture stopped for manual answer verification")
                 }
                 TelephonyManager.CALL_STATE_IDLE -> {
-                    stopCellularCallListen()
                     if (active && dataLoaded) {
                         ensureAudio()
                         if (machine.state == VoiceStateMachine.State.WaitingWake) startWake(0)
                     }
-                    Timber.i("Cellular call idle: normal voice restoration requested")
+                    Timber.i("Cellular call idle: voice wake recovery requested")
                 }
             }
         }

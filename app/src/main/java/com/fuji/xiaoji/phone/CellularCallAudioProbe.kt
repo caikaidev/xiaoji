@@ -73,13 +73,11 @@ class CellularCallAudioProbe(
                     main.post {
                         if (token != generation || !active) return@post
                         latestText = text.take(160)
-                        val onAnswer = autoAnswerCallback?.takeIf { PhoneAnswerCommand.matches(text) }
-                        // 先关闭 AudioRecord/IAT 再请求 Telecom，避免接通瞬间的麦克风争用。
+                        val onResult = autoAnswerCallback
+                        // 无论回答肯定或否定都上报本轮最终文本，接听由带会话绑定的 WS 指令决定。
+                        // AppCommandExecutor 仍会验证本地确实存在明确的接听同意。
                         finish("讯飞最终结果：${text.ifBlank { "（空）" }}", token)
-                        if (onAnswer != null) {
-                            Timber.i("Cellular ASR complete: exact answer command")
-                            onAnswer(text)
-                        }
+                        if (onResult != null && text.isNotBlank()) onResult(text)
                     }
                 }
                 override fun onError(message: String) {

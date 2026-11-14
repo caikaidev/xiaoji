@@ -6,7 +6,7 @@ import org.junit.Test
 
 class PhoneAnswerCommandTest {
     @Test fun explicitCommands() {
-        listOf("接听", "接听电话", "接电话", "帮我接听", "接一下电话", "接听。", "  接听  ")
+        listOf("接听", "接听电话", "接电话", "帮我接听", "接一下电话", "接听。", "  接听  ", "好的", "可以")
             .forEach { assertTrue(it, PhoneAnswerCommand.matches(it)) }
     }
 

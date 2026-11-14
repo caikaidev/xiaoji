@@ -23,6 +23,12 @@ import com.fuji.xiaoji.phone.CellularCallOverlay
 import com.fuji.xiaoji.phone.CellularCallAudioProbe
 import com.fuji.xiaoji.phone.CellularCallSettings
 import com.fuji.xiaoji.phone.PhoneAnswerCommand
+import com.fuji.xiaoji.phone.IncomingCallerNumberHub
+import com.fuji.xiaoji.phone.CallerIdentityLookup
+import com.fuji.xiaoji.phone.IncomingCallAnnouncer
+import com.fuji.xiaoji.phone.IncomingCallSessionRegistry
+import com.fuji.xiaoji.websocket.IncomingCallVoiceGateway
+import kotlinx.coroutines.withContext
 import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +58,14 @@ class XiaojiService : KeepAliveService() {
     private var callMonitor: CellularCallMonitor? = null
     private lateinit var callOverlay: CellularCallOverlay
     private lateinit var callProbe: CellularCallAudioProbe
+    private lateinit var callAnnouncer: IncomingCallAnnouncer
+    private lateinit var callGateway: IncomingCallVoiceGateway
+    private var currentCallId: String? = null
+    private var incomingNumber: String? = null
+    private var voiceReleasedForCall = false
+    private var callerResolved = false
+    private var callAnnouncementStarted = false
+    private var callerLabel = "有电话"
     private val mainHandler = Handler(Looper.getMainLooper())
     private var shownForCurrentCall = false
     private var autoAnswerAttempted = false
@@ -62,6 +76,11 @@ class XiaojiService : KeepAliveService() {
         super.onCreate()
         recoveryPrompt = VoiceRecoveryPrompt(this)
         callOverlay = CellularCallOverlay(this)
+        callAnnouncer = IncomingCallAnnouncer(this)
+        callGateway = IncomingCallVoiceGateway(this) { message ->
+            CellularCallDiagnostics.probe = message
+            callOverlay.updateProbe(message)
+        }
         callProbe = CellularCallAudioProbe(this) { message ->
             CellularCallDiagnostics.probe = message
             callOverlay.updateProbe(message)
@@ -142,9 +161,14 @@ class XiaojiService : KeepAliveService() {
         shownForCurrentCall = false
         autoAnswerAttempted = false
         phoneEventGeneration++
-        callMonitor = CellularCallMonitor(this) { state ->
+        IncomingCallerNumberHub.listener = { number ->
+            mainHandler.post { onIncomingCallerNumber(number) }
+        }
+        callMonitor = CellularCallMonitor(this, { state ->
             mainHandler.post { onCellularCallState(state) }
-        }.also { it.start() }
+        }, { number ->
+            IncomingCallerNumberHub.publish(number)
+        }).also { it.start() }
         updateRecoveryPrompt()
     }
 
@@ -157,29 +181,36 @@ class XiaojiService : KeepAliveService() {
         if (state == last) return  // 重复 RINGING 不能开启多轮监听。
         val eventId = ++phoneEventGeneration
         VoiceController.onCellularCallStateChanged(state) {
-            // 只有 VoiceController 录音释放后才启动下一条录音链路。
-            mainHandler.postDelayed({
-                if (!businessStarted || currentCallState != TelephonyManager.CALL_STATE_RINGING ||
-                    eventId != phoneEventGeneration || autoAnswerAttempted) return@postDelayed
-                if (!CellularCallSettings.autoVoiceAnswer(this@XiaojiService)) {
-                    CellularCallDiagnostics.probe = "诊断页已关闭自动语音接听"
-                    callOverlay.updateProbe(CellularCallDiagnostics.probe)
-                } else if (!microphoneAllowed) {
-                    CellularCallDiagnostics.probe = "FGS 未持有麦克风类型，无法自动启动"
-                    callOverlay.updateProbe(CellularCallDiagnostics.probe)
-                } else startCellularAudioProbe(auto = true)
-            }, 180L)
+            if (businessStarted && currentCallState == TelephonyManager.CALL_STATE_RINGING &&
+                eventId == phoneEventGeneration) {
+                voiceReleasedForCall = true
+                maybeAnnounceCall(eventId)
+            }
         }
         when (state) {
             TelephonyManager.CALL_STATE_RINGING -> if (!shownForCurrentCall) {
                 shownForCurrentCall = true
+                autoAnswerAttempted = false
+                callerResolved = false
+                voiceReleasedForCall = false
+                callAnnouncementStarted = false
+                currentCallId = IncomingCallSessionRegistry.open()
+                incomingNumber = IncomingCallerNumberHub.recent() ?: callMonitor?.recentIncomingNumber()
+                callerLabel = "有电话"
                 if (!callOverlay.showCall(::answerIncomingCellularCall, ::startCellularAudioProbe) {
                         callProbe.stop("已手动关闭测试弹框")
+                        callAnnouncer.stop()
+                        callGateway.stop()
+                        IncomingCallSessionRegistry.cancelRequest()
+                        autoAnswerAttempted = true
                     }) {
                     Timber.w("Call event received but no overlay; inspect vivo overlay permission")
                 }
+                // 等待系统的双份来电广播（有号码/无号码可能乱序），再查询联系人。
+                mainHandler.postDelayed({ resolveCaller(eventId) }, 650L)
             }
             TelephonyManager.CALL_STATE_OFFHOOK -> {
+                endCurrentCallAutomation()
                 autoAnswerAttempted = true
                 callProbe.stop("已接通，停止测试并释放麦克风")
                 callOverlay.dismiss()
@@ -187,6 +218,7 @@ class XiaojiService : KeepAliveService() {
                 CellularCallDiagnostics.answer = "收到 OFFHOOK 回调"
             }
             TelephonyManager.CALL_STATE_IDLE -> {
+                endCurrentCallAutomation()
                 autoAnswerAttempted = false
                 callProbe.stop("来电结束，停止测试并释放麦克风")
                 callOverlay.dismiss()
@@ -195,7 +227,75 @@ class XiaojiService : KeepAliveService() {
         }
     }
 
+    private fun onIncomingCallerNumber(number: String) {
+        // 广播可能早于 RINGING 回调，号码由 Hub 暂存；当前通话内若尚未播报则可更新。
+        if (currentCallState == TelephonyManager.CALL_STATE_RINGING && !callAnnouncementStarted)
+            incomingNumber = number
+    }
+
+    private fun resolveCaller(eventId: Int) {
+        if (!businessStarted || currentCallState != TelephonyManager.CALL_STATE_RINGING ||
+            eventId != phoneEventGeneration) return
+        val number = incomingNumber
+        scope.launch {
+            val label = withContext(Dispatchers.IO) {
+                CallerIdentityLookup.label(this@XiaojiService, number)
+            }
+            if (!businessStarted || currentCallState != TelephonyManager.CALL_STATE_RINGING ||
+                eventId != phoneEventGeneration) return@launch
+            callerLabel = label
+            callerResolved = true
+            CellularCallDiagnostics.callerMatch = when (label) {
+                "有电话" -> "号码不可用"
+                "陌生号码" -> "未匹配联系人"
+                else -> "已匹配本机联系人"
+            }
+            callOverlay.updateCaller(label)
+            maybeAnnounceCall(eventId)
+        }
+    }
+
+    private fun maybeAnnounceCall(eventId: Int) {
+        if (callAnnouncementStarted || !voiceReleasedForCall || !callerResolved ||
+            eventId != phoneEventGeneration ||
+            currentCallState != TelephonyManager.CALL_STATE_RINGING) return
+        callAnnouncementStarted = true
+        if (!CellularCallSettings.autoVoiceAnswer(this)) {
+            callOverlay.updateProbe("诊断页已关闭来电自动播报和识别")
+            return
+        }
+        val label = callerLabel
+        CellularCallDiagnostics.probe = "正在播报来电提示"
+        callOverlay.updateProbe("正在播报：${if (label == "有电话") "有电话打进来了" else "$label 来电"}，是否接听？")
+        callAnnouncer.play(label) { played ->
+            if (!businessStarted || currentCallState != TelephonyManager.CALL_STATE_RINGING ||
+                eventId != phoneEventGeneration || autoAnswerAttempted) return@play
+            CellularCallDiagnostics.probe = if (played) "来电播报完成，准备监听" else "来电播报失败，直接进入监听"
+            // 防止 ASR 采到 TTS 的末尾。
+            mainHandler.postDelayed({
+                if (businessStarted && currentCallState == TelephonyManager.CALL_STATE_RINGING &&
+                    eventId == phoneEventGeneration && !autoAnswerAttempted)
+                    startCellularAudioProbe(auto = true)
+            }, 220L)
+        }
+    }
+
+    private fun endCurrentCallAutomation() {
+        callAnnouncer.stop()
+        callGateway.stop()
+        callProbe.stop("本次来电自动语音会话已结束")
+        IncomingCallSessionRegistry.close()
+        IncomingCallerNumberHub.clear()
+        currentCallId = null
+        incomingNumber = null
+        callerResolved = false
+        voiceReleasedForCall = false
+        callAnnouncementStarted = false
+    }
+
     override fun onKeepAliveStop() {
+        endCurrentCallAutomation()
+        IncomingCallerNumberHub.listener = null
         phoneEventGeneration++
         callProbe.stop("语音服务已停止")
         callOverlay.dismiss()
@@ -213,6 +313,10 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onDestroy() {
+        endCurrentCallAutomation()
+        IncomingCallerNumberHub.listener = null
+        callAnnouncer.close()
+        callGateway.close()
         phoneEventGeneration++
         callProbe.stop("语音服务已销毁")
         callOverlay.dismiss()
@@ -244,23 +348,25 @@ class XiaojiService : KeepAliveService() {
         return message
     }
 
-    /** 只有讯飞最终文本完整匹配本地白名单，且仍在当前响铃时才能执行一次自动接听。 */
+    /** 识别文字只提交服务器，绝不直接接听；服务端 WS 指令必须携带本次 callSessionId。 */
     private fun onVoiceAnswerRecognized(text: String) {
+        val callId = currentCallId ?: return
         if (!businessStarted || currentCallState != TelephonyManager.CALL_STATE_RINGING ||
-            autoAnswerAttempted || !CellularCallSettings.autoVoiceAnswer(this) ||
-            !PhoneAnswerCommand.matches(text)) return
+            autoAnswerAttempted || !CellularCallSettings.autoVoiceAnswer(this)) return
         autoAnswerAttempted = true
-        Timber.i("Cellular voice answer recognized: %s", text)
-        val result = answerIncomingCellularCall()
-        CellularCallDiagnostics.answer = "语音请求：$result"
-        callOverlay.updateProbe(CellularCallDiagnostics.answer)
+        Timber.i("Incoming call voice answer captured: accepted=%s", PhoneAnswerCommand.matches(text))
+        callGateway.submit(callId, text)
     }
 
     /** 点击按钮才调用；成功返回不等于电话已接通，需要等 OFFHOOK。 */
     @Suppress("DEPRECATION")
     private fun answerIncomingCellularCall(): String {
-        // 优先释放 AudioRecord，避免和系统通话抢麦克风。
-        callProbe.stop("接听请求已触发，停止录音")
+        // 人工操作优先，撤销 TTS、ASR 与过期 WS 请求。
+        autoAnswerAttempted = true
+        callAnnouncer.stop()
+        callGateway.stop()
+        IncomingCallSessionRegistry.cancelRequest()
+        callProbe.stop("人工接听，停止录音")
         val result = when {
             currentCallState != TelephonyManager.CALL_STATE_RINGING -> "来电已结束，未调用接听 API"
             ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS)

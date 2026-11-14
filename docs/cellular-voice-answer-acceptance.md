@@ -1,24 +1,60 @@
-# 本机蜂窝来电：自动语音接听联调（vivo / PR #33）
+# vivo 来电联系人播报 + 服务端 WS 接听（PR #33）
 
-## 已验证基础
-- vivo 手机真实来电时，小集悬浮窗人工点击“接听电话”成功。
-- 来电响铃中手动点击 ASR 测试成功：讯飞最终“接听。”（3195ms）；PCM 74 帧、非静音帧 13、峰值 RMS 0.0431、系统静音否。
+## 当前验证基础
+- 手机本机 SIM 来电弹框可见，人工接听成功。
+- 响铃期间讯飞识别过“接听。”（3195ms）；PCM 74 帧、13 非静音帧、峰值 RMS 0.0431，系统静音为否。
 
-## 本版本验证目标
-- 收到 RINGING 后，先让 VoiceController 停止 KWS、释放 AudioRecord，再启动自动 8 秒讯飞 IAT；不要求点击测试按钮。
-- 仅识别最终**完整匹配**“接听”“接听电话”等白名单口令才触发 Telecom.acceptRingingCall()；不使用中间结果、不经 LLM/WS；同一来电只尝试一次自动接听。
-- 原人工接听按钮保持有效，点击时先停止录音；接通（OFFHOOK）或来电结束（IDLE）也会停止 ASR 并丢弃迟到的识别回调。
-- 在「设置 → 诊断」可关闭“来电自动监听并语音接听”（默认开启），无需重新安装。弹框中的“重新测试语音识别”仅重新采集文字，不自动接听。
-- 无明确口令、权限不够、识别超时均不自动接听；铃声完全由系统控制。
+## 权限申请与限制
+在“小集 → 设置 → 权限检查”中申请 **读取电话状态 READ_PHONE_STATE**、**接听电话 ANSWER_PHONE_CALLS**、**读取联系人 READ_CONTACTS**、**读取来电号码 READ_CALL_LOG**。其中 READ_CALL_LOG 是 hard-restricted 权限，某些安装器/ROM 不允许授予，不能认为弹框出现就已获取号码。权限均不会阻止普通小集功能。
+在“小集 → 设置 → 诊断 → 申请来电识别角色（读取号码）”可以尝试 Android 10+ 的 ROLE_CALL_SCREENING；用户需要主动同意改变系统当前来电识别应用。CallScreeningService **只做号码识别，始终允许系统响铃，不拦截或静音电话**。
+无法读取号码时播报“有电话打进来了，是否接听？”；获取号码但匹配不到通讯录则播报“陌生号码来电，是否接听？”。
+姓名通过本机 ContactsContract.PhoneLookup 查询，原始号码不进入业务 HTTP/WS，也不写诊断日志。
+注意讯飞在线 TTS 的合成文本含来电人姓名，会向讯飞服务提交该短句；未在本地持久保存联系人资料或来电语音文件。
 
-## 建议测试
-1. 授予 READ_PHONE_STATE、ANSWER_PHONE_CALLS、RECORD_AUDIO 和悬浮窗权限，确保小集常驻 FGS 的麦克风已就绪。
-2. 使用另一手机拨打 vivo SIM；**不点击任何按钮**，直接说“接听”。
-3. 观察弹框是否立即更新 PCM / RMS / 讯飞文字；确认成功进入 OFFHOOK，且停止小集录音。
-4. 挂断，再次拨入但不说话；不得自动接听。再试“不接听”“拒绝接听”，不得误触发。
-5. 人工接听仍应可用；挂断后再次使用“小集小集”验证原有唤醒恢复。
-6. 如果出现麦克风抢占，导出诊断日志并查看语音停止和 IAT 开始的时间顺序。
+## 交互链路
+1. RINGING：创建 UUID callSessionId；暂停 KWS，释放 AudioRecord；稍等约 650ms，尝试获取 Caller ID 并匹配本机联系人。
+2. 播报“联系人名来电，是否接听？”；TTS 有 6 秒超时，失败时跳过播报，直接进入 ASR。播报不主动改变铃声音量，也不请求系统铃声音频焦点。
+3. 等待播报完成及约 220ms 尾音后自动开启 8 秒 ASR。讯飞最终文本通过 HTTP POST /app-api/app/stt 上报：
+```json
+{
+  "type": "app",
+  "equipCode": "<device-id>",
+  "timestamp": 1790000000000,
+  "version": "0.0.1",
+  "content": "接听",
+  "requestId": "<voice-request-uuid>",
+  "scene": "incoming_call",
+  "callSessionId": "<call-session-uuid>"
+}
+```
+4. 服务端应识别 scene=incoming_call 和用户回答，再通过现有 WS 通道向**同一设备**下发：
+```json
+{
+  "code": 0,
+  "data": {
+    "type": "app",
+    "cmdType": "call_answer",
+    "equipCode": "<device-id>",
+    "messageId": "<command-uuid>",
+    "requestId": "<voice-request-uuid>",
+    "callSessionId": "<call-session-uuid>",
+    "timestamp": 1790000000000
+  }
+}
+```
+5. App 必须验证：当前仍在 RINGING、READ/ANSWER 权限、同一 callSessionId/requestId、未过期未执行、用户本轮明确说过“接听/好的/可以”等肯定短口令。只有这些条件全满足才调用 Telecom.acceptRingingCall()；随后等 OFFHOOK 来确认实际接通。
+6. 手动接听仍有效；人工接听、接通、挂断或服务退出将撤销所有未完成的 TTS/ASR/HTTP/WS 请求，并恢复普通语音。
+
+**重要：服务端必须同步实现新的 scene=incoming_call 和 WS call_answer，下行协议当前只在 App 侧实现，服务器不下发就不会自动接听。** 不做免提切换。
+
+## 调试验收
+- 在“设置 → 诊断”确认权限、来电识别角色、最近一次来电匹配状态和 WS 状态。
+- 第一轮来电：检查联系人播报是否清晰，然后说“接听”，确认服务器下发 call_answer 后进入 OFFHOOK。
+- 第二轮：说“不接听”“不要接听”/静默，必须保留系统来电，不得误接听。
+- 第三轮：关闭自动语音开关，确保人工接听仍正常。
+- 多轮连续、对方提前挂断、WS 离线或迟到指令：均不得误接听下一轮电话。
+- 免提音频路由属于下一阶段，不在本 PR 验证。
 
 ```bash
-adb logcat -s XiaojiService CellularCallOverlay AudioCapture VoiceController CellularCallAudioProbe
+adb logcat -s XiaojiService CellularCallMonitor IncomingCallAnnouncer CallerScreeningService WsCommand VoiceController
 ```

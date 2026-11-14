@@ -132,6 +132,12 @@ class CellularCallOverlay(private val context: Context) {
         }
     }
 
+    fun updateCaller(label: String) {
+        if (current != null) info?.text = if (label == "有电话") {
+            "有电话打进来了，是否接听？"
+        } else "$label 来电，是否接听？"
+    }
+
     fun updateProbe(status: String) {
         if (current != null) probeInfo?.text = status
     }

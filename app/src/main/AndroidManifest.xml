@@ -118,6 +118,16 @@
             android:exported="false"
             android:theme="@style/Theme.Xiaoji.Camera" />
 
+        <!-- 受用户主动授予的来电识别角色约束，只负责获取号码，不拦截或静音电话 -->
+        <service
+            android:name=".phone.CallerScreeningService"
+            android:permission="android.permission.BIND_SCREENING_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".location.LocationSamplingService"
             android:exported="false"

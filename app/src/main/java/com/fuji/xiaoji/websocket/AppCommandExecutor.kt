@@ -7,6 +7,7 @@ import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.permission.StartupPermissions
+import com.fuji.xiaoji.phone.IncomingCallSessionRegistry
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.web.WebActivity
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,7 @@ internal class AppCommandExecutor(context: Context) {
                 }
             }
             "rec_sound" -> VoiceController.controlRecording(command.value)
+            "call_answer" -> IncomingCallSessionRegistry.execute(app, command.callSessionId, command.requestId)
             else -> error("不支持的执行入口")
         }
     }

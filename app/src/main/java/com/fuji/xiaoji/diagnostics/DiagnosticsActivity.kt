@@ -1,6 +1,9 @@
 package com.fuji.xiaoji.diagnostics
 
 import android.os.Bundle
+import android.os.Build
+import android.app.role.RoleManager
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -28,12 +31,23 @@ import kotlinx.coroutines.withContext
 class DiagnosticsActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var testOverlay: CellularCallOverlay
+    private val screeningRoleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refresh()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_diagnostics)
         findViewById<MaterialButton>(R.id.diagnostics_back).setOnClickListener { finish() }
         status = findViewById(R.id.diagnostics_status)
         testOverlay = CellularCallOverlay(this)
+        findViewById<MaterialButton>(R.id.diagnostics_caller_role).setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roles = getSystemService(RoleManager::class.java)
+                if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                    screeningRoleLauncher.launch(roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+                } else Toast.makeText(this, "系统没有提供来电识别角色", Toast.LENGTH_LONG).show()
+            } else Toast.makeText(this, "Android 10 以下不支持角色授权", Toast.LENGTH_LONG).show()
+        }
         findViewById<SwitchMaterial>(R.id.diagnostics_call_auto_voice).apply {
             isChecked = CellularCallSettings.autoVoiceAnswer(this@DiagnosticsActivity)
             setOnCheckedChangeListener { _, checked ->
@@ -104,7 +118,11 @@ class DiagnosticsActivity : AppCompatActivity() {
                 else -> ""
             }
         val events = VoiceDiagnostics.journal.snapshot().lineSequence().takeLastLines(30)
-        status.text = CellularCallDiagnostics.snapshot(this) + "\n\n" +
+        val screening = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
+        } else false
+        status.text = "来电识别角色：${if (screening) "已授权" else "未授权"}\n" +
+            CellularCallDiagnostics.snapshot(this) + "\n\n" +
             DiagnosticsExporter.statusSnapshot() + "\n\n" +
             events.ifBlank { getString(R.string.diagnostics_empty) }
     }

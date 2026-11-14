@@ -13,6 +13,7 @@ object CellularCallDiagnostics {
     @Volatile var callState = "尚未接到状态"
     @Volatile var popup = "尚未显示"
     @Volatile var answer = "尚未点击"
+    @Volatile var callerMatch = "尚未识别"
     @Volatile var probe = "尚未测试"
 
     fun state(value: Int) {
@@ -31,6 +32,7 @@ object CellularCallDiagnostics {
         appendLine("悬浮窗可用: ${Settings.canDrawOverlays(context)}")
         appendLine("监听：$monitor")
         appendLine("来电状态：$callState")
+        appendLine("来电识别：$callerMatch")
         appendLine("弹框：$popup")
         appendLine("接听：$answer")
         append("麦克风/讯飞：$probe")

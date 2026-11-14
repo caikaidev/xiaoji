@@ -36,6 +36,12 @@
             android:text="@string/action_open_web_test" />
 
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/diagnostics_caller_role"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="申请来电识别角色（读取号码）" />
         <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/diagnostics_call_auto_voice"
             android:layout_width="match_parent"

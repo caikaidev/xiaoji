@@ -2,6 +2,10 @@ package com.fuji.xiaoji.phone
 
 import android.Manifest
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.SystemClock
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.PhoneStateListener
@@ -17,10 +21,18 @@ import timber.log.Timber
 class CellularCallMonitor(
     private val context: Context,
     private val onStateChanged: (Int) -> Unit,
+    private val onIncomingNumber: (String) -> Unit = {},
 ) {
     private val manager: TelephonyManager? = context.getSystemService(TelephonyManager::class.java)
     private var modernCallback: TelephonyCallback? = null
     private var legacyListener: PhoneStateListener? = null
+    private var numberReceiver: BroadcastReceiver? = null
+    private var lastNumber: String? = null
+    private var lastNumberAt: Long = 0L
+
+    /** 本通来电广播可能先于 TelephonyCallback；只使用最近 3 秒缓存。 */
+    fun recentIncomingNumber(): String? =
+        lastNumber?.takeIf { SystemClock.elapsedRealtime() - lastNumberAt < 3_000L }
 
     fun start() {
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
@@ -57,6 +69,7 @@ class CellularCallMonitor(
             }
             CellularCallDiagnostics.monitor = "已注册（SDK ${Build.VERSION.SDK_INT}）"
             Timber.i("Cellular call monitor registered (SDK=%s)", Build.VERSION.SDK_INT)
+            registerIncomingNumberReceiver()
         }.onFailure {
             CellularCallDiagnostics.monitor = "注册失败：${it.javaClass.simpleName}"
             Timber.e(it, "Cellular call monitor registration failed")
@@ -64,7 +77,41 @@ class CellularCallMonitor(
     }
 
     @Suppress("DEPRECATION")
+    private fun registerIncomingNumberReceiver() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG)
+            != PackageManager.PERMISSION_GRANTED) {
+            Timber.i("Cellular caller number unavailable: READ_CALL_LOG missing")
+            return
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED ||
+                    intent.getStringExtra(TelephonyManager.EXTRA_STATE) != TelephonyManager.EXTRA_STATE_RINGING ||
+                    !intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)) return
+                val number = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)?.trim().orEmpty()
+                if (number.isBlank()) return
+                lastNumber = number
+                lastNumberAt = SystemClock.elapsedRealtime()
+                // 不写电话号码到日志；系统可能发两次广播。
+                Timber.i("Cellular incoming number received, length=%d", number.length)
+                onIncomingNumber(number)
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(context, receiver,
+                IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED)
+            numberReceiver = receiver
+            Timber.i("Cellular incoming-number receiver registered")
+        }.onFailure { Timber.w(it, "Cellular incoming-number receiver registration failed") }
+    }
+
+    @Suppress("DEPRECATION")
     fun stop() {
+        numberReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+        numberReceiver = null
+        lastNumber = null
+        lastNumberAt = 0L
         manager?.let { telephony ->
             modernCallback?.let { callback ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

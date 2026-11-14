@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 本机蜂窝来电自动语音接听：电话状态监听与接听操作需要分别授权 -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- 获取来电号码：Android 的电话状态广播要求 READ_CALL_LOG；私有安装验证用途，Play 有严格限制 -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <!-- 不具备蜂窝通话能力的车机/平板依然允许安装 -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

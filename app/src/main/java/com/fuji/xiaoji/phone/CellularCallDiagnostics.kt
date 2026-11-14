@@ -13,6 +13,7 @@ object CellularCallDiagnostics {
     @Volatile var callState = "尚未接到状态"
     @Volatile var popup = "尚未显示"
     @Volatile var answer = "尚未点击"
+    @Volatile var probe = "尚未测试"
 
     fun state(value: Int) {
         callState = when (value) {
@@ -31,6 +32,7 @@ object CellularCallDiagnostics {
         appendLine("监听：$monitor")
         appendLine("来电状态：$callState")
         appendLine("弹框：$popup")
-        append("接听：$answer")
+        appendLine("接听：$answer")
+        append("麦克风/讯飞：$probe")
     }
 }

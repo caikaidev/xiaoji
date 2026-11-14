@@ -91,6 +91,16 @@ class AudioCapture(
                 onError("麦克风启动失败，可能被其他应用占用")
                 return
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching { record.activeRecordingConfiguration }
+                    .onSuccess { config ->
+                        config?.let { onSilenced(it.isClientSilenced) }
+                        Timber.i("AudioCapture route: device=%s source=%s policySilenced=%s",
+                            config?.audioDevice?.type, config?.clientAudioSource,
+                            config?.isClientSilenced)
+                    }
+                    .onFailure { Timber.w(it, "Audio recording configuration query failed") }
+            }
             Timber.i("AudioCapture started")
             val buffer = ByteArray(CHUNK_BYTES)
             while (running) {

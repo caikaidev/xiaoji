@@ -20,6 +20,7 @@ import com.fuji.xiaoji.R
 import com.fuji.xiaoji.phone.CellularCallMonitor
 import com.fuji.xiaoji.phone.CellularCallDiagnostics
 import com.fuji.xiaoji.phone.CellularCallOverlay
+import com.fuji.xiaoji.phone.CellularCallAudioProbe
 import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +49,7 @@ class XiaojiService : KeepAliveService() {
     private var updateJob: kotlinx.coroutines.Job? = null
     private var callMonitor: CellularCallMonitor? = null
     private lateinit var callOverlay: CellularCallOverlay
+    private lateinit var callProbe: CellularCallAudioProbe
     private val mainHandler = Handler(Looper.getMainLooper())
     private var shownForCurrentCall = false
     @Volatile private var currentCallState: Int = TelephonyManager.CALL_STATE_IDLE
@@ -56,6 +58,10 @@ class XiaojiService : KeepAliveService() {
         super.onCreate()
         recoveryPrompt = VoiceRecoveryPrompt(this)
         callOverlay = CellularCallOverlay(this)
+        callProbe = CellularCallAudioProbe(this) { message ->
+            CellularCallDiagnostics.probe = message
+            callOverlay.updateProbe(message)
+        }
         logUpload = ServerLogUpload(this, scope)
         scope.launch {
             com.fuji.foundation.update.RequiredUpdate.required.collect { required ->
@@ -146,16 +152,20 @@ class XiaojiService : KeepAliveService() {
         when (state) {
             TelephonyManager.CALL_STATE_RINGING -> if (!shownForCurrentCall) {
                 shownForCurrentCall = true
-                if (!callOverlay.showCall(::answerIncomingCellularCall)) {
+                if (!callOverlay.showCall(::answerIncomingCellularCall, ::startCellularAudioProbe) {
+                        callProbe.stop("已手动关闭测试弹框")
+                    }) {
                     Timber.w("Call event received but no overlay; inspect vivo overlay permission")
                 }
             }
             TelephonyManager.CALL_STATE_OFFHOOK -> {
+                callProbe.stop("已接通，停止测试并释放麦克风")
                 callOverlay.dismiss()
                 shownForCurrentCall = true
                 CellularCallDiagnostics.answer = "收到 OFFHOOK 回调"
             }
             TelephonyManager.CALL_STATE_IDLE -> {
+                callProbe.stop("来电结束，停止测试并释放麦克风")
                 callOverlay.dismiss()
                 shownForCurrentCall = false
             }
@@ -163,6 +173,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onKeepAliveStop() {
+        callProbe.stop("语音服务已停止")
         callOverlay.dismiss()
         shownForCurrentCall = false
         callMonitor?.stop()
@@ -178,6 +189,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onDestroy() {
+        callProbe.stop("语音服务已销毁")
         callOverlay.dismiss()
         shownForCurrentCall = false
         callMonitor?.stop()
@@ -194,9 +206,20 @@ class XiaojiService : KeepAliveService() {
         super.onDestroy()
     }
 
+    /** 本阶段只做独立手动测试，不会根据识别到的文字自动接听电话。 */
+    private fun startCellularAudioProbe(): String {
+        if (!businessStarted || currentCallState != TelephonyManager.CALL_STATE_RINGING)
+            return "当前没有正在响铃的本机来电，不能启动录音测试"
+        if (!microphoneAllowed)
+            return "小集前台服务当前没有 microphone 类型：请先打开小集恢复语音服务"
+        return callProbe.start()
+    }
+
     /** 点击按钮才调用；成功返回不等于电话已接通，需要等 OFFHOOK。 */
     @Suppress("DEPRECATION")
     private fun answerIncomingCellularCall(): String {
+        // 停止诊断录音再接听，避免与真实通话音频争用。
+        callProbe.stop("用户点击人工接听，录音测试已停止")
         val result = when {
             currentCallState != TelephonyManager.CALL_STATE_RINGING -> "来电已结束，未调用接听 API"
             ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS)

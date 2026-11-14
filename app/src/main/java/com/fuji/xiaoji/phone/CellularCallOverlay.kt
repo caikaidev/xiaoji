@@ -23,11 +23,18 @@ class CellularCallOverlay(private val context: Context) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private var current: View? = null
     private var info: TextView? = null
+    private var probeInfo: TextView? = null
 
-    fun showCall(onAnswer: () -> String): Boolean = show(false, onAnswer)
-    fun showDemo(): Boolean = show(true, null)
+    fun showCall(onAnswer: () -> String, onProbe: () -> String, onClose: () -> Unit): Boolean =
+        show(false, onAnswer, onProbe, onClose)
+    fun showDemo(): Boolean = show(true, null, null, null)
 
-    private fun show(demo: Boolean, onAnswer: (() -> String)?): Boolean {
+    private fun show(
+        demo: Boolean,
+        onAnswer: (() -> String)?,
+        onProbe: (() -> String)?,
+        onClose: (() -> Unit)?,
+    ): Boolean {
         dismiss()
         if (!Settings.canDrawOverlays(context)) {
             CellularCallDiagnostics.popup = "未显示：缺少悬浮窗权限"
@@ -59,6 +66,23 @@ class CellularCallOverlay(private val context: Context) {
         info = message
         root.addView(message)
         if (!demo) {
+            val liveStatus = TextView(context).apply {
+                text = "录音测试尚未开始（不影响人工接听）"
+                textSize = 14f
+                setTextColor(Color.rgb(24, 72, 114))
+                setPadding(0, dp(6), 0, dp(8))
+            }
+            probeInfo = liveStatus
+            root.addView(liveStatus)
+            root.addView(Button(context).apply {
+                text = "测试麦克风＋讯飞识别（8秒）"
+                isAllCaps = false
+                setOnClickListener {
+                    val status = runCatching { onProbe?.invoke() ?: "测试不可用" }
+                        .getOrElse { "无法启动测试：${it.javaClass.simpleName}" }
+                    updateProbe(status)
+                }
+            })
             root.addView(Button(context).apply {
                 text = "接听电话"
                 isAllCaps = false
@@ -76,6 +100,7 @@ class CellularCallOverlay(private val context: Context) {
             text = if (demo) "关闭模拟弹框" else "关闭提示（不挂断）"
             isAllCaps = false
             setOnClickListener {
+                if (!demo) onClose?.invoke()
                 CellularCallDiagnostics.popup = if (demo) "模拟弹框被关闭" else "用户关闭提示"
                 dismiss()
             }
@@ -107,10 +132,15 @@ class CellularCallOverlay(private val context: Context) {
         }
     }
 
+    fun updateProbe(status: String) {
+        if (current != null) probeInfo?.text = status
+    }
+
     fun dismiss() {
         current?.let { runCatching { windows.removeViewImmediate(it) }.onFailure { e -> Timber.w(e, "CellularCallOverlay remove failed") } }
         current = null
         info = null
+        probeInfo = null
     }
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()

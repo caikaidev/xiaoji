@@ -98,7 +98,12 @@ class CellularSpeakerRouteProbe(
 
     private fun publish(text: String): String {
         CellularCallDiagnostics.speaker = text
-        Timber.i("CellularSpeakerRouteProbe: %s", text.replace('\n', ' '))
+        // 挂断时恢复路由属于清理动作，不应覆盖刚刚的免提测试证据。
+        if (!text.startsWith("已撤销小集") && !text.startsWith("撤销路由请求")) {
+            CellularCallDiagnostics.lastSpeakerTest = text
+        }
+        // 专用白名单日志标签。只包含 API 返回、设备类型、音频模式及阶段，不包含通讯录和语音文本。
+        Timber.tag("CellularSpeakerDiag").i("event=route result=%s", text.replace('\n', ' '))
         onUpdate(text)
         return text
     }

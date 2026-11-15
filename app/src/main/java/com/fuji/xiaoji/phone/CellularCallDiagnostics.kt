@@ -16,6 +16,14 @@ object CellularCallDiagnostics {
     @Volatile var callerMatch = "尚未识别"
     @Volatile var probe = "尚未测试"
     @Volatile var speaker = "尚未测试免提（不依赖网络）"
+    /** 挂断时撤销路由不会覆盖这项，便于通话结束后追查原始请求与路由结果。 */
+    @Volatile var lastSpeakerTest = "尚未进行免提测试"
+
+    fun speakerSnapshot(): String = buildString {
+        appendLine("通话免提诊断（不包含联系人、电话号码或语音识别原文）")
+        appendLine("最近一次测试：$lastSpeakerTest")
+        append("当前路由操作：$speaker")
+    }
 
     fun state(value: Int) {
         callState = when (value) {

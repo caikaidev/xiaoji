@@ -82,3 +82,16 @@ adb logcat -s XiaojiService CellularCallMonitor IncomingCallAnnouncer CallerScre
 3. 实际听声音是否经外放；点击“恢复系统默认路由”，观察是否恢复为系统拨号器选择。
 4. 挂断后再次拨号验证音频恢复，避免路由配置残留；分别在有线/蓝牙耳机连接时对照。
 5. 如果仅通信设备报告为扬声器，而手机通话声音没有变化，则只能说明普通 AudioManager 录音/通信路由接口被接受，无法证明蜂窝通话免提已生效。下一阶段应考虑默认拨号器 + InCallService，不能声称已实现。
+
+
+## 免提诊断 ZIP 导出修复
+
+之前的诊断 ZIP 只保留 VoiceDiag/WsDiag/WsVoiceDiag，意外过滤了 `CellularSpeakerRouteProbe` 的输出。因此仅从旧 ZIP 无法确定 `setCommunicationDevice()` 是否成功或真实音频设备是什么。
+
+现在：
+- 导出 ZIP 增加 `speaker-diagnostics.txt`，分别展示最近一次免提测试与当前清理/恢复路由状态；
+- 最近一次测试结果不会因为挂断时 `clearCommunicationDevice()` 清理而被覆盖；
+- `persisted-*.txt` 允许 `CellularSpeakerDiag` 标签，并兼容早期 `CellularSpeakerRouteProbe` 自动标签；
+- 不增加联系人、原始来电号码或语音识别原文，且仍仅查看最近三个日志文件各尾部 1 MiB。
+
+实测需在通话中点击“测试开启免提”，挂断后到“设置 → 诊断 → 导出日志”。观察 `speaker-diagnostics.txt` 里的 API 返回和 350ms/1500ms 设备变化；同时以 vivo 系统拨号器的免提 UI 状态和实际听感判断真正的蜂窝通话是否切换。

@@ -3,6 +3,10 @@ package com.fuji.xiaoji.websocket
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -54,6 +58,13 @@ object ServerWebSocket {
     private var receiveJob: Job? = null
     private var heartbeatJob: Job? = null
     private var authJob: Job? = null
+    private var h5TokenJob: Job? = null
+    private var h5TokenConnectionId: Long? = null
+    private var h5TokenRequest: Deferred<Result<Map<String, String>>>? = null
+    private val h5TokenClient = ServerH5TokenClient(
+        OkHttpClient.Builder().followRedirects(false)
+            .callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build(),
+    )
     private val authRefresh = AuthRefreshPolicy()
     @Volatile private var codec = ServerPacketCodec.webSocket()
     private var activePacketMode = "JSON"
@@ -142,7 +153,24 @@ object ServerWebSocket {
                         } == true) { "播报队列已满" }
                     } else {
                         reportCommand(id, "正在执行", false, false)
-                        val outcome = executor.execute(command)
+                        val prepared = if (command.type == "open_h5") {
+                            val request = ensureH5Token(connectionId)
+                            val parameters = try {
+                                request.await().getOrElse {
+                                    // 不把服务端响应、URL 或 token 放进指令回执与诊断。
+                                    if (h5TokenRequest === request) clearH5Token()
+                                    error("H5 参数获取失败，请重新下发打开指令")
+                                }
+                            } catch (cancelled: CancellationException) {
+                                coroutineContext.ensureActive()
+                                error("H5 参数请求已失效，请重新下发打开指令")
+                            }
+                            check(running && state.value.status == WebSocketStatus.CONNECTED &&
+                                state.value.connectionId == connectionId) { "指令连接已失效" }
+                            check(VoiceRequestTracker.shared.canExecute(command.requestId)) { "语音请求已取消或超时" }
+                            command.copy(value = ServerH5TokenClient.appendToUrl(command.value, parameters))
+                        } else command
+                        val outcome = executor.execute(prepared)
                         reportCommand(id, outcome, true, true)
                     }
                 } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
@@ -188,6 +216,12 @@ object ServerWebSocket {
                 }
             }
         }
+        h5TokenJob = scope.launch {
+            state.map { it.status to it.connectionId }.distinctUntilChanged().collect { (status, id) ->
+                if (status == WebSocketStatus.CONNECTED) ensureH5Token(id)
+                else clearH5Token()
+            }
+        }
         heartbeatJob = scope.launch {
             state.map { it.status to it.connectionId }.distinctUntilChanged().collectLatest { (status, id) ->
                 if (status == WebSocketStatus.CONNECTED) {
@@ -224,6 +258,33 @@ object ServerWebSocket {
         applyConfiguration(context)
     }
 
+    /** 主线程访问；建连预取与紧随其后的 H5 指令共用同一个请求。 */
+    private fun ensureH5Token(connectionId: Long): Deferred<Result<Map<String, String>>> {
+        check(running && state.value.status == WebSocketStatus.CONNECTED &&
+            state.value.connectionId == connectionId) { "指令连接已失效" }
+        if (h5TokenConnectionId == connectionId) h5TokenRequest?.let { return it }
+        clearH5Token()
+        h5TokenConnectionId = connectionId
+        return scope.async(Dispatchers.IO) {
+            try {
+                val parameters = h5TokenClient.fetch(BuildConfig.HTTP_URL, deviceCode, BuildConfig.VERSION_NAME)
+                Timber.tag("H5Token").i("H5 参数获取成功：连接=%d 字段数=%d", connectionId, parameters.size)
+                Result.success(parameters)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Timber.tag("H5Token").w("H5 参数获取失败：连接=%d 类型=%s", connectionId, error.javaClass.simpleName)
+                Result.failure(error)
+            }
+        }.also { h5TokenRequest = it }
+    }
+
+    private fun clearH5Token() {
+        h5TokenRequest?.cancel()
+        h5TokenRequest = null
+        h5TokenConnectionId = null
+    }
+
     private fun reportCommand(id: Long, outcome: String, executed: Boolean, terminal: Boolean) {
         DownlinkDiagnostics.playback(id, outcome, executed)
         val pending = if (terminal) pendingCommands.remove(id) else pendingCommands[id]
@@ -245,6 +306,7 @@ object ServerWebSocket {
         val config = configuration(context)
         mutableLoginPhase.value = "未开始"
         loginJob?.cancel()
+        clearH5Token()
         manager.stop()
         val encrypted = encryptionEnabled(context)
         codec = ServerPacketCodec.webSocket(encrypted = encrypted)
@@ -299,6 +361,9 @@ object ServerWebSocket {
         commandJob?.cancel()
         commandJob = null
         pendingCommands.keys.toList().forEach { reportCommand(it, "服务停止，执行已取消", false, true) }
+        h5TokenJob?.cancel()
+        h5TokenJob = null
+        clearH5Token()
         authJob?.cancel()
         authJob = null
         heartbeatJob?.cancel()

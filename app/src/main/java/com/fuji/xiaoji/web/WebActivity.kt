@@ -96,7 +96,7 @@ class WebActivity : PermissionGuardActivity() {
 
     private fun load(intent: Intent) {
         val url = intent.getStringExtra(EXTRA_URL).orEmpty()
-        Timber.i("Web open %s", url)
+        Timber.i("Web open host=%s", Uri.parse(url).host)
         mainFrameFailed = false
         errorView.visibility = View.GONE
         webView.loadUrl(url)
@@ -144,7 +144,7 @@ class WebActivity : PermissionGuardActivity() {
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
-            Timber.w("Web load failed %s: %d %s", request.url, error.errorCode, error.description)
+            Timber.w("Web load failed host=%s code=%d", request.url.host, error.errorCode)
             mainFrameFailed = true
             errorText.text = getString(R.string.web_load_failed_detail, error.description)
             errorView.visibility = View.VISIBLE
@@ -162,7 +162,7 @@ class WebActivity : PermissionGuardActivity() {
         intent.addCategory(Intent.CATEGORY_BROWSABLE).component = null
         intent.selector = null
         runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { Timber.w("No app for %s", uri) }
+            .onFailure { Timber.w("No app for scheme=%s", uri.scheme) }
     }
 
     companion object {

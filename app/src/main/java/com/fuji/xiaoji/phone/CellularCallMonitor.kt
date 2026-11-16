@@ -52,7 +52,10 @@ class CellularCallMonitor(
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val callback = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
-                    override fun onCallStateChanged(state: Int) = onStateChanged(state)
+                    override fun onCallStateChanged(state: Int) {
+                        clearPreviousNumber(state)
+                        onStateChanged(state)
+                    }
                 }
                 telephony.registerTelephonyCallback(context.mainExecutor, callback)
                 modernCallback = callback
@@ -60,6 +63,7 @@ class CellularCallMonitor(
                 @Suppress("DEPRECATION")
                 val listener = object : PhoneStateListener() {
                     override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+                        clearPreviousNumber(state)
                         onStateChanged(state)
                     }
                 }
@@ -73,6 +77,14 @@ class CellularCallMonitor(
         }.onFailure {
             CellularCallDiagnostics.monitor = "注册失败：${it.javaClass.simpleName}"
             Timber.e(it, "Cellular call monitor registration failed")
+        }
+    }
+
+    /** 防止刚挂断后一通电话的号码被下一通短间隔来电误用。 */
+    private fun clearPreviousNumber(state: Int) {
+        if (state != TelephonyManager.CALL_STATE_RINGING) {
+            lastNumber = null
+            lastNumberAt = 0L
         }
     }
 

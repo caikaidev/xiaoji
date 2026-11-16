@@ -20,13 +20,11 @@ internal class ServerSttClient(private val client: OkHttpClient = OkHttpClient.B
     }
 
     suspend fun submitCancellable(baseUrl: String, equipCode: String, version: String, text: String, requestId: String,
-        includeRequestId: Boolean = com.fuji.xiaoji.BuildConfig.WS_REQUEST_CORRELATION,
-        callSessionId: String? = null) {
+        includeRequestId: Boolean = com.fuji.xiaoji.BuildConfig.WS_REQUEST_CORRELATION) {
         require(equipCode.isNotBlank() && text.isNotBlank() && text.length <= 4000)
         val body = JSONObject().put("type", "app").put("equipCode", equipCode)
             .put("timestamp", System.currentTimeMillis()).put("version", version).put("content", text)
         if (includeRequestId) body.put("requestId", requestId)
-        if (callSessionId != null) body.put("scene", "incoming_call").put("callSessionId", callSessionId)
         val request = Request.Builder().url(baseUrl.trimEnd('/') + "/app-api/app/stt")
             .post(codec.body(body.toString())).build()
         kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->

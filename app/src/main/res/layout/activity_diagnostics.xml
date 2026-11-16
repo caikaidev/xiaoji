@@ -36,26 +36,13 @@
             android:text="@string/action_open_web_test" />
 
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/diagnostics_caller_role"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="申请来电识别角色（读取号码）" />
         <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/diagnostics_call_auto_voice"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="来电自动监听并语音接听"
-            android:checked="true" />
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/diagnostics_call_overlay_test"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="测试来电弹框（不接听）" />
+            android:checked="true"
+            android:text="来电播报并语音接听" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="16dp" android:text="@string/diagnostics_events"
             android:textAppearance="?attr/textAppearanceSubtitle1" />

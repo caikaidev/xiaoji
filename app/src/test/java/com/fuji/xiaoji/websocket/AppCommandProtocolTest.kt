@@ -25,23 +25,6 @@ class AppCommandProtocolTest {
         assertEquals("m1", command.id)
         assertEquals("r1", command.requestId)
     }
-    @Test fun `来电接听必须完整绑定设备会话和识别请求`() {
-        val callId = "00000000-0000-4000-8000-000000000001"
-        val fields = ",\"messageId\":\"m1\",\"requestId\":\"r1\",\"callSessionId\":\"$callId\""
-        val command = AppCommandProtocol.parse(packet("call_answer", fields), "d", 1)
-        assertEquals("call_answer", command.type)
-        assertEquals("r1", command.requestId)
-        assertEquals(callId, command.callSessionId)
-        assertThrows(IllegalArgumentException::class.java) {
-            AppCommandProtocol.parse(packet("call_answer", ",\"requestId\":\"r1\",\"callSessionId\":\"$callId\""), "d", 1)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            AppCommandProtocol.parse(packet("call_answer", ",\"messageId\":\"m1\",\"callSessionId\":\"$callId\""), "d", 1)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            AppCommandProtocol.parse(packet("call_answer", ",\"messageId\":\"m1\",\"requestId\":\"r1\""), "d", 1)
-        }
-    }
     @Test fun `相同编号只执行一次即使切换连接`() {
         val ledger = CommandLedger()
         assertTrue(ledger.claim("a", 0))

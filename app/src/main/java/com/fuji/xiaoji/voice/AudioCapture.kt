@@ -3,10 +3,6 @@ package com.fuji.xiaoji.voice
 import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
-import android.media.AudioManager
-import android.media.AudioRecordingConfiguration
-import android.os.Build
-import java.util.concurrent.Executor
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
@@ -25,7 +21,6 @@ class AudioCapture(
     private val effects: Effects = Effects(),
     private val onAudio: (ByteArray) -> Unit,
     private val onError: (String) -> Unit,
-    private val onSilenced: (Boolean) -> Unit = {},
 ) {
     data class Effects(
         val noiseSuppressor: Boolean = true,
@@ -70,19 +65,6 @@ class AudioCapture(
     }
 
     private fun loop(record: AudioRecord) {
-        // Android 10+ 区分真实麦克风数据和被系统并发录音策略静音的 PCM。
-        val recordingCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            object : AudioManager.AudioRecordingCallback() {
-                override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
-                    configs.firstOrNull { it.clientAudioSessionId == record.audioSessionId }
-                        ?.let { onSilenced(it.isClientSilenced) }
-                }
-            }
-        } else null
-        if (recordingCallback != null) {
-            runCatching { record.registerAudioRecordingCallback(Executor { it.run() }, recordingCallback) }
-                .onFailure { Timber.w(it, "Audio recording callback registration failed") }
-        }
         val attached = attachEffects(record.audioSessionId)
         try {
             record.startRecording()
@@ -90,16 +72,6 @@ class AudioCapture(
                 running = false
                 onError("麦克风启动失败，可能被其他应用占用")
                 return
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                runCatching { record.activeRecordingConfiguration }
-                    .onSuccess { config ->
-                        config?.let { onSilenced(it.isClientSilenced) }
-                        Timber.i("AudioCapture route: device=%s source=%s policySilenced=%s",
-                            config?.audioDevice?.type, config?.clientAudioSource,
-                            config?.isClientSilenced)
-                    }
-                    .onFailure { Timber.w(it, "Audio recording configuration query failed") }
             }
             Timber.i("AudioCapture started")
             val buffer = ByteArray(CHUNK_BYTES)
@@ -117,9 +89,6 @@ class AudioCapture(
             running = false
             onError("录音异常：${t.message}")
         } finally {
-            if (recordingCallback != null) {
-                runCatching { record.unregisterAudioRecordingCallback(recordingCallback) }
-            }
             attached.forEach { runCatching { it.release() } }
             runCatching { record.stop() }
             record.release()

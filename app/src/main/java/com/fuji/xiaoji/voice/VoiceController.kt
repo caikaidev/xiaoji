@@ -9,7 +9,6 @@ import android.os.Looper
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.fuji.xiaoji.permission.StartupPermissions
-import com.fuji.xiaoji.phone.PhoneAnswerCommand
 import com.fuji.xiaoji.diagnostics.VoiceDiagnostics
 import com.fuji.xiaoji.diagnostics.VoiceTraceJournal.Stage
 import com.fuji.xiaoji.voice.VoiceStateMachine.Action
@@ -146,14 +145,8 @@ object VoiceController {
     @Volatile private var listenGeneration = 0
     private var manualSession = false
     private var manualTimeout: Runnable? = null
-    // 来电短指令使用独立 IAT，不走浮层、TTS、LLM 或 WS；所有字段仅在 voice HandlerThread 修改。
+    /** 来电状态只负责暂停/恢复原语音录音；本机接听语音交互由 Service 独立持有。 */
     private var cellularCallState = TelephonyManager.CALL_STATE_IDLE
-    private var callIat: XfIatClient? = null
-    private var callListenGeneration = 0
-    private var callStreaming = false
-    private var callPcmFrames = 0
-    private var callPeakRms = 0f
-    private var callAnswerAction: (() -> Unit)? = null
     /** 是否应处于运行中（start 之后、stop 之前）。 */
     private var active = false
     private var starting = false
@@ -193,7 +186,6 @@ object VoiceController {
             queryHandler.cancelAccepted()
             diagnostic(Stage.SESSION, "service_stop")
             active = false
-            stopCellularCallListen()
             cellularCallState = TelephonyManager.CALL_STATE_IDLE
             playbackGate.clear()
             resumeAfterPlayback = null
@@ -234,14 +226,15 @@ object VoiceController {
         }
     }
 
-    /** 停止正常 KWS/AudioRecord 后通知 Service，避免同时打开两路麦克风。 */
+    /**
+     * RINGING 时先释放小集原有 AudioRecord，随后允许来电专用 ASR 启动。
+     * 通话期间不再启动普通唤醒；IDLE 后恢复原来的录音和 KWS。
+     */
     fun onCellularCallStateChanged(newState: Int, onRingingAudioReleased: () -> Unit = {}) {
         handler.post {
             if (cellularCallState == newState) return@post
             cellularCallState = newState
-            // 保证此前未完成的短语音听写不会在电话结束后执行接听操作。
-            stopCellularCallListen()
-            Timber.i("Cellular call state=%s, phone audio coordinator", newState)
+            Timber.i("Cellular voice state=%s", newState)
             when (newState) {
                 TelephonyManager.CALL_STATE_RINGING, TelephonyManager.CALL_STATE_OFFHOOK -> {
                     if (machine.state is VoiceStateMachine.State.Replying ||
@@ -254,83 +247,17 @@ object VoiceController {
                     audio?.stop()
                     audio = null
                     _state.update { it.copy(audioReady = false) }
-                    Timber.i("Cellular voice capture stopped for ringing/call")
                     if (newState == TelephonyManager.CALL_STATE_RINGING)
-                        mainHandler.post(onRingingAudioReleased)
+                        mainHandler.post { onRingingAudioReleased() }
                 }
                 TelephonyManager.CALL_STATE_IDLE -> {
                     if (active && dataLoaded) {
                         ensureAudio()
                         if (machine.state == VoiceStateMachine.State.WaitingWake) startWake(0)
                     }
-                    Timber.i("Cellular call idle: voice wake recovery requested")
                 }
             }
         }
-    }
-
-    private fun startCellularCallListen(onAnswerRequested: () -> Unit) {
-        stopCellularCallListen()
-        val generation = callListenGeneration
-        callAnswerAction = onAnswerRequested
-        callStreaming = true
-        callPcmFrames = 0
-        callPeakRms = 0f
-        val client = XfIatClient(http, config, object : XfIatClient.Listener {
-            override fun onPartial(text: String) {
-                // 中间识别结果可能回改，只记录诊断，不提前执行不可逆的接听操作。
-            }
-            override fun onFinal(text: String) {
-                handler.post { completeCellularCallListen(generation, text, null) }
-            }
-            override fun onError(message: String) {
-                handler.post { completeCellularCallListen(generation, null, message) }
-            }
-        })
-        callIat = client
-        Timber.i("Cellular voice listen started; normal ringtone unchanged")
-        runCatching { client.start() }.onFailure {
-            Timber.e(it, "Cellular IAT start failed")
-            stopCellularCallListen()
-            return
-        }
-        handler.postDelayed({
-            if (callListenGeneration == generation && cellularCallState == TelephonyManager.CALL_STATE_RINGING &&
-                callStreaming) {
-                callStreaming = false
-                callIat?.endInput()
-                // 讯飞最终结果超时，取消本轮；绝不自动接听。
-                handler.postDelayed({
-                    if (callListenGeneration == generation) {
-                        Timber.w("Cellular IAT final result timeout")
-                        stopCellularCallListen()
-                    }
-                }, CALL_FINAL_WAIT_MS)
-            }
-        }, CALL_LISTEN_WINDOW_MS)
-    }
-
-    private fun completeCellularCallListen(generation: Int, text: String?, error: String?) {
-        if (generation != callListenGeneration) return
-        val shouldAnswer = cellularCallState == TelephonyManager.CALL_STATE_RINGING &&
-            error == null && PhoneAnswerCommand.matches(text.orEmpty())
-        val action = if (shouldAnswer) callAnswerAction else null
-        Timber.i("Cellular IAT completed: matched=%s error=%s frames=%s peakRms=%.3f",
-            shouldAnswer, error, callPcmFrames, callPeakRms)
-        if (!text.isNullOrBlank()) _state.update { it.copy(lastQuery = text) }
-        stopCellularCallListen()
-        if (shouldAnswer && cellularCallState == TelephonyManager.CALL_STATE_RINGING) {
-            // 仅由用户明确口令触发；最终成功由 TelephonyCallback 的 OFFHOOK 确认。
-            action?.invoke()
-        }
-    }
-
-    private fun stopCellularCallListen() {
-        callListenGeneration++
-        callStreaming = false
-        callIat?.cancel()
-        callIat = null
-        callAnswerAction = null
     }
 
     /** 服务端录音控制串行进入语音线程；结束会提交最终听写，取消不会提交。 */
@@ -495,23 +422,13 @@ object VoiceController {
                 diagnostic(Stage.RECORDING, "failure", code = VoiceDiagnostics.errorCode(message))
                 dispatch(Event.Error(message))
             } },
-            onSilenced = { silenced -> handler.post {
-                Timber.i("Voice microphone silenced by audio policy: %s (callState=%s)", silenced, cellularCallState)
-            } },
         ).also { it.start() }
     }
 
     /** 同一路录音按状态分发：等待唤醒时送唤醒引擎，听写时送讯飞听写，回应与等待处理期间丢弃。 */
     private fun onAudio(pcm: ByteArray) {
         if (!active || playbackGate.busy) return
-        if (cellularCallState != TelephonyManager.CALL_STATE_IDLE) {
-            if (cellularCallState == TelephonyManager.CALL_STATE_RINGING && callStreaming) {
-                callPcmFrames++
-                callPeakRms = maxOf(callPeakRms, rms(pcm))
-                callIat?.write(pcm)
-            }
-            return
-        }
+        if (cellularCallState != TelephonyManager.CALL_STATE_IDLE) return
         when (machine.state) {
             VoiceStateMachine.State.WaitingWake -> {
                 val engine = engine ?: return
@@ -839,7 +756,5 @@ object VoiceController {
     /** 启动唤醒失败后的静默重试间隔；用完后重置引擎再试最后一次。 */
     private val START_RETRY_DELAYS_MS = longArrayOf(300L, 1_000L)
     private const val RECOVER_DELAY_MS = 3_000L
-    private const val CALL_LISTEN_WINDOW_MS = 8_000L
-    private const val CALL_FINAL_WAIT_MS = 4_000L
 }
 

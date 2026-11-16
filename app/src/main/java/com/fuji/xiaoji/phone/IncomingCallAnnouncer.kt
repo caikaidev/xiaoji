@@ -1,6 +1,5 @@
 package com.fuji.xiaoji.phone
 
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -23,7 +22,7 @@ import okhttp3.OkHttpClient
 import timber.log.Timber
 
 /** 来电短提示：无音频文件缓存；不抢占系统铃声的音频焦点，超时则跳过播报直接监听。 */
-internal class IncomingCallAnnouncer(context: Context) {
+internal class IncomingCallAnnouncer {
     private val config = VoiceConfig.fromBuild()
     private val synth = XfTtsClient(OkHttpClient(), config)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

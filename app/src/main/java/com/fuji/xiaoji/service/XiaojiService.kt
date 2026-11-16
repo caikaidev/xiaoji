@@ -5,6 +5,10 @@ import android.app.Notification
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.telephony.TelephonyManager
+import android.telecom.TelecomManager
 import com.fuji.foundation.service.KeepAlive
 import androidx.core.content.ContextCompat
 import com.fuji.foundation.service.KeepAliveNotification
@@ -13,6 +17,13 @@ import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.diagnostics.ServerLogUpload
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.R
+import com.fuji.xiaoji.phone.CellularCallDiagnostics
+import com.fuji.xiaoji.phone.CellularCallMonitor
+import com.fuji.xiaoji.phone.CellularCallSettings
+import com.fuji.xiaoji.phone.CallerIdentityLookup
+import com.fuji.xiaoji.phone.IncomingCallAnnouncer
+import com.fuji.xiaoji.phone.IncomingCallRecognizer
+import kotlinx.coroutines.withContext
 import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
 import kotlinx.coroutines.CoroutineScope
@@ -39,10 +50,30 @@ class XiaojiService : KeepAliveService() {
     private var businessStarted = false
     private var microphoneAllowed = false
     private var updateJob: kotlinx.coroutines.Job? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var callMonitor: CellularCallMonitor? = null
+    private lateinit var announcer: IncomingCallAnnouncer
+    private lateinit var recognizer: IncomingCallRecognizer
+
+    // 电话生命周期均在主线程串行；generation 避免迟到的来电号码、TTS、ASR 回调污染下一通电话。
+    private var callState = TelephonyManager.CALL_STATE_IDLE
+    private var callGeneration = 0
+    private var lookupGeneration = 0
+    private var incomingNumber: String? = null
+    private var callerLabel = "有电话"
+    private var voiceReleased = false
+    private var callerResolved = false
+    private var announcementStarted = false
+    private var answerRequested = false
 
     override fun onCreate() {
         super.onCreate()
         recoveryPrompt = VoiceRecoveryPrompt(this)
+        announcer = IncomingCallAnnouncer()
+        recognizer = IncomingCallRecognizer(this, ::onAnswerRecognized) { status ->
+            CellularCallDiagnostics.stage = status
+            Timber.tag("CellularCallDiag").i("stage=%s", status)
+        }
         logUpload = ServerLogUpload(this, scope)
         scope.launch {
             com.fuji.foundation.update.RequiredUpdate.required.collect { required ->
@@ -114,11 +145,22 @@ class XiaojiService : KeepAliveService() {
         businessStarted = true
         microphoneAllowed = micAllowed
         if (!com.fuji.foundation.update.RequiredUpdate.required.value) VoiceController.start(this, micAllowed)
+        callMonitor?.stop()
+        callMonitor = CellularCallMonitor(this,
+            onStateChanged = { state -> mainHandler.post { onCallStateChanged(state) } },
+            onIncomingNumber = { number -> mainHandler.post { onIncomingNumber(number) } },
+        ).also { it.start() }
         updateRecoveryPrompt()
     }
 
     override fun onKeepAliveStop() {
         businessStarted = false
+        callGeneration++
+        callState = TelephonyManager.CALL_STATE_IDLE
+        answerRequested = false
+        endCall()
+        callMonitor?.stop()
+        callMonitor = null
         updateJob?.cancel()
         updateJob = null
         recoveryPrompt.stop()
@@ -129,6 +171,13 @@ class XiaojiService : KeepAliveService() {
 
     override fun onDestroy() {
         businessStarted = false
+        callGeneration++
+        callState = TelephonyManager.CALL_STATE_IDLE
+        answerRequested = false
+        endCall()
+        callMonitor?.stop()
+        callMonitor = null
+        announcer.close()
         updateJob?.cancel()
         updateJob = null
         logUpload.stop()
@@ -137,6 +186,153 @@ class XiaojiService : KeepAliveService() {
         ServerWebSocket.stop()
         VoiceController.stop()
         super.onDestroy()
+    }
+
+    private fun onCallStateChanged(state: Int) {
+        if (!businessStarted || state == callState) return
+        callState = state
+        CellularCallDiagnostics.state(state)
+        Timber.tag("CellularCallDiag").i("callState=%s", CellularCallDiagnostics.callState)
+        val session = ++callGeneration
+        VoiceController.onCellularCallStateChanged(state) {
+            if (isRinging(session)) {
+                voiceReleased = true
+                maybeAnnounce(session)
+            }
+        }
+        when (state) {
+            TelephonyManager.CALL_STATE_RINGING -> {
+                recognizer.stop()
+                announcer.stop()
+                voiceReleased = false
+                callerResolved = false
+                announcementStarted = false
+                answerRequested = false
+                incomingNumber = callMonitor?.recentIncomingNumber()
+                callerLabel = "有电话"
+                CellularCallDiagnostics.caller = "等待来电号码"
+                CellularCallDiagnostics.stage = "收到来电"
+                if (incomingNumber != null) {
+                    lookupCaller(session)
+                } else {
+                    mainHandler.postDelayed({
+                        if (isRinging(session) && !callerResolved &&
+                            incomingNumber == null && !announcementStarted) {
+                            lookupCaller(session, allowUnknown = true)
+                        }
+                    }, CALLER_WAIT_MS)
+                }
+            }
+            TelephonyManager.CALL_STATE_OFFHOOK -> {
+                endCall()
+                CellularCallDiagnostics.answer = if (answerRequested)
+                    "收到 OFFHOOK，电话已进入通话" else "电话已进入通话"
+            }
+            TelephonyManager.CALL_STATE_IDLE -> {
+                endCall()
+                CellularCallDiagnostics.stage = "通话结束，恢复普通语音唤醒"
+            }
+        }
+    }
+
+    private fun isRinging(session: Int): Boolean =
+        businessStarted && callGeneration == session &&
+            callState == TelephonyManager.CALL_STATE_RINGING
+
+    private fun onIncomingNumber(number: String) {
+        if (callState != TelephonyManager.CALL_STATE_RINGING ||
+            number.isBlank() || announcementStarted || number == incomingNumber) return
+        incomingNumber = number
+        CellularCallDiagnostics.caller = "已收到号码，正在匹配通讯录"
+        lookupCaller(callGeneration)
+    }
+
+    private fun lookupCaller(session: Int, allowUnknown: Boolean = false) {
+        if (!isRinging(session) || announcementStarted) return
+        val number = incomingNumber
+        if (number == null && !allowUnknown) return
+        val request = ++lookupGeneration
+        scope.launch {
+            val label = withContext(Dispatchers.IO) {
+                CallerIdentityLookup.label(this@XiaojiService, number)
+            }
+            if (!isRinging(session) || announcementStarted || request != lookupGeneration) return@launch
+            callerLabel = label
+            callerResolved = true
+            CellularCallDiagnostics.caller = when (label) {
+                "有电话" -> "无法读取号码，使用通用提示"
+                "陌生号码" -> "号码未匹配到联系人"
+                else -> "已匹配通讯录联系人"
+            }
+            maybeAnnounce(session)
+        }
+    }
+
+    private fun maybeAnnounce(session: Int) {
+        if (!isRinging(session) || !voiceReleased || !callerResolved ||
+            announcementStarted) return
+        announcementStarted = true
+        if (!CellularCallSettings.autoVoiceAnswer(this)) {
+            CellularCallDiagnostics.stage = "自动语音接听已关闭"
+            return
+        }
+        CellularCallDiagnostics.stage = "正在播报来电提示"
+        announcer.play(callerLabel) {
+            if (!isRinging(session) || answerRequested) return@play
+            mainHandler.postDelayed({
+                if (isRinging(session) && !answerRequested) {
+                    if (microphoneAllowed) recognizer.start()
+                    else CellularCallDiagnostics.stage = "麦克风前台服务未就绪"
+                }
+            }, TTS_TAIL_MS)
+        }
+    }
+
+    /** 只接受当前来电的一次最终识别结果，不经过 HTTP、WS 或 LLM。 */
+    @Suppress("DEPRECATION")
+    private fun onAnswerRecognized() {
+        if (!businessStarted || callState != TelephonyManager.CALL_STATE_RINGING ||
+            answerRequested || !CellularCallSettings.autoVoiceAnswer(this)) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS)
+            != PackageManager.PERMISSION_GRANTED) {
+            CellularCallDiagnostics.answer = "缺少接听电话权限"
+            return
+        }
+        val telephony = getSystemService(TelephonyManager::class.java)
+        if (telephony?.callState != TelephonyManager.CALL_STATE_RINGING) {
+            CellularCallDiagnostics.answer = "电话已停止响铃，取消接听"
+            return
+        }
+        val telecom = getSystemService(TelecomManager::class.java)
+        if (telecom == null) {
+            CellularCallDiagnostics.answer = "系统电话服务不可用"
+            return
+        }
+        answerRequested = true
+        runCatching { telecom.acceptRingingCall() }
+            .onSuccess {
+                CellularCallDiagnostics.answer = "已请求接听，等待 OFFHOOK 确认"
+                Timber.tag("CellularCallDiag").i("answer=requested")
+            }
+            .onFailure {
+                CellularCallDiagnostics.answer = "接听 API 失败：${it.javaClass.simpleName}"
+                Timber.tag("CellularCallDiag").w(it, "acceptRingingCall failed")
+            }
+    }
+
+    private fun endCall() {
+        lookupGeneration++
+        recognizer.stop()
+        announcer.stop()
+        incomingNumber = null
+        callerResolved = false
+        voiceReleased = false
+        announcementStarted = false
+    }
+
+    private companion object {
+        const val CALLER_WAIT_MS = 1_800L
+        const val TTS_TAIL_MS = 220L
     }
 
     private fun hasRecordAudio() =

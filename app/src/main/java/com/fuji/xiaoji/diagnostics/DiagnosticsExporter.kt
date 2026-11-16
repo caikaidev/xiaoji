@@ -10,6 +10,7 @@ import com.fuji.foundation.log.FileLoggingTree
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.voice.VoiceController
+import com.fuji.xiaoji.phone.CellularCallDiagnostics
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
@@ -57,6 +58,8 @@ object DiagnosticsExporter {
                     zip.closeEntry()
                 }
                 entry("status.txt", snapshot)
+                // 保留来电阶段和权限状态；不包含来电号码、姓名和语音原文。
+                entry("call-diagnostics.txt", CellularCallDiagnostics.snapshot(context))
                 entry("recent-events.txt", VoiceDiagnostics.journal.snapshot())
                 Foundation.fileLogger?.logFiles()?.take(3)?.forEachIndexed { index, log ->
                     val events = runCatching { diagnosticTail(log) }.getOrElse { "日志片段读取失败" }
@@ -79,7 +82,8 @@ object DiagnosticsExporter {
         input.readFully(bytes)
         bytes.toString(Charsets.UTF_8).lineSequence()
             .filter { it.contains("/${VoiceDiagnostics.TAG}: t=") || it.contains("/WsDiag: state=") ||
-                it.contains("/WsDiag: url_save ") || it.contains("/WsVoiceDiag: event=") }.joinToString("\n")
+                it.contains("/WsDiag: url_save ") || it.contains("/WsVoiceDiag: event=") ||
+                it.contains("/CellularCallDiag: ") }.joinToString("\n")
     }
 
     fun share(context: Context, file: File) {

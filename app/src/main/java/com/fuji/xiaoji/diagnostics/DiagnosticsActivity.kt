@@ -8,6 +8,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.fuji.xiaoji.permission.StartupPermissions
+import com.fuji.xiaoji.phone.CellularCallDiagnostics
+import com.fuji.xiaoji.phone.CellularCallSettings
+import com.google.android.material.switchmaterial.SwitchMaterial
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.assistant.CommandCatalog
 import com.fuji.xiaoji.websocket.ServerWebSocket
@@ -28,6 +31,13 @@ class DiagnosticsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_diagnostics)
         findViewById<MaterialButton>(R.id.diagnostics_back).setOnClickListener { finish() }
         status = findViewById(R.id.diagnostics_status)
+        findViewById<SwitchMaterial>(R.id.diagnostics_call_auto_voice).apply {
+            isChecked = CellularCallSettings.autoVoiceAnswer(this@DiagnosticsActivity)
+            setOnCheckedChangeListener { _, enabled ->
+                CellularCallSettings.setAutoVoiceAnswer(this@DiagnosticsActivity, enabled)
+                refresh()
+            }
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { ServerWebSocket.state.collect { refresh() } }
@@ -80,7 +90,8 @@ class DiagnosticsActivity : AppCompatActivity() {
                 else -> ""
             }
         val events = VoiceDiagnostics.journal.snapshot().lineSequence().takeLastLines(30)
-        status.text = DiagnosticsExporter.statusSnapshot() + "\n\n" +
+        status.text = CellularCallDiagnostics.snapshot(this) + "\n\n" +
+            DiagnosticsExporter.statusSnapshot() + "\n\n" +
             events.ifBlank { getString(R.string.diagnostics_empty) }
     }
 

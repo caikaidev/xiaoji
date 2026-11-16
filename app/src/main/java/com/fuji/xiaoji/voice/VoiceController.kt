@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.diagnostics.VoiceDiagnostics
@@ -144,6 +145,8 @@ object VoiceController {
     @Volatile private var listenGeneration = 0
     private var manualSession = false
     private var manualTimeout: Runnable? = null
+    /** 来电状态只负责暂停/恢复原语音录音；本机接听语音交互由 Service 独立持有。 */
+    private var cellularCallState = TelephonyManager.CALL_STATE_IDLE
     /** 是否应处于运行中（start 之后、stop 之前）。 */
     private var active = false
     private var starting = false
@@ -183,6 +186,7 @@ object VoiceController {
             queryHandler.cancelAccepted()
             diagnostic(Stage.SESSION, "service_stop")
             active = false
+            cellularCallState = TelephonyManager.CALL_STATE_IDLE
             playbackGate.clear()
             resumeAfterPlayback = null
             execute(machine.handle(Event.Stop))
@@ -219,6 +223,40 @@ object VoiceController {
             dispatch(Event.Wake)
             diagnostic(Stage.WAKE, "manual")
             onStarted()
+        }
+    }
+
+    /**
+     * RINGING 时先释放小集原有 AudioRecord，随后允许来电专用 ASR 启动。
+     * 通话期间不再启动普通唤醒；IDLE 后恢复原来的录音和 KWS。
+     */
+    fun onCellularCallStateChanged(newState: Int, onRingingAudioReleased: () -> Unit = {}) {
+        handler.post {
+            if (cellularCallState == newState) return@post
+            cellularCallState = newState
+            Timber.i("Cellular voice state=%s", newState)
+            when (newState) {
+                TelephonyManager.CALL_STATE_RINGING, TelephonyManager.CALL_STATE_OFFHOOK -> {
+                    if (machine.state is VoiceStateMachine.State.Replying ||
+                        machine.state is VoiceStateMachine.State.Listening ||
+                        machine.state is VoiceStateMachine.State.Holding) {
+                        queryHandler.cancelAccepted()
+                        dispatch(Event.Cancel)
+                    }
+                    engine?.stopWake()
+                    audio?.stop()
+                    audio = null
+                    _state.update { it.copy(audioReady = false) }
+                    if (newState == TelephonyManager.CALL_STATE_RINGING)
+                        mainHandler.post { onRingingAudioReleased() }
+                }
+                TelephonyManager.CALL_STATE_IDLE -> {
+                    if (active && dataLoaded) {
+                        ensureAudio()
+                        if (machine.state == VoiceStateMachine.State.WaitingWake) startWake(0)
+                    }
+                }
+            }
         }
     }
 
@@ -363,6 +401,8 @@ object VoiceController {
     }
 
     private fun ensureAudio() {
+        // SDK 授权/自动恢复回调也不能在来电正在响铃时抢开原 KWS 录音。
+        if (cellularCallState != TelephonyManager.CALL_STATE_IDLE) return
         if (audio?.isRunning == true) return
         _state.update { it.copy(audioReady = false) }
         diagnostic(Stage.RECORDING, "start_requested")
@@ -388,6 +428,7 @@ object VoiceController {
     /** 同一路录音按状态分发：等待唤醒时送唤醒引擎，听写时送讯飞听写，回应与等待处理期间丢弃。 */
     private fun onAudio(pcm: ByteArray) {
         if (!active || playbackGate.busy) return
+        if (cellularCallState != TelephonyManager.CALL_STATE_IDLE) return
         when (machine.state) {
             VoiceStateMachine.State.WaitingWake -> {
                 val engine = engine ?: return
@@ -458,7 +499,8 @@ object VoiceController {
     private fun startWake(attempt: Int) {
         if (playbackGate.busy) return
         val engine = engine ?: return
-        if (!active || machine.state != VoiceStateMachine.State.WaitingWake) return
+        if (!active || machine.state != VoiceStateMachine.State.WaitingWake ||
+            cellularCallState != TelephonyManager.CALL_STATE_IDLE) return
         diagnostic(Stage.WAKE_START, if (attempt == 0) "begin" else "retry", wakeDiagnosticSession)
         if (attempt == START_RETRY_DELAYS_MS.size) {
             diagnostic(Stage.WAKE_START, "reset_engine", wakeDiagnosticSession)

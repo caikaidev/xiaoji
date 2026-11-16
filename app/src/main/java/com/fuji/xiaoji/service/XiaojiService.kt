@@ -155,6 +155,9 @@ class XiaojiService : KeepAliveService() {
 
     override fun onKeepAliveStop() {
         businessStarted = false
+        callGeneration++
+        callState = TelephonyManager.CALL_STATE_IDLE
+        answerRequested = false
         endCall()
         callMonitor?.stop()
         callMonitor = null
@@ -168,6 +171,9 @@ class XiaojiService : KeepAliveService() {
 
     override fun onDestroy() {
         businessStarted = false
+        callGeneration++
+        callState = TelephonyManager.CALL_STATE_IDLE
+        answerRequested = false
         endCall()
         callMonitor?.stop()
         callMonitor = null

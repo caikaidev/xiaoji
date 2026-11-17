@@ -17,8 +17,15 @@ class ServerTransportProtocolTest {
         MockWebServer().use { server ->
             val base = server.url("/").toString()
             server.enqueue(MockResponse().setBody("""{"code":0,"data":{"user":{"token":"test-token"}}}"""))
-            assertEquals("test-token", ServerLoginClient(OkHttpClient()).login(base, "d"))
-            assertEquals("d", JSONObject(server.takeRequest().body.readUtf8()).getString("equipCode"))
+            assertEquals("test-token", ServerLoginClient(OkHttpClient()).login(
+                base, "d", username = "protocol-user", password = "protocol-password",
+            ))
+            val login = server.takeRequest()
+            assertTrue(login.getHeader("Content-Type")!!.startsWith("application/json"))
+            val loginBody = JSONObject(login.body.readUtf8())
+            assertEquals("d", loginBody.getString("equipCode"))
+            assertEquals("protocol-user", loginBody.getString("username"))
+            assertEquals("protocol-password", loginBody.getString("password"))
             server.enqueue(MockResponse().setBody("""{"code":0}"""))
             ServerSttClient().submitCancellable(base, "d", "1", "测试", "r1")
             val stt = server.takeRequest()

@@ -26,6 +26,9 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Test H5 Bridge
+        run: node --test scripts/tests/bridge.test.cjs
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -153,5 +156,6 @@ jobs:
           path: ${{ runner.temp }}/build-info/build-info.json
           if-no-files-found: error
           retention-days: 3
+
 
 

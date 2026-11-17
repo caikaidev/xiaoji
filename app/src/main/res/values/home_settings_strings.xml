@@ -2,9 +2,10 @@
 <resources>
     <string name="home_url_title">首页地址</string>
     <string name="home_url_configure">配置首页 URL</string>
-    <string name="home_url_help">填写 HTTPS 地址，保存后返回首页生效。留空使用内置首页。</string>
+    <string name="home_url_help">填写完整的 HTTP 或 HTTPS 地址，可带端口（如 http://192.168.1.10:8080/）。保存后返回首页生效，留空使用内置首页。</string>
     <string name="home_url_reset">恢复内置首页</string>
     <string name="home_url_saved">已保存，返回首页生效</string>
     <string name="home_url_mock">当前使用内置首页</string>
     <string name="home_native_settings">设置</string>
 </resources>
+

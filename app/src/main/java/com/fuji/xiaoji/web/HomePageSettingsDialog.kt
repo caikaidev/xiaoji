@@ -12,7 +12,7 @@ import com.fuji.xiaoji.R
 object HomePageSettingsDialog {
     fun show(context: Context, onSaved: () -> Unit) {
         val url = EditText(context).apply {
-            hint = "https://example.com/"
+            hint = "http:// 或 https://"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
             setText(HomePageSettings.url(context))
@@ -49,3 +49,4 @@ object HomePageSettingsDialog {
         dialog.show()
     }
 }
+

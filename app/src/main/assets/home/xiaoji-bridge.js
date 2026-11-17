@@ -43,7 +43,7 @@
         if (typeof listener !== 'function') throw new TypeError('listener 必须是函数');
         if (!listeners.has(name)) listeners.set(name, new Set());
         listeners.get(name).add(listener);
-        return () => { listeners.get(name)?.delete(listener); };
+        return () => { const group = listeners.get(name); if (group) group.delete(listener); };
     }
     function handle(method, handler) {
         if (typeof method !== 'string' || typeof handler !== 'function') throw new TypeError('method/handler 无效');
@@ -78,7 +78,9 @@
         if (!sessionId || msg.sessionId !== sessionId) return;
         if (msg.type === 'event') {
             for (const listener of listeners.get(msg.event) || []) {
-                try { listener(msg.data); } catch (error) { global.console?.error('Xiaoji event listener failed', error); }
+                try { listener(msg.data); } catch (error) {
+                    if (global.console) global.console.error('Xiaoji event listener failed', error);
+                }
             }
             return;
         }
@@ -117,9 +119,14 @@
         Promise.resolve().then(() => {
             if (!handler) throw failure('METHOD_NOT_FOUND', 'H5 未注册方法');
             return handler(msg.params);
-        }).then(result => finish(result), error => finish(null, error)).finally(() => global.clearTimeout(timer));
+        }).then(result => {
+            global.clearTimeout(timer); finish(result);
+        }, error => {
+            global.clearTimeout(timer); finish(null, error);
+        });
     }
     handle('bridge.ping', () => ({pong: true, side: 'h5'}));
     global.XiaojiBridge = Object.freeze({ready, call, on, handle, _receive: receive, dispose});
     global.addEventListener('pagehide', dispose);
 })(window);
+

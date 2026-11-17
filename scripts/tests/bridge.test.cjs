@@ -8,7 +8,7 @@ function fixture(transport = true) {
     const sent = [], timers = new Map(); let serial = 0;
     const w = {console, addEventListener(){}, setTimeout(fn){timers.set(++serial,fn);return serial;}, clearTimeout(id){timers.delete(id);}};
     if (transport) w.XiaojiNative = {postMessage(raw){sent.push(JSON.parse(raw));}};
-    w.window=w;vm.runInNewContext(code,w);
+    w.window=w;vm.createContext(w);vm.runInContext('Promise.prototype.finally = undefined;',w);vm.runInContext(code,w);
     const api=w.XiaojiBridge;
     function response(id, result = {}, options = {}) {
         api._receive({v:1,type:'response',sessionId:'session-a',id,ok:true,result,...options});
@@ -46,7 +46,7 @@ test('native to H5 request, duplicate and unknown handler',async()=>{
  const msg={v:1,type:'request',sessionId:'session-a',id:'native:1',method:'h5.test',params:{}};
  f.api._receive(msg);f.api._receive(msg);await flush();assert.equal(calls,1);assert.equal(f.sent.at(-1).result.value,'ok');
  f.api._receive(msg);assert.equal(calls,1);
- f.api._receive({...msg,id:'native:2',method:'missing'});await flush();assert.equal(f.sent.at(-1).error.code,'METHOD_NOT_FOUND');
+ f.api._receive({...msg,id:'native:2',method:'missing'});await flush();assert.equal(f.sent.at(-1).error.code,'METHOD_NOT_FOUND');assert.equal(f.timers.size,0);
 });
 test('page unload rejects calls and drops late native handler result',async()=>{
  const f=fixture();await f.ready();const p=f.api.call('slow');await flush();let complete;
@@ -62,7 +62,7 @@ test('oversize payload is rejected before transport',async()=>{
 test('mock observes voice state without requesting or executing decisions', async () => {
  const handlers = new Map(), calls = [], events = new Map(), nodes = new Map();
  const document = {createElement(){return {textContent:''};},getElementById(id) {
-   if (!nodes.has(id)) nodes.set(id, {textContent:'', value:id === 'ws-template' ? 'tts' : '', dataset:{}, classList:{add(){},remove(){}}, addEventListener(){}, replaceChildren(){}, append(){}});
+   if (!nodes.has(id)) nodes.set(id, {textContent:'', value:id === 'ws-template' ? 'tts' : '', dataset:{}, classList:{add(){},remove(){}}, addEventListener(){}, appendChild(){}});
    return nodes.get(id);
  }};
  const bridge = {
@@ -90,3 +90,4 @@ test('mock observes voice state without requesting or executing decisions', asyn
  assert.match(nodes.get('downlink-events').textContent, /播放完成.*已执行/);
  assert.deepEqual(calls, ['debug.getState']);
 });
+

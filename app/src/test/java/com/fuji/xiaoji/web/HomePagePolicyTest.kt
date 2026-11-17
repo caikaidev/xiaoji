@@ -6,6 +6,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomePagePolicyTest {
+    @Test fun httpAndCustomPortsWorkWithoutGrantingBridge() {
+        listOf("http://192.168.1.10:8080/app?q=1", "http://example.com/",
+            "https://example.com:8443/", "http://[::1]:8080/").forEach { url ->
+            assertEquals(null, HomePagePolicy.configurationError(url))
+            val policy = HomePagePolicy.fromConfiguredUrl(url)
+            assertEquals(url, policy.entryUrl)
+            assertFalse(policy.bridgeEnabled)
+            assertTrue(policy.allowsNavigation("http://other.example.com:3000/"))
+            assertTrue(policy.allowsResource("http://192.168.1.11:8081/app.js"))
+            assertTrue(policy.allowsResource("https://cdn.example.com/image.png"))
+            assertFalse(policy.allowsNavigation(HomePagePolicy.LOCAL_URL))
+            assertFalse(policy.allowsResource("http://appassets.androidplatform.net/assets/home/mock.js"))
+            assertFalse(policy.allowsResource("http://user:pass@example.com/app.js"))
+        }
+        val local = HomePagePolicy()
+        assertFalse(local.allowsResource("http://192.168.1.10:8080/app.js"))
+        assertFalse(HomePagePolicy.isLocalPage("https://appassets.androidplatform.net:8443/assets/home/index.html"))
+    }
+
     @Test fun blankConfiguredUrlAlwaysUsesMockEvenWithExtraHosts() {
         listOf("", "  \n\t ").forEach { url ->
             assertEquals(null, HomePagePolicy.configurationError(url))
@@ -38,7 +57,7 @@ class HomePagePolicyTest {
     }
 
     @Test fun invalidConfiguredUrlsAreRejectedAndDefensivelyFallBack() {
-        listOf("http://example.com/", "https://example.com:8443/", "https://user:pass@example.com/",
+        listOf("http://example.com:0/", "https://example.com:65536/", "https://user:pass@example.com/",
             "https://appassets.androidplatform.net/", "example.com", "https://", "not a URL",
             "https://exa mple.com/", "file:///etc/passwd", "javascript:alert(1)",
             "data:text/html,test", "intent://settings").forEach { url ->
@@ -105,7 +124,7 @@ class HomePagePolicyTest {
         assertTrue(policy.allowsNavigation("https://sub.home.example.com/app"))
         assertTrue(policy.allowsNavigation("https://other.example.net/article"))
         listOf(
-            HomePagePolicy.LOCAL_URL, "http://home.example.com/app", "https://home.example.com:8443/app",
+            HomePagePolicy.LOCAL_URL, "http://appassets.androidplatform.net/", "https://home.example.com:65536/app",
             "https://home.example.com@evil.test/app", "https://user@home.example.com/app",
             "file:///etc/passwd",
         ).forEach {
@@ -124,7 +143,7 @@ class HomePagePolicyTest {
         assertTrue(policy.allowsNavigation("https://www.zhihu.com/question/123"))
         assertFalse(policy.allowsNavigation(HomePagePolicy.LOCAL_URL))
         assertFalse(policy.allowsResource(HomePagePolicy.LOCAL_URL))
-        assertFalse(policy.allowsResource("http://ss0.bdstatic.com/script.js"))
+        assertTrue(policy.allowsResource("http://ss0.bdstatic.com/script.js"))
     }
 
     @Test fun remotePagesCanFollowCrossSiteRedirectsWithoutGettingBridge() {
@@ -137,14 +156,14 @@ class HomePagePolicyTest {
         assertFalse(subdomain.bridgeEnabled)
         listOf(HomePagePolicy.LOCAL_URL, "intent://open", "baiduboxapp://open",
             "javascript:alert(1)", "file:///etc/passwd", "content://settings",
-            "http://example.com/").forEach { assertFalse(it, subdomain.allowsNavigation(it)) }
+            "ftp://example.com/").forEach { assertFalse(it, subdomain.allowsNavigation(it)) }
     }
 
     @Test fun invalidRemoteConfigurationFallsBackToLocalWithoutGrantingRemoteAccess() {
         listOf(
             "https://home.example.com/" to "",
-            "http://home.example.com/" to "home.example.com",
-            "https://home.example.com:8443/" to "home.example.com",
+            "http://home.example.com:0/" to "home.example.com",
+            "https://home.example.com:65536/" to "home.example.com",
             "https://home.example.com/" to "*.example.com",
             "https://appassets.androidplatform.net/other" to "appassets.androidplatform.net",
             "invalid URL" to "home.example.com",
@@ -156,3 +175,4 @@ class HomePagePolicyTest {
         }
     }
 }
+

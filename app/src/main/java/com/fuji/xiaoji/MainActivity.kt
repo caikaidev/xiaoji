@@ -93,6 +93,17 @@ class MainActivity : AppHostActivity() {
         val provider = WebView.getCurrentWebViewPackage()
         Timber.i("H5 WebView provider=%s version=%s sdk=%d local=%s",
             provider?.packageName, provider?.versionName, android.os.Build.VERSION.SDK_INT, page.bridgeEnabled)
+        webView.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+                if (page.bridgeEnabled) {
+                    val safe = com.fuji.foundation.log.DiagnosticArchive.redact(message.message(), emptyList()).take(2000)
+                    Timber.tag("HomeJs").i("level=%s source=%s line=%d message=%s",
+                        message.messageLevel(), message.sourceId().substringAfterLast('/').substringBefore('?'),
+                        message.lineNumber(), safe)
+                }
+                return true
+            }
+        }
         val currentWebView = webView
         val errorPanel = findViewById<View>(R.id.home_load_error)
         val errorText = findViewById<TextView>(R.id.home_load_error_text)

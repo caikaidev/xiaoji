@@ -6,7 +6,21 @@
     const pending = new Map(), listeners = new Map(), handlers = new Map(), replies = new Map();
     let sessionId = null, sequence = 0, lastNative = 0, readyPromise = null;
     const failure = (code, message) => Object.assign(new Error(message), {code});
+    function trace(stage, msg) {
+        if (global.console && global.console.info) global.console.info('H5Bridge ' + JSON.stringify({
+            stage: stage, id: msg.id, type: msg.type, method: msg.method,
+            ok: msg.ok, code: msg.error && msg.error.code
+        }));
+    }
+    global.addEventListener('error', function (event) {
+        if (global.console) global.console.error('H5 script error: ' + event.message);
+    });
+    global.addEventListener('unhandledrejection', function (event) {
+        if (global.console) global.console.error('H5 unhandled rejection: ' +
+            (event.reason && (event.reason.code || event.reason.name) || 'unknown'));
+    });
     function post(message) {
+        trace('post', message);
         const raw = JSON.stringify(message);
         if (raw.length > MAX_SIZE) throw failure('PAYLOAD_TOO_LARGE', '消息超出长度限制');
         if (!global.XiaojiNative || typeof global.XiaojiNative.postMessage !== 'function') {
@@ -23,6 +37,7 @@
         return new Promise((resolve, reject) => {
             const timer = global.setTimeout(() => {
                 pending.delete(id);
+                trace('timeout', {id: id, method: method});
                 reject(failure('TIMEOUT', method + ' 回复超时；不自动重试有副作用的操作'));
             }, Math.max(100, Math.min(timeoutMs || 5000, 30000)));
             pending.set(id, {resolve, reject, timer, method});
@@ -58,6 +73,7 @@
         pending.clear(); replies.clear(); listeners.clear();
     }
     function receive(msg) {
+        if (msg && msg.type !== 'event') trace('receive', msg);
         if (!msg || msg.v !== 1 || typeof msg.sessionId !== 'string') return;
         if (msg.type === 'response') {
             const p = pending.get(msg.id);

@@ -14,7 +14,7 @@ internal class ServerLogUpload(context: Context, scope: CoroutineScope) {
     private val app = context.applicationContext
     private val equipCode = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
     private val client = equipCode.takeIf { it.isNotBlank() }?.let {
-        ServerLogClient(BuildConfig.HTTP_URL, it, BuildConfig.VERSION_NAME)
+        ServerLogClient(com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(app), it, BuildConfig.VERSION_NAME)
     }
     private val poller = client?.let { http ->
         LogUploadPoller(scope, http::checkUpload, ::snapshot, { file ->

@@ -13,6 +13,7 @@ import com.fuji.foundation.websocket.WebSocketStatus
 import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.permission.PermissionGuardActivity
+import com.fuji.xiaoji.settings.showSettingsPage
 import com.fuji.xiaoji.websocket.DownlinkDiagnostics
 import com.fuji.xiaoji.websocket.ServerSttClient
 import com.fuji.xiaoji.websocket.ServerWebSocket
@@ -32,15 +33,14 @@ class WsCommandTestActivity : PermissionGuardActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (permissionGateBlocked) return
-        setContentView(R.layout.activity_ws_command_test)
+        showSettingsPage(R.string.diagnostics_command_test_title, R.layout.activity_ws_command_test)
         device = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
         afterId = savedInstanceState?.getLong("afterId", Long.MAX_VALUE) ?: Long.MAX_VALUE
         send = findViewById(R.id.ws_test_send)
         result = findViewById(R.id.ws_test_result)
         savedInstanceState?.getString("result")?.let { result.text = it }
-        findViewById<MaterialButton>(R.id.ws_test_back).setOnClickListener { finish() }
         findViewById<TextView>(R.id.ws_test_info).text =
-            "POST ${BuildConfig.HTTP_URL.trimEnd('/')}/app-api/app/stt\n设备号：$device\n版本：${BuildConfig.VERSION_NAME}\nHTTP 明文 JSON · WS ${ServerWebSocket.packetModeLabel(this)}"
+            "POST ${com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this).trimEnd('/')}/app-api/app/stt\n设备号：$device\n版本：${BuildConfig.VERSION_NAME}\nHTTP 明文 JSON · WS ${ServerWebSocket.packetModeLabel(this)}"
         send.setOnClickListener { submit() }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -102,3 +102,4 @@ class WsCommandTestActivity : PermissionGuardActivity() {
             "页面已重建，原请求结果未知；不会自动重发，请先检查 WS 记录。" else result.text.toString())
     }
 }
+

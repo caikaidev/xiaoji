@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_navigate_back">返回</string>
+    <string name="settings_group_general">常用设置</string>
+    <string name="settings_group_support">帮助与维护</string>
+    <string name="settings_entry_home">首页设置</string>
+    <string name="settings_entry_connection">服务器连接</string>
+    <string name="settings_voice_title">语音与唤醒</string>
+    <string name="settings_voice_running">服务运行中 · 唤醒状态与超时设置</string>
+    <string name="settings_voice_stopped">服务已停止 · 点击管理语音服务</string>
+    <string name="settings_permissions_title">权限与后台运行</string>
+    <string name="settings_permissions_summary">检测通过 %1$d 项 · 手动确认 %2$d 项 · 待处理 %3$d 项</string>
+    <string name="settings_camera_title">摄像头预览</string>
+    <string name="settings_camera_summary">查看海康摄像头画面</string>
+    <string name="settings_camera_unavailable">摄像头页面暂不可用，请稍后重试</string>
+    <string name="settings_diagnostics_title">诊断与日志</string>
+    <string name="settings_diagnostics_summary">运行记录、日志导出与指令联调</string>
+    <string name="settings_about_title">关于小集</string>
+    <string name="settings_version_summary">版本 %1$s</string>
+    <string name="settings_service_title">运行服务</string>
+    <string name="settings_service_help">服务运行时支持后台语音唤醒；已允许定位时，同时采集行车位置。</string>
+    <string name="settings_timeout_title">手动唤醒超时</string>
+    <string name="settings_timeout_help">手动唤醒后可点击浮层关闭按钮结束。超过设定时间也会自动结束，修改从下一轮生效。</string>
+    <string name="settings_timeout_value">%1$d 分钟 · 点击修改</string>
+    <string name="settings_voice_status_title">语音状态</string>
+    <string name="settings_voice_recent_title">最近一次交互</string>
+</resources>

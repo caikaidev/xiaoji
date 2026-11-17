@@ -24,10 +24,10 @@ class XiaojiApp : Application() {
                 logFilePrefix = "xiaoji",
                 update = UpdateConfig(
                     // 更新统一使用业务 HTTP 地址，忽略历史手动覆盖值。
-                    defaultUrl = BuildConfig.HTTP_URL.trimEnd('/') + "/app-api/app/version",
+                    defaultUrl = com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this) + "/app-api/app/version",
                     allowUrlOverride = false,
                     infoProvider = { url ->
-                        versionClient.check(url, DeviceIds.androidId(this), BuildConfig.VERSION_NAME,
+                        versionClient.check(com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this).trimEnd('/') + "/app-api/app/version", DeviceIds.androidId(this), BuildConfig.VERSION_NAME,
                             BuildConfig.VERSION_CODE.toLong())
                     },
                 ),

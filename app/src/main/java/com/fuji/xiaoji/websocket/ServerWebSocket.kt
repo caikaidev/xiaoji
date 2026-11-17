@@ -70,6 +70,7 @@ object ServerWebSocket {
     private var activePacketMode = "JSON"
     private val commandLedger = CommandLedger()
     private var deviceCode = ""
+    private lateinit var appContext: Context
     private data class PendingCommand(val command: AppCommandProtocol.Command, val connectionId: Long)
     private val pendingCommands = java.util.concurrent.ConcurrentHashMap<Long, PendingCommand>()
     private var commandQueue: kotlinx.coroutines.channels.Channel<Triple<Long, Long, AppCommandProtocol.Command>>? = null
@@ -126,6 +127,7 @@ object ServerWebSocket {
     }
 
     fun start(context: Context) {
+        appContext = context.applicationContext
         if (running) return
         running = true
         ttsPlayer = ServerTtsPlayer.create(context) { id, outcome, executed ->
@@ -267,7 +269,7 @@ object ServerWebSocket {
         h5TokenConnectionId = connectionId
         return scope.async(Dispatchers.IO) {
             try {
-                val parameters = h5TokenClient.fetch(BuildConfig.HTTP_URL, deviceCode, BuildConfig.VERSION_NAME)
+                val parameters = h5TokenClient.fetch(ServerEndpointSettings.httpUrl(appContext), deviceCode, BuildConfig.VERSION_NAME)
                 Timber.tag("H5Token").i("H5 参数获取成功：连接=%d 字段数=%d", connectionId, parameters.size)
                 Result.success(parameters)
             } catch (cancelled: CancellationException) {
@@ -329,7 +331,7 @@ object ServerWebSocket {
                 }) { attempt ->
                     mutableLoginPhase.value = "正在登录（$attempt/10）"
                     val token = withContext(Dispatchers.IO) {
-                        ServerLoginClient(loginClient).login(BuildConfig.HTTP_URL, equipCode)
+                        ServerLoginClient(loginClient).login(ServerEndpointSettings.httpUrl(app), equipCode, ServerEndpointSettings.username(app), ServerEndpointSettings.password(app))
                     }
                     val url = ServerLoginClient.authenticatedUrl(config.url, token, equipCode)
                     mutableLoginPhase.value = "登录成功"

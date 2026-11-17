@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_connection_save_before_test">请先保存连接配置，再打开指令联调。</string>
+    <string name="settings_connection_title">服务器连接</string>
+    <string name="settings_connection_status_title">连接状态</string>
+    <string name="settings_connection_status_format">%1$s\n登录：%2$s</string>
+    <string name="settings_connection_config_title">连接配置</string>
+    <string name="settings_connection_enable">启用服务器连接</string>
+    <string name="settings_connection_url_hint">WebSocket 地址</string>
+    <string name="settings_connection_allow_insecure">允许明文 ws 连接</string>
+    <string name="settings_connection_config_help">填写完整的 ws:// 或 wss:// 地址，留空时不连接。明文 ws 仅限受信任的网络。以上配置点击保存后生效；服务已停止时，请先到“语音与唤醒”启动服务。</string>
+    <string name="settings_connection_save">保存连接配置</string>
+    <string name="settings_connection_saved">连接配置已保存</string>
+    <string name="settings_connection_packet_title">业务报文</string>
+    <string name="settings_connection_encryption">启用 SM4 加密</string>
+    <string name="settings_connection_packet_help">此开关修改后立即生效，并重新应用已保存的连接配置。关闭时发送明文 JSON，需与服务器配置一致。</string>
+    <string name="settings_connection_tools_title">连接工具</string>
+    <string name="settings_connection_reconnect">重新连接</string>
+    <string name="settings_connection_reconnect_help">使用已保存的配置重新连接服务器。</string>
+    <string name="settings_connection_test">WS 指令联调</string>
+    <string name="settings_connection_save_before_reconnect">请先保存连接配置，再重新连接</string>
+    <string name="settings_connection_start_service">请先到“语音与唤醒”启动服务</string>
+    <string name="settings_connection_unsaved_title">尚未保存</string>
+    <string name="settings_connection_unsaved_message">连接配置已修改，是否放弃本次更改？SM4 开关已即时生效，不受此次返回影响。</string>
+    <string name="settings_connection_keep_editing">继续编辑</string>
+    <string name="settings_connection_discard">放弃更改</string>
+</resources>

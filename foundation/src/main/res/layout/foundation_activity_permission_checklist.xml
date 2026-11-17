@@ -8,7 +8,15 @@
         android:minHeight="56dp" android:gravity="center_vertical"
         android:paddingStart="@dimen/foundation_checklist_page_gutter"
         android:paddingEnd="@dimen/foundation_checklist_page_gutter">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        <ImageButton android:id="@+id/foundation_checklist_back"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:layout_marginEnd="4dp" android:padding="12dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/foundation_ic_checklist_back"
+            android:contentDescription="@string/foundation_checklist_back"
+            android:visibility="gone" />
+        <TextView android:id="@+id/foundation_checklist_title"
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
             android:text="@string/foundation_checklist_title" android:textSize="20sp" android:textStyle="bold"
             android:textColor="@color/foundation_checklist_text" />
         <com.google.android.material.button.MaterialButton android:id="@+id/foundation_checklist_exit"
@@ -38,3 +46,4 @@
             android:textColor="@color/foundation_checklist_muted" />
     </LinearLayout>
 </LinearLayout>
+

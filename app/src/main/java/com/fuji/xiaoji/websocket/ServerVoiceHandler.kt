@@ -52,7 +52,7 @@ object ServerVoiceHandler : VoiceQueryHandler {
             try {
                 val equipCode = android.provider.Settings.Secure.getString(
                     app.contentResolver, android.provider.Settings.Secure.ANDROID_ID).orEmpty()
-                client.submitCancellable(com.fuji.xiaoji.BuildConfig.HTTP_URL, equipCode,
+                client.submitCancellable(ServerEndpointSettings.httpUrl(app), equipCode,
                     com.fuji.xiaoji.BuildConfig.VERSION_NAME, text, id)
                 val correlated = com.fuji.xiaoji.BuildConfig.WS_REQUEST_CORRELATION
                 tracker.submitted(id, correlated)

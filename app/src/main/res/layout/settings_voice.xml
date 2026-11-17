@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView style="@style/SettingsSectionTitle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_service_title" />
+        <TextView android:id="@+id/service_status" style="@style/SettingsBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView style="@style/SettingsBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_service_help" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/toggle_service"
+            style="@style/SettingsPrimaryButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/action_start_service" />
+
+        <TextView style="@style/SettingsSectionTitle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_timeout_title" />
+        <TextView style="@style/SettingsBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_timeout_help" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/manual_voice_timeout"
+            style="@style/SettingsSecondaryButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <TextView style="@style/SettingsSectionTitle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_voice_status_title" />
+        <TextView android:id="@+id/voice_status" style="@style/SettingsBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <TextView style="@style/SettingsSectionTitle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_voice_recent_title" />
+        <TextView android:id="@+id/voice_result" style="@style/SettingsBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textIsSelectable="true" />
+    </LinearLayout>
+</ScrollView>

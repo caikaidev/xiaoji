@@ -2,19 +2,12 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    android:fillViewport="true">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:padding="24dp">
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/diagnostics_back" style="@style/Widget.MaterialComponents.Button.TextButton"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/diagnostics_back" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="@string/action_diagnostics" android:textAppearance="?attr/textAppearanceHeadline5" />
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
             android:text="@string/section_voice_debug"
             android:textAppearance="?attr/textAppearanceSubtitle2" />
 
@@ -35,6 +28,18 @@
             android:layout_height="wrap_content"
             android:text="@string/action_open_web_test" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/diagnostics_command_test"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/diagnostics_command_test_title" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/diagnostics_command_test_hint"
+            android:textAppearance="?attr/textAppearanceBody2" />
 
         <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/diagnostics_call_auto_voice"
@@ -59,3 +64,4 @@
             android:layout_height="wrap_content" android:text="@string/diagnostics_export" />
     </LinearLayout>
 </ScrollView>
+

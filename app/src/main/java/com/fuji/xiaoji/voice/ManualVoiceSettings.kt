@@ -16,7 +16,7 @@ object ManualVoiceSettings {
     fun timeoutMs(context: Context): Long =
         preferences(context).getInt(KEY, DEFAULT_MINUTES).coerceIn(1, 30) * 60_000L
 
-    fun showDialog(context: Context) {
+    fun showDialog(context: Context, onSaved: () -> Unit = {}) {
         val input = EditText(context).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             setSingleLine()
@@ -37,6 +37,7 @@ object ManualVoiceSettings {
                     input.error = "请输入 1–30 分钟"
                 } else {
                     preferences(context).edit().putInt(KEY, minutes).apply()
+                    onSaved()
                     dialog.dismiss()
                 }
             }
@@ -44,3 +45,4 @@ object ManualVoiceSettings {
         dialog.show()
     }
 }
+

@@ -35,8 +35,12 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
     protected abstract fun onRequirementsComplete()
     protected abstract fun openDiagnostics()
 
+    /** 设置页只管理权限；启动入口默认仍须完成清单后才能继续。 */
+    protected open val isSettingsMode: Boolean = false
+    protected open val checklistTitle: Int = R.string.foundation_checklist_title
+
     private lateinit var adapter: RequirementAdapter
-    private val overview = OverviewAdapter()
+    private lateinit var overview: OverviewAdapter
     private lateinit var continueButton: Button
     private var dialog: AlertDialog? = null
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -48,6 +52,15 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
         PermissionChecklist.validate(requirements)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.foundation_activity_permission_checklist)
+        findViewById<TextView>(R.id.foundation_checklist_title).setText(checklistTitle)
+        findViewById<View>(R.id.foundation_checklist_back).apply {
+            visibility = if (isSettingsMode) View.VISIBLE else View.GONE
+            setOnClickListener { finish() }
+        }
+        findViewById<Button>(R.id.foundation_checklist_exit).apply {
+            visibility = if (isSettingsMode) View.GONE else View.VISIBLE
+            setOnClickListener { finishAffinity() }
+        }
         val root = findViewById<View>(R.id.foundation_checklist_root)
         val padding = root.paddingLeft
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -67,6 +80,7 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
             ContextCompat.getColor(this, R.color.foundation_checklist_on_primary),
             ContextCompat.getColor(this, R.color.foundation_checklist_disabled_text),
         )))
+        overview = OverviewAdapter(isSettingsMode)
         adapter = RequirementAdapter(requirements, ::request, ::confirm)
         findViewById<RecyclerView>(R.id.foundation_checklist_list).apply {
             layoutManager = LinearLayoutManager(this@PermissionChecklistActivity)
@@ -74,12 +88,16 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
             itemAnimator = null
         }
         continueButton.setOnClickListener {
+            if (isSettingsMode) {
+                // 返回后由宿主业务页复查必需权限，不在设置页重建任务或启动服务。
+                onRequirementsComplete()
+                return@setOnClickListener
+            }
             // 点击时重新查询，不相信界面缓存或首次引导完成标志。
             refreshChecklist()
             continueOrConfirm()
         }
         findViewById<Button>(R.id.foundation_checklist_diagnostics).setOnClickListener { openDiagnostics() }
-        findViewById<Button>(R.id.foundation_checklist_exit).setOnClickListener { finishAffinity() }
     }
 
     override fun onResume() {
@@ -102,6 +120,11 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
             requirements[it].required to states[it]
         })
         overview.update(completed, required.size, ready)
+        if (isSettingsMode) {
+            continueButton.isEnabled = true
+            continueButton.setText(R.string.foundation_checklist_done)
+            return
+        }
         val canOffer = ChecklistPolicy.canOfferContinue(requirements.indices.map {
             requirements[it].required to states[it]
         })
@@ -153,7 +176,8 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
             permissionLauncher.launch((listOf(runtime) + additional).toTypedArray())
             return
         }
-        PermissionChecklist.confirm(this, item, false)
+        // 设置页的查看操作不撤销已有确认；系统可检测的明确拒绝仍由 state() 清理。
+        if (!isSettingsMode) PermissionChecklist.confirm(this, item, false)
         val opened = when (val access = item.access) {
             is PermissionAccess.Background -> BackgroundPermissions.openSettings(this, access.permission)
             is PermissionAccess.Runtime -> runCatching {
@@ -279,7 +303,7 @@ private class RequirementAdapter(
 
 
 /** 放在 RecyclerView 内部，大字体和横屏时概览可以滚出屏幕。 */
-private class OverviewAdapter : RecyclerView.Adapter<OverviewAdapter.Holder>() {
+private class OverviewAdapter(private val isSettingsMode: Boolean) : RecyclerView.Adapter<OverviewAdapter.Holder>() {
     private var summary = Triple(0, 0, false)
 
     fun update(completed: Int, total: Int, ready: Boolean) {
@@ -297,11 +321,18 @@ private class OverviewAdapter : RecyclerView.Adapter<OverviewAdapter.Holder>() {
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val (completed, total, ready) = summary
         val context = holder.itemView.context
-        holder.summary.text = if (ready) context.getString(R.string.foundation_checklist_ready)
+        holder.heading.setText(if (isSettingsMode) R.string.foundation_checklist_settings_heading
+            else R.string.foundation_checklist_heading)
+        holder.intro.setText(if (isSettingsMode) R.string.foundation_checklist_settings_intro
+            else R.string.foundation_checklist_intro)
+        holder.summary.text = if (ready) context.getString(if (isSettingsMode)
+            R.string.foundation_checklist_settings_ready else R.string.foundation_checklist_ready)
             else context.getString(R.string.foundation_checklist_progress, completed, total)
         holder.indicator.setProgressCompat(if (total == 0) 100 else completed * 100 / total, true)
     }
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
+        val heading: TextView = view.findViewById(R.id.foundation_checklist_heading)
+        val intro: TextView = view.findViewById(R.id.foundation_checklist_intro)
         val summary: TextView = view.findViewById(R.id.foundation_checklist_progress)
         val indicator: LinearProgressIndicator = view.findViewById(R.id.foundation_checklist_progress_bar)
     }
@@ -312,3 +343,4 @@ private fun roundedBackground(context: Context, color: Int, radiusDp: Float) = G
     cornerRadius = radiusDp * context.resources.displayMetrics.density
     setColor(ContextCompat.getColor(context, color))
 }
+

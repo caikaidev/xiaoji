@@ -14,7 +14,7 @@ import java.io.ByteArrayInputStream
 import timber.log.Timber
 
 /** 本地模式拒绝外部导航、子资源以及 AssetLoader 未命中的请求，不交给网络兜底。 */
-class HomeWebViewClient(context: Context, private val page: HomePagePolicy, private val pageStarted: () -> Unit = {},
+class HomeWebViewClient(private val context: Context, private val page: HomePagePolicy, private val pageStarted: () -> Unit = {},
     private val rendererGone: () -> Unit = {},
     private val pageError: (String) -> Unit = {},
     private val navigationNotice: (String) -> Unit = {}) : WebViewClient() {
@@ -23,6 +23,7 @@ class HomeWebViewClient(context: Context, private val page: HomePagePolicy, priv
         .build()
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        if (NativePageNavigator.handle(context, request.url.toString(), request.isForMainFrame)) return true
         if (!request.isForMainFrame) {
             return page.bridgeEnabled || !page.allowsResource(request.url.toString())
         }

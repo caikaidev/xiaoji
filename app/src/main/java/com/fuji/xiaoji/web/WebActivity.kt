@@ -128,6 +128,7 @@ class WebActivity : PermissionGuardActivity() {
 
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (NativePageNavigator.handle(this@WebActivity, request.url.toString(), request.isForMainFrame)) return true
             val uri = request.url
             if (uri.scheme == "http" || uri.scheme == "https") return false
             openExternal(uri)

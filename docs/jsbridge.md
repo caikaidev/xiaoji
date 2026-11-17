@@ -147,3 +147,26 @@ H5 手动摄像头按钮、双向 Bridge 和页面信任规则保持不变。Moc
 4. 处理期间取消、再次唤醒或修改服务器配置：旧结果不执行；相同文本的新轮次可独立处理。
 5. 杀死 WebView renderer：不取消或重发 WS 请求；重建后只恢复状态展示，不执行历史动作。
 6. 服务端摄像头/App/电话动作；电话延迟期间取消；相机真实出帧及权限拒绝仍单独验收。
+
+## 网页 URL 打开原生页面
+
+本地首页、自定义远程首页及指令打开的内嵌网页，均支持在当前窗口跳转到 `xiaoji://settings`，打开原生设置。无需接入 JSBridge；远程网页仍不注入 Bridge。
+
+```html
+<a href="xiaoji://settings">打开小集设置</a>
+```
+
+也可以在按钮事件中执行：
+
+```javascript
+window.location.href = 'xiaoji://settings';
+```
+
+- 使用当前窗口（默认 `_self`），不使用 `target="_blank"`、`window.open` 或 iframe。
+- 只处理主 frame 导航；消费链接后保留当前网页，设置页返回后继续浏览。
+- 当前登记地址为 `xiaoji://settings`，允许尾部一个 `/`，协议和页面名忽略大小写。不接受查询参数、fragment、用户信息、端口或额外路径。
+- 未登记或格式不正确的 `xiaoji:` 地址被消费并提示，不加载到 WebView，也不交给外部 App。iframe 内的此类导航静默拦截。
+- 这是 App 内 WebView 路由，不注册 Android 系统 deep link，不能从外部浏览器直接拉起。
+- 扩展页面时，在 `NativePageRoute` 登记目的地与地址，并在 `NativePageNavigator` 添加明确的 Activity 映射；禁止把 URL 中的类名或 Intent 直接执行。
+
+验收：自定义 H5 点击链接和按钮跳转 → 设置 → 返回，原网页及历史保留；分别测试首页和内嵌网页；未知路由提示、iframe 不跳转，原生底部设置入口仍可使用。Android 14/16 真机验证待执行。

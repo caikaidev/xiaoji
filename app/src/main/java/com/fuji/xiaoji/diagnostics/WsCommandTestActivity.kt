@@ -40,7 +40,7 @@ class WsCommandTestActivity : PermissionGuardActivity() {
         result = findViewById(R.id.ws_test_result)
         savedInstanceState?.getString("result")?.let { result.text = it }
         findViewById<TextView>(R.id.ws_test_info).text =
-            "POST ${BuildConfig.HTTP_URL.trimEnd('/')}/app-api/app/stt\n设备号：$device\n版本：${BuildConfig.VERSION_NAME}\nHTTP 明文 JSON · WS ${ServerWebSocket.packetModeLabel(this)}"
+            "POST ${com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this).trimEnd('/')}/app-api/app/stt\n设备号：$device\n版本：${BuildConfig.VERSION_NAME}\nHTTP 明文 JSON · WS ${ServerWebSocket.packetModeLabel(this)}"
         send.setOnClickListener { submit() }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

@@ -170,7 +170,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         return JSONObject().put("status", state.status.name).put("description", ServerWebSocket.statusText(state))
             .put("login", ServerWebSocket.loginPhase.value).put("url", wsAddress)
             .put("equipCode", deviceCode()).put("version", BuildConfig.VERSION_NAME)
-            .put("httpUrl", BuildConfig.HTTP_URL.trimEnd('/') + "/app-api/app/stt")
+            .put("httpUrl", com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(activity) + "/app-api/app/stt")
             .put("enabled", config.enabled).put("problem", state.problem.name)
             .put("connectionId", state.connectionId).put("retryAttempt", state.retryAttempt)
             .put("retryDelayMillis", state.retryDelayMillis).put("httpCode", state.httpCode ?: JSONObject.NULL)

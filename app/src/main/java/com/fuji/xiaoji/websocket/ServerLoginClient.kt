@@ -9,9 +9,9 @@ import timber.log.Timber
 /** 业务登录协议；阻塞请求由调用方放到 IO 线程，禁止记录凭据和响应原文。 */
 internal class ServerLoginClient(private val client: OkHttpClient,
     private val codec: ServerPacketCodec = ServerPacketCodec.http()) {
-    fun login(baseUrl: String, equipCode: String): String {
+    fun login(baseUrl: String, equipCode: String, username: String, password: String): String {
         val body = JSONObject().put("timestamp", System.currentTimeMillis())
-            .put("username", "bjh").put("password", "123456").put("equipCode", equipCode)
+            .put("username", username).put("password", password).put("equipCode", equipCode)
         val request = Request.Builder().url(baseUrl.trimEnd('/') + "/app-api/app/login")
             .post(codec.body(body.toString()))
             .build()

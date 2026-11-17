@@ -97,7 +97,7 @@ class LocationSamplingService : Service() {
         uploader = PendingLocationUploader(
             readPending = { uploadStore.readPending(it) },
             acknowledge = { uploadStore.acknowledge(listOf(it)) },
-            upload = { client.submit(BuildConfig.HTTP_URL, equipCode, BuildConfig.VERSION_NAME, it) },
+            upload = { client.submit(com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this@LocationSamplingService), equipCode, BuildConfig.VERSION_NAME, it) },
         )
     }
 

@@ -17,6 +17,7 @@ import com.fuji.xiaoji.R
 import com.fuji.xiaoji.diagnostics.WsCommandTestActivity
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.websocket.ServerWebSocket
+import com.fuji.xiaoji.websocket.ServerEndpointSettings
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -28,6 +29,10 @@ import timber.log.Timber
 
 /** 连接配置保存后即时生效；业务报文加密沿用独立即时开关。 */
 class ConnectionSettingsActivity : AppHostActivity() {
+    private lateinit var httpUrl: TextInputEditText
+    private lateinit var httpLayout: TextInputLayout
+    private lateinit var loginUser: TextInputEditText
+    private lateinit var loginPassword: TextInputEditText
     private lateinit var url: TextInputEditText
     private lateinit var urlLayout: TextInputLayout
     private lateinit var enabled: SwitchMaterial
@@ -38,11 +43,19 @@ class ConnectionSettingsActivity : AppHostActivity() {
         if (permissionGateBlocked) return
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         showSettingsPage(R.string.settings_connection_title, R.layout.settings_connection)
+        httpUrl = findViewById(R.id.settings_http_url)
+        httpLayout = findViewById(R.id.settings_http_url_layout)
+        loginUser = findViewById(R.id.settings_login_user)
+        loginPassword = findViewById(R.id.settings_login_password)
         url = findViewById(R.id.settings_connection_url)
         urlLayout = findViewById(R.id.settings_connection_url_layout)
         enabled = findViewById(R.id.settings_connection_enabled)
         allowInsecure = findViewById(R.id.settings_connection_allow_insecure)
         if (savedInstanceState == null) {
+            val endpoints = ServerEndpointSettings.values(this)
+            httpUrl.setText(endpoints.httpUrl)
+            loginUser.setText(endpoints.username)
+            loginPassword.setText(endpoints.password)
             val config = ServerWebSocket.configuration(this)
             url.setText(config.url)
             enabled.isChecked = config.enabled
@@ -100,6 +113,10 @@ class ConnectionSettingsActivity : AppHostActivity() {
 
     private fun hasUnsavedChanges(): Boolean {
         val saved = ServerWebSocket.configuration(this)
+        val endpoints = ServerEndpointSettings.values(this)
+        if (httpUrl.text?.toString().orEmpty() != endpoints.httpUrl ||
+            loginUser.text?.toString().orEmpty() != endpoints.username ||
+            loginPassword.text?.toString().orEmpty() != endpoints.password) return true
         return url.text?.toString().orEmpty() != saved.url ||
             enabled.isChecked != saved.enabled || allowInsecure.isChecked != saved.allowInsecure
     }
@@ -120,7 +137,22 @@ class ConnectionSettingsActivity : AppHostActivity() {
             url.requestFocus()
             return
         }
-        ServerWebSocket.save(this, updated)
+        val http = httpUrl.text?.toString().orEmpty().trim()
+        val httpError = ServerEndpointSettings.validateHttp(http)
+        httpLayout.error = httpError
+        if (httpError != null) { httpUrl.requestFocus(); return }
+        val username = loginUser.text?.toString().orEmpty().trim()
+        val password = loginPassword.text?.toString().orEmpty()
+        if (username.isBlank()) { loginUser.error = "请输入用户名"; return }
+        if (password.isBlank()) { loginPassword.error = "请输入密码"; return }
+        try {
+            ServerEndpointSettings.save(this, ServerEndpointSettings.Values(http, username, password))
+            ServerWebSocket.save(this, updated)
+            ServerWebSocket.reconnect(this)
+        } catch (e: Exception) {
+            Toast.makeText(this, "保存失败，请检查配置和设备安全设置", Toast.LENGTH_LONG).show()
+            return
+        }
         Toast.makeText(this, R.string.settings_connection_saved, Toast.LENGTH_SHORT).show()
     }
 }

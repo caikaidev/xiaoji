@@ -23,4 +23,10 @@
     <string name="foundation_checklist_ready">准备完成，可以继续</string>
     <string name="foundation_checklist_checkmark">✓</string>
     <string name="foundation_checklist_step">%1$02d</string>
+    <string name="foundation_checklist_continue_pending">继续进入主页</string>
+    <string name="foundation_checklist_pending_title">部分设置尚未确认</string>
+    <string name="foundation_checklist_pending_message">以下设置无法自动核验，且尚未手动确认：\n\n%1$s\n\n可以先进入主页，稍后在设置页处理。未开启这些设置可能影响后台运行、自启动或锁屏唤醒。</string>
+    <string name="foundation_checklist_back_to_settings">返回设置</string>
+    <string name="foundation_checklist_defer_continue">稍后设置，继续进入</string>
+    <string name="foundation_checklist_deferred">已选择稍后设置 · 系统无法核验</string>
 </resources>

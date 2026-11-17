@@ -161,6 +161,7 @@ class SettingsActivity : AppHostActivity() {
             val state = when (PermissionChecklist.state(this, item)) {
                 ChecklistState.GRANTED -> "已检测通过"
                 ChecklistState.CONFIRMED -> "已手动确认，系统无法核验"
+                ChecklistState.DEFERRED -> "已选择稍后设置，系统无法核验"
                 ChecklistState.NOT_APPLICABLE -> "无需申请"
                 ChecklistState.DENIED -> "未开启"
                 ChecklistState.UNKNOWN -> "待手动确认"

@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_home_title">首页设置</string>
-    <string name="settings_home_url_hint">https://example.com/</string>
+    <string name="settings_home_url_hint">http:// 或 https://</string>
     <string name="settings_home_save">保存</string>
     <string name="settings_home_unsaved_title">尚未保存</string>
     <string name="settings_home_unsaved_message">首页地址已修改，是否放弃本次更改？</string>
     <string name="settings_home_keep_editing">继续编辑</string>
     <string name="settings_home_discard">放弃更改</string>
 </resources>
+

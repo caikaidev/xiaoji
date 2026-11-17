@@ -70,7 +70,8 @@ class MainActivity : AppHostActivity() {
         webDisposed = false
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.home_native_settings).apply {
-            visibility = if (page.bridgeEnabled) View.GONE else View.VISIBLE
+            // 设置入口始终由原生提供，旧 WebView 脚本异常时仍能修改首页配置。
+            visibility = View.VISIBLE
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
         findViewById<View>(R.id.home_manual_wake).setOnClickListener {
@@ -108,7 +109,8 @@ class MainActivity : AppHostActivity() {
             allowFileAccessFromFileURLs = false
             @Suppress("DEPRECATION")
             allowUniversalAccessFromFileURLs = false
-            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mixedContentMode = if (page.bridgeEnabled) android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                else android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(true)
             // 本地模式完全禁止网络回退，所有内容必须由 AssetLoader 提供。
@@ -151,7 +153,7 @@ class MainActivity : AppHostActivity() {
             },
         )
         if (HomePageSettings.url(this).isNotBlank() && page.bridgeEnabled) {
-            Timber.w("首页远程 URL 未通过 HTTPS 域名白名单校验，使用本地 Mock")
+            Timber.w("首页远程 URL 未通过 HTTP/HTTPS 地址校验，使用本地 Mock")
         }
         val webState = savedInstanceState?.takeIf { it.getString(STATE_SOURCE) == page.entryUrl }
             ?.getBundle(STATE_WEB)
@@ -259,4 +261,5 @@ class MainActivity : AppHostActivity() {
         private const val STATE_SOURCE = "home.source"
     }
 }
+
 

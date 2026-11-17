@@ -64,14 +64,15 @@ function renderConnection(state) {
         ['报文模式', state.packetMode], ['请求关联', state.requestCorrelation ? '已启用' : '未启用'], ['执行回执', state.commandAck ? '已启用' : '未启用'], ['WS 地址', state.url], ['设备 code', state.equipCode], ['版本', state.version],
         ['连接编号', state.connectionId], ['重试次数', state.retryAttempt],
         ['重试等待', state.retryDelayMillis + ' ms'], ['问题分类', state.problem],
-        ['HTTP 状态', state.httpCode ?? '—'], ['真实收包数', state.receivedMessages],
+        ['HTTP 状态', state.httpCode == null ? '—' : state.httpCode], ['真实收包数', state.receivedMessages],
         ['最近收包', state.lastMessageAtMillis ? new Date(state.lastMessageAtMillis).toLocaleTimeString() : '暂无']
     ];
     const details = document.getElementById('ws-details');
-    details.replaceChildren();
+    details.textContent = '';
     rows.forEach(([label, value]) => {
         const dt = document.createElement('dt'), dd = document.createElement('dd');
-        dt.textContent = label; dd.textContent = String(value); details.append(dt, dd);
+        dt.textContent = label; dd.textContent = String(value);
+        details.appendChild(dt); details.appendChild(dd);
     });
     (state.commandHistory || []).forEach(recordDownlink);
     document.getElementById('request-events').textContent = (state.requestHistory || []).slice().reverse().map(item =>
@@ -113,3 +114,4 @@ window.XiaojiBridge.ready().then(async () => {
 }).catch(error => {
     document.getElementById('ws-summary').textContent = '诊断不可用：' + error.message + '；请在 App 内置页面中打开';
 });
+

@@ -16,6 +16,7 @@
         <p>查看连接、指令记录和设备状态。</p>
         <button id="open-settings" type="button">打开设置</button>
         <button id="ping-h5" type="button">检查页面通信</button>
+        <p id="status" role="status" aria-live="polite">正在连接…</p>
         <section aria-labelledby="connection-title">
             <h2 id="connection-title">连接状态</h2>
             <p id="ws-summary" role="status" aria-live="polite">等待原生连接状态…</p>
@@ -42,7 +43,6 @@
             <button id="camera-demo" type="button">打开、切换并自动关闭</button>
             <button id="camera-state" type="button">读取预览状态</button>
         </div>
-        <p id="status" role="status" aria-live="polite">正在连接…</p>
         <p class="hint">已打开设置：<strong id="open-count">0</strong></p>
         <h2>语音交互</h2>
         <p id="voice-state" role="status">等待语音唤醒</p>

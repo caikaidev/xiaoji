@@ -90,6 +90,9 @@ class MainActivity : AppHostActivity() {
         }
         ViewCompat.requestApplyInsets(root)
         webView = findViewById(R.id.home_web_view)
+        val provider = WebView.getCurrentWebViewPackage()
+        Timber.i("H5 WebView provider=%s version=%s sdk=%d local=%s",
+            provider?.packageName, provider?.versionName, android.os.Build.VERSION.SDK_INT, page.bridgeEnabled)
         val currentWebView = webView
         val errorPanel = findViewById<View>(R.id.home_load_error)
         val errorText = findViewById<TextView>(R.id.home_load_error_text)

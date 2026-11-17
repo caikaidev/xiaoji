@@ -1,0 +1,5 @@
+<resources>
+    <string name="diagnostics_page_title">诊断与日志</string>
+    <string name="diagnostics_command_test_title">指令联调</string>
+    <string name="diagnostics_command_test_hint">发送测试指令并查看服务器下发记录，需要先完成权限设置。</string>
+</resources>

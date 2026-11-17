@@ -1,5 +1,6 @@
 package com.fuji.xiaoji.diagnostics
 
+import android.content.Intent
 import android.os.Bundle
 import android.widget.TextView
 import android.widget.Toast
@@ -13,6 +14,7 @@ import com.fuji.xiaoji.phone.CellularCallSettings
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.assistant.CommandCatalog
+import com.fuji.xiaoji.settings.showSettingsPage
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -28,8 +30,7 @@ class DiagnosticsActivity : AppCompatActivity() {
     private lateinit var status: TextView
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_diagnostics)
-        findViewById<MaterialButton>(R.id.diagnostics_back).setOnClickListener { finish() }
+        showSettingsPage(R.string.diagnostics_page_title, R.layout.activity_diagnostics)
         status = findViewById(R.id.diagnostics_status)
         findViewById<SwitchMaterial>(R.id.diagnostics_call_auto_voice).apply {
             isChecked = CellularCallSettings.autoVoiceAnswer(this@DiagnosticsActivity)
@@ -47,6 +48,9 @@ class DiagnosticsActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.open_web_test).setOnClickListener {
             val page = CommandCatalog.DEFAULT.webPages.first()
             WebActivity.start(this, page.url, page.name)
+        }
+        findViewById<MaterialButton>(R.id.diagnostics_command_test).setOnClickListener {
+            startActivity(Intent(this, WsCommandTestActivity::class.java))
         }
         findViewById<MaterialButton>(R.id.diagnostics_refresh).setOnClickListener { refresh() }
         val export = findViewById<MaterialButton>(R.id.diagnostics_export)
@@ -78,6 +82,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         refresh()
         val ready = StartupPermissions.ready(this)
         findViewById<MaterialButton>(R.id.open_web_test).isEnabled = ready
+        findViewById<MaterialButton>(R.id.diagnostics_command_test).isEnabled = ready
     }
 
     private fun refresh() {
@@ -97,5 +102,6 @@ class DiagnosticsActivity : AppCompatActivity() {
 
     private fun Sequence<String>.takeLastLines(count: Int): String = toList().takeLast(count).joinToString("\n")
 }
+
 
 

@@ -4,6 +4,11 @@
     <string name="foundation_checklist_start">完成并继续</string>
     <string name="foundation_checklist_diagnostics">诊断与日志</string>
     <string name="foundation_checklist_exit">退出</string>
+    <string name="foundation_checklist_back">返回</string>
+    <string name="foundation_checklist_done">完成</string>
+    <string name="foundation_checklist_settings_heading">管理应用权限</string>
+    <string name="foundation_checklist_settings_intro">可随时查看或调整权限。系统无法核验的项目可在确认设置后手动标记；已选择稍后设置的项目也可继续补充。</string>
+    <string name="foundation_checklist_settings_ready">必需设置已处理，可按需调整</string>
     <string name="foundation_checklist_required">必需权限</string>
     <string name="foundation_checklist_optional">可选权限</string>
     <string name="foundation_checklist_granted">已检测通过</string>
@@ -30,3 +35,4 @@
     <string name="foundation_checklist_defer_continue">稍后设置，继续进入</string>
     <string name="foundation_checklist_deferred">已选择稍后设置 · 系统无法核验</string>
 </resources>
+

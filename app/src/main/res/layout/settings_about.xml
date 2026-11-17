@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+
+        <TextView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:gravity="center"
+            android:text="@string/app_name" android:textAppearance="?attr/textAppearanceHeadline4" />
+        <TextView android:id="@+id/settings_about_version" style="@style/SettingsBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/check_update"
+            style="@style/SettingsPrimaryButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:text="@string/action_check_update" />
+        <TextView style="@style/SettingsSectionTitle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/app_build_info_title" />
+        <TextView android:id="@+id/app_build_info" style="@style/SettingsBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textIsSelectable="true" />
+    </LinearLayout>
+</ScrollView>

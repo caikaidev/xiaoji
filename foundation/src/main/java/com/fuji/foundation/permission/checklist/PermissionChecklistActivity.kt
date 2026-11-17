@@ -76,7 +76,7 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
         continueButton.setOnClickListener {
             // 点击时重新查询，不相信界面缓存或首次引导完成标志。
             refreshChecklist()
-            if (PermissionChecklist.ready(this, requirements)) onRequirementsComplete()
+            continueOrConfirm()
         }
         findViewById<Button>(R.id.foundation_checklist_diagnostics).setOnClickListener { openDiagnostics() }
         findViewById<Button>(R.id.foundation_checklist_exit).setOnClickListener { finishAffinity() }
@@ -102,9 +102,46 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
             requirements[it].required to states[it]
         })
         overview.update(completed, required.size, ready)
-        continueButton.isEnabled = ready
-        continueButton.text = if (ready) getString(R.string.foundation_checklist_start)
-            else getString(R.string.foundation_checklist_remaining, required.size - completed)
+        val canOffer = ChecklistPolicy.canOfferContinue(requirements.indices.map {
+            requirements[it].required to states[it]
+        })
+        continueButton.isEnabled = canOffer
+        continueButton.text = when {
+            ready -> getString(R.string.foundation_checklist_start)
+            canOffer -> getString(R.string.foundation_checklist_continue_pending)
+            else -> getString(R.string.foundation_checklist_remaining,
+                required.count { states[it] == ChecklistState.DENIED })
+        }
+    }
+
+    private fun continueOrConfirm() {
+        val states = requirements.map { PermissionChecklist.state(this, it) }
+        if (!ChecklistPolicy.canOfferContinue(requirements.indices.map {
+                requirements[it].required to states[it]
+            })) {
+            refreshChecklist()
+            return
+        }
+        val pending = requirements.filterIndexed { index, item ->
+            item.required && states[index] == ChecklistState.UNKNOWN
+        }
+        if (pending.isEmpty()) {
+            onRequirementsComplete()
+            return
+        }
+        dialog?.dismiss()
+        dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.foundation_checklist_pending_title)
+            .setMessage(getString(R.string.foundation_checklist_pending_message,
+                pending.joinToString("\n") { "• ${it.title}" }))
+            .setNegativeButton(R.string.foundation_checklist_back_to_settings, null)
+            .setPositiveButton(R.string.foundation_checklist_defer_continue) { _, _ ->
+                // 只处理本次弹窗列出的项目；状态变化或新出现的未知项目需重新核验。
+                pending.forEach { PermissionChecklist.defer(this, it) }
+                refreshChecklist()
+                if (PermissionChecklist.ready(this, requirements)) onRequirementsComplete()
+                else continueOrConfirm()
+            }.show()
     }
 
     private fun request(item: PermissionRequirement) {
@@ -129,7 +166,7 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
     }
 
     private fun confirm(item: PermissionRequirement) {
-        if (PermissionChecklist.state(this, item) != ChecklistState.UNKNOWN) return
+        if (PermissionChecklist.state(this, item) !in setOf(ChecklistState.UNKNOWN, ChecklistState.DEFERRED)) return
         dialog?.dismiss()
         dialog = AlertDialog.Builder(this)
             .setTitle(item.title)
@@ -137,7 +174,7 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
             .setNegativeButton(R.string.foundation_checklist_cancel, null)
             .setPositiveButton(R.string.foundation_checklist_confirm) { _, _ ->
                 // 私有接口可能在设置返回后恢复；明确拒绝时不允许人工覆盖。
-                if (PermissionChecklist.state(this, item) == ChecklistState.UNKNOWN) {
+                if (PermissionChecklist.state(this, item) in setOf(ChecklistState.UNKNOWN, ChecklistState.DEFERRED)) {
                     PermissionChecklist.confirm(this, item, true)
                 }
                 refreshChecklist()
@@ -187,6 +224,7 @@ private class RequirementAdapter(
         holder.state.setText(when (state) {
             ChecklistState.GRANTED -> R.string.foundation_checklist_granted
             ChecklistState.CONFIRMED -> R.string.foundation_checklist_confirmed
+            ChecklistState.DEFERRED -> R.string.foundation_checklist_deferred
             ChecklistState.NOT_APPLICABLE -> R.string.foundation_checklist_not_applicable
             ChecklistState.DENIED -> R.string.foundation_checklist_denied
             ChecklistState.UNKNOWN -> R.string.foundation_checklist_unknown
@@ -195,7 +233,7 @@ private class RequirementAdapter(
         val (foreground, soft, border) = when (state) {
             ChecklistState.GRANTED -> Triple(R.color.foundation_checklist_success,
                 R.color.foundation_checklist_success_soft, R.color.foundation_checklist_success_border)
-            ChecklistState.CONFIRMED, ChecklistState.UNKNOWN -> Triple(R.color.foundation_checklist_manual,
+            ChecklistState.CONFIRMED, ChecklistState.UNKNOWN, ChecklistState.DEFERRED -> Triple(R.color.foundation_checklist_manual,
                 R.color.foundation_checklist_manual_soft, R.color.foundation_checklist_manual_border)
             ChecklistState.NOT_APPLICABLE -> Triple(R.color.foundation_checklist_muted,
                 R.color.foundation_checklist_background, R.color.foundation_checklist_border)
@@ -214,7 +252,7 @@ private class RequirementAdapter(
         holder.action.setText(if (state.complete) R.string.foundation_checklist_settings else R.string.foundation_checklist_open)
         holder.action.setOnClickListener { request(item) }
         // 无法核验时始终提供人工确认入口，避免设置页打不开或用户自行设置后无法继续。
-        holder.confirm.visibility = if (state == ChecklistState.UNKNOWN) View.VISIBLE else View.GONE
+        holder.confirm.visibility = if (state in setOf(ChecklistState.UNKNOWN, ChecklistState.DEFERRED)) View.VISIBLE else View.GONE
         holder.confirm.setOnClickListener { confirm(item) }
         if (pendingAnimations.remove(item.id)) {
             holder.marker.alpha = 0f

@@ -66,11 +66,13 @@ object PermissionChecklist {
             PermissionState.GRANTED -> ChecklistState.GRANTED
             PermissionState.DENIED -> {
                 // 曾经确认过，也不能覆盖后续检测到的拒绝。
-                if (prefs(context).getBoolean("confirmed_${item.id}", false)) confirm(context, item, false)
+                confirm(context, item, false)
                 ChecklistState.DENIED
             }
             PermissionState.UNKNOWN -> if (prefs(context).getBoolean("confirmed_${item.id}", false))
-                ChecklistState.CONFIRMED else ChecklistState.UNKNOWN
+                ChecklistState.CONFIRMED
+                else if (prefs(context).getBoolean("deferred_${item.id}", false)) ChecklistState.DEFERRED
+                else ChecklistState.UNKNOWN
         }
     }
 
@@ -78,7 +80,15 @@ object PermissionChecklist {
         ChecklistPolicy.canContinue(items.map { it.required to state(context, it) })
 
     fun confirm(context: Context, item: PermissionRequirement, confirmed: Boolean) {
-        prefs(context).edit().putBoolean("confirmed_${item.id}", confirmed).apply()
+        prefs(context).edit().putBoolean("confirmed_${item.id}", confirmed)
+            .remove("deferred_${item.id}").apply()
+    }
+
+    /** 只记录用户选择稍后设置，绝不冒充已完成授权。 */
+    fun defer(context: Context, item: PermissionRequirement) {
+        if (state(context, item) == ChecklistState.UNKNOWN) {
+            prefs(context).edit().putBoolean("deferred_${item.id}", true).apply()
+        }
     }
 
     fun wasAsked(context: Context, permission: String): Boolean = prefs(context).getBoolean("asked_$permission", false)

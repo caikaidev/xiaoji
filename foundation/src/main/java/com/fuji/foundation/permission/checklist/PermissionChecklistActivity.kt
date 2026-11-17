@@ -38,7 +38,6 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
     private lateinit var adapter: RequirementAdapter
     private val overview = OverviewAdapter()
     private lateinit var continueButton: Button
-    private val visited = mutableSetOf<String>()
     private var dialog: AlertDialog? = null
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refreshChecklist()
@@ -47,7 +46,6 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PermissionChecklist.validate(requirements)
-        visited.addAll(savedInstanceState?.getStringArrayList("checklist.visited").orEmpty())
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.foundation_activity_permission_checklist)
         val root = findViewById<View>(R.id.foundation_checklist_root)
@@ -89,11 +87,6 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
         refreshChecklist()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putStringArrayList("checklist.visited", ArrayList(visited))
-        super.onSaveInstanceState(outState)
-    }
-
     override fun onDestroy() {
         dialog?.dismiss()
         super.onDestroy()
@@ -102,7 +95,7 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
     private fun refreshChecklist() {
         if (!::adapter.isInitialized) return
         val states = requirements.map { PermissionChecklist.state(this, it) }
-        adapter.update(states, visited)
+        adapter.update(states)
         val required = requirements.indices.filter { requirements[it].required }
         val completed = required.count { states[it].complete }
         val ready = ChecklistPolicy.canContinue(requirements.indices.map {
@@ -131,13 +124,12 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
                 true
             }.getOrDefault(false)
         }
-        if (opened) visited.add(item.id)
-        else Toast.makeText(this, R.string.foundation_checklist_open_failed, Toast.LENGTH_LONG).show()
+        if (!opened) Toast.makeText(this, R.string.foundation_checklist_open_failed, Toast.LENGTH_LONG).show()
         refreshChecklist()
     }
 
     private fun confirm(item: PermissionRequirement) {
-        if (item.id !in visited || PermissionChecklist.state(this, item) != ChecklistState.UNKNOWN) return
+        if (PermissionChecklist.state(this, item) != ChecklistState.UNKNOWN) return
         dialog?.dismiss()
         dialog = AlertDialog.Builder(this)
             .setTitle(item.title)
@@ -159,12 +151,10 @@ private class RequirementAdapter(
     private val confirm: (PermissionRequirement) -> Unit,
 ) : RecyclerView.Adapter<RequirementAdapter.Holder>() {
     private var states: List<ChecklistState> = emptyList()
-    private var visited: Set<String> = emptySet()
     private val pendingAnimations = mutableSetOf<String>()
 
-    fun update(newStates: List<ChecklistState>, newVisited: Set<String>) {
+    fun update(newStates: List<ChecklistState>) {
         val oldStates = states
-        val oldVisited = visited
         items.indices.forEach { index ->
             if (oldStates.getOrNull(index)?.complete == false &&
                 newStates[index] in setOf(ChecklistState.GRANTED, ChecklistState.CONFIRMED)) {
@@ -173,10 +163,8 @@ private class RequirementAdapter(
             if (!newStates[index].complete) pendingAnimations.remove(items[index].id)
         }
         states = newStates
-        visited = newVisited.toSet()
         items.indices.forEach { index ->
-            if (oldStates.getOrNull(index) != newStates[index] ||
-                (items[index].id in oldVisited) != (items[index].id in visited)) notifyItemChanged(index)
+            if (oldStates.getOrNull(index) != newStates[index]) notifyItemChanged(index)
         }
     }
 
@@ -225,7 +213,8 @@ private class RequirementAdapter(
         holder.action.visibility = if (state == ChecklistState.NOT_APPLICABLE) View.GONE else View.VISIBLE
         holder.action.setText(if (state.complete) R.string.foundation_checklist_settings else R.string.foundation_checklist_open)
         holder.action.setOnClickListener { request(item) }
-        holder.confirm.visibility = if (state == ChecklistState.UNKNOWN && item.id in visited) View.VISIBLE else View.GONE
+        // 无法核验时始终提供人工确认入口，避免设置页打不开或用户自行设置后无法继续。
+        holder.confirm.visibility = if (state == ChecklistState.UNKNOWN) View.VISIBLE else View.GONE
         holder.confirm.setOnClickListener { confirm(item) }
         if (pendingAnimations.remove(item.id)) {
             holder.marker.alpha = 0f

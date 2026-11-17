@@ -66,6 +66,18 @@
         handlers.set(method, handler);
         return () => handlers.delete(method);
     }
+    // 会话拒绝可能来自新原生会话，不能先按旧 sessionId 丢弃。
+    // 不采用回包中的新会话，下一次操作仍须完整握手；不重放业务请求。
+    function invalidateSession(code) {
+        sessionId = null; readyPromise = null; lastNative = 0;
+        for (const p of pending.values()) {
+            global.clearTimeout(p.timer);
+            p.reject(failure(code, '页面会话已失效，请再次点击重试'));
+        }
+        pending.clear();
+        for (const entry of replies.values()) global.clearTimeout(entry.timer);
+        replies.clear();
+    }
     function dispose() {
         sessionId = null; readyPromise = null;
         for (const p of pending.values()) { global.clearTimeout(p.timer); p.reject(failure('PAGE_UNLOADED', '页面已离开')); }
@@ -79,9 +91,18 @@
             const p = pending.get(msg.id);
             if (!p || typeof msg.ok !== 'boolean') return;
             const handshake = p.method === 'bridge.ready';
-            if (!handshake && msg.sessionId !== sessionId) return;
             if (msg.ok && (!msg.result || typeof msg.result !== 'object')) return;
             if (!msg.ok && (!msg.error || typeof msg.error.code !== 'string')) return;
+            if (!handshake && !msg.ok &&
+                (msg.error.code === 'SESSION_EXPIRED' || msg.error.code === 'NOT_READY')) {
+                trace('invalidate_session', msg);
+                invalidateSession(msg.error.code);
+                return;
+            }
+            if (!handshake && msg.sessionId !== sessionId) {
+                trace('drop_stale_response', msg);
+                return;
+            }
             if (handshake && msg.ok) {
                 if (msg.result.sessionId !== msg.sessionId || msg.result.protocolVersion !== 1) return;
                 sessionId = msg.sessionId; lastNative = 0; replies.clear();

@@ -91,3 +91,35 @@ test('mock observes voice state without requesting or executing decisions', asyn
  assert.deepEqual(calls, ['debug.getState']);
 });
 
+
+test('session rejection from new native session fails promptly and next click handshakes', async () => {
+ for (const code of ['SESSION_EXPIRED', 'NOT_READY']) {
+  const f=fixture();await f.ready();
+  const first=f.api.call('settings.open');const second=f.api.call('camera.open');
+  const rejectedFirst=assert.rejects(first,e=>e.code===code);
+  const rejectedSecond=assert.rejects(second,e=>e.code===code);
+  await flush();
+  const oldId=f.sent.at(-2).id;
+  f.response(oldId,null,{sessionId:'session-b',ok:false,error:{code,message:'重新握手'}});
+  await Promise.all([rejectedFirst,rejectedSecond]);
+  assert.equal(f.timers.size,0);
+  assert.equal(f.sent.length,3); // 不自动重放业务调用。
+  const next=f.api.call('settings.open');await flush();
+  assert.equal(f.sent.at(-1).method,'bridge.ready');
+  f.response(f.sent.at(-1).id,{sessionId:'session-b',protocolVersion:1},{sessionId:'session-b'});
+  await flush();
+  assert.equal(f.sent.at(-1).method,'settings.open');
+  assert.equal(f.sent.at(-1).sessionId,'session-b');
+  f.response(f.sent.at(-1).id,{accepted:true},{sessionId:'session-b'});
+  assert.equal((await next).accepted,true);
+  assert.equal(f.timers.size,0);
+ }
+});
+
+test('unmatched session error cannot invalidate an established session', async () => {
+ const f=fixture();await f.ready();
+ f.response('h5:999',null,{sessionId:'other',ok:false,error:{code:'SESSION_EXPIRED'}});
+ const p=f.api.call('settings.open');await flush();
+ assert.equal(f.sent.at(-1).method,'settings.open');
+ f.response(f.sent.at(-1).id,{accepted:true});await p;
+});

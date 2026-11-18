@@ -6,7 +6,21 @@
     const pending = new Map(), listeners = new Map(), handlers = new Map(), replies = new Map();
     let sessionId = null, sequence = 0, lastNative = 0, readyPromise = null;
     const failure = (code, message) => Object.assign(new Error(message), {code});
+    function trace(stage, msg) {
+        if (global.console && global.console.info) global.console.info('H5Bridge ' + JSON.stringify({
+            stage: stage, id: msg.id, type: msg.type, method: msg.method,
+            ok: msg.ok, code: msg.error && msg.error.code
+        }));
+    }
+    global.addEventListener('error', function (event) {
+        if (global.console) global.console.error('H5 script error: ' + event.message);
+    });
+    global.addEventListener('unhandledrejection', function (event) {
+        if (global.console) global.console.error('H5 unhandled rejection: ' +
+            (event.reason && (event.reason.code || event.reason.name) || 'unknown'));
+    });
     function post(message) {
+        trace('post', message);
         const raw = JSON.stringify(message);
         if (raw.length > MAX_SIZE) throw failure('PAYLOAD_TOO_LARGE', '消息超出长度限制');
         if (!global.XiaojiNative || typeof global.XiaojiNative.postMessage !== 'function') {
@@ -23,6 +37,7 @@
         return new Promise((resolve, reject) => {
             const timer = global.setTimeout(() => {
                 pending.delete(id);
+                trace('timeout', {id: id, method: method});
                 reject(failure('TIMEOUT', method + ' 回复超时；不自动重试有副作用的操作'));
             }, Math.max(100, Math.min(timeoutMs || 5000, 30000)));
             pending.set(id, {resolve, reject, timer, method});
@@ -51,6 +66,18 @@
         handlers.set(method, handler);
         return () => handlers.delete(method);
     }
+    // 会话拒绝可能来自新原生会话，不能先按旧 sessionId 丢弃。
+    // 不采用回包中的新会话，下一次操作仍须完整握手；不重放业务请求。
+    function invalidateSession(code) {
+        sessionId = null; readyPromise = null; lastNative = 0;
+        for (const p of pending.values()) {
+            global.clearTimeout(p.timer);
+            p.reject(failure(code, '页面会话已失效，请再次点击重试'));
+        }
+        pending.clear();
+        for (const entry of replies.values()) global.clearTimeout(entry.timer);
+        replies.clear();
+    }
     function dispose() {
         sessionId = null; readyPromise = null;
         for (const p of pending.values()) { global.clearTimeout(p.timer); p.reject(failure('PAGE_UNLOADED', '页面已离开')); }
@@ -58,14 +85,24 @@
         pending.clear(); replies.clear(); listeners.clear();
     }
     function receive(msg) {
+        if (msg && msg.type !== 'event') trace('receive', msg);
         if (!msg || msg.v !== 1 || typeof msg.sessionId !== 'string') return;
         if (msg.type === 'response') {
             const p = pending.get(msg.id);
             if (!p || typeof msg.ok !== 'boolean') return;
             const handshake = p.method === 'bridge.ready';
-            if (!handshake && msg.sessionId !== sessionId) return;
             if (msg.ok && (!msg.result || typeof msg.result !== 'object')) return;
             if (!msg.ok && (!msg.error || typeof msg.error.code !== 'string')) return;
+            if (!handshake && !msg.ok &&
+                (msg.error.code === 'SESSION_EXPIRED' || msg.error.code === 'NOT_READY')) {
+                trace('invalidate_session', msg);
+                invalidateSession(msg.error.code);
+                return;
+            }
+            if (!handshake && msg.sessionId !== sessionId) {
+                trace('drop_stale_response', msg);
+                return;
+            }
             if (handshake && msg.ok) {
                 if (msg.result.sessionId !== msg.sessionId || msg.result.protocolVersion !== 1) return;
                 sessionId = msg.sessionId; lastNative = 0; replies.clear();

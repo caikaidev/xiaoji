@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 
 /** H5 与原生入口共用设置首页；具体配置和操作由各子页面负责。 */
 class SettingsActivity : AppHostActivity() {
+    private var uploadingLogs = false
     private lateinit var settingsAdapter: SettingsAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,9 +75,37 @@ class SettingsActivity : AppHostActivity() {
                 getString(R.string.settings_camera_summary), R.drawable.ic_settings_camera),
             SettingsRow.Entry(SettingsDestination.DIAGNOSTICS, R.string.settings_diagnostics_title,
                 getString(R.string.settings_diagnostics_summary), R.drawable.ic_settings_diagnostics),
+            SettingsRow.Entry(SettingsDestination.UPLOAD_LOGS, R.string.settings_upload_logs,
+                if (uploadingLogs) "正在打包并上传…" else "上传当前日志到配置的 HTTP 服务器",
+                R.drawable.ic_settings_diagnostics),
             SettingsRow.Entry(SettingsDestination.ABOUT, R.string.settings_about_title,
                 getString(R.string.settings_version_summary, BuildConfig.VERSION_NAME), R.drawable.ic_settings_about),
         ))
+    }
+
+    private fun uploadLogs() {
+        if (uploadingLogs) return
+        uploadingLogs = true
+        refresh()
+        lifecycleScope.launch {
+            try {
+                com.fuji.xiaoji.diagnostics.ManualLogUpload.upload(applicationContext)
+                androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("日志上传成功")
+                    .setMessage("服务器已接收本次日志，可按设备编号和上传时间查询。")
+                    .setPositiveButton("知道了", null).show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("日志上传失败")
+                    .setMessage("请检查 HTTP 服务器地址和网络后重试。错误类型：" + e.javaClass.simpleName)
+                    .setPositiveButton("知道了", null).show()
+            } finally {
+                uploadingLogs = false
+                refresh()
+            }
+        }
     }
 
     private fun permissionSummary(): String {
@@ -95,6 +124,7 @@ class SettingsActivity : AppHostActivity() {
             SettingsDestination.PERMISSIONS -> PermissionSettingsActivity::class.java
             SettingsDestination.DIAGNOSTICS -> DiagnosticsActivity::class.java
             SettingsDestination.ABOUT -> AboutSettingsActivity::class.java
+            SettingsDestination.UPLOAD_LOGS -> { uploadLogs(); return }
             SettingsDestination.CAMERA -> {
                 runCatching { CameraPreviewController.open(this, CameraMode.OVERVIEW) }.onFailure {
                     Toast.makeText(this, R.string.settings_camera_unavailable, Toast.LENGTH_SHORT).show()

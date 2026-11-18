@@ -36,7 +36,16 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     private var openingSettings = false
     private val session = BridgeSession(::send, SystemClock::elapsedRealtime, ::snapshot)
     val transport = HomeBridge(
-        receive = { message -> main.post { if (trusted()) session.receive(message) } },
+        receive = { message -> main.post {
+            val allowed = trusted()
+            val envelope = runCatching { JSONObject(message) }.getOrNull()
+            // 仅记录协议字段，不记录业务参数、令牌和状态数据。
+            timber.log.Timber.i("H5 bridge receive: type=%s id=%s method=%s trusted=%s ready=%s sessionMatch=%s",
+                envelope?.optString("type")?.take(20), envelope?.optString("id")?.take(40),
+                envelope?.optString("method")?.take(80), allowed, session.ready,
+                envelope?.optString("sessionId") == session.sessionId)
+            if (allowed) session.receive(message)
+        } },
         legacyOpenSettings = { main.post { if (trusted()) runCatching { openSettings() } } },
     )
     private val ticker = object : Runnable {
@@ -94,6 +103,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     }
 
     fun pageStarted() {
+        timber.log.Timber.i("H5 bridge pageStarted: reset session")
         session.reset()
     }
     fun visibility(value: Boolean) {
@@ -144,7 +154,18 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         if (!trusted()) return
         // 数据只作为 JSON 字符串传递，不能拼接为可执行代码/回调函数名。
         val payload = JSONObject.quote(message.toString()).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-        web.evaluateJavascript("window.XiaojiBridge && window.XiaojiBridge._receive(JSON.parse($payload));", null)
+        val type = message.optString("type")
+        val id = message.optString("id")
+        web.evaluateJavascript(
+            "(function(){try{if(!window.XiaojiBridge)return 'bridge_missing';" +
+                "window.XiaojiBridge._receive(JSON.parse($payload));return 'delivered';" +
+                "}catch(e){return 'receive_error:'+String(e.name);}})();",
+        ) { result ->
+            if (type != "event" || result != "\"delivered\"") {
+                timber.log.Timber.i("H5 bridge send: type=%s id=%s ok=%s result=%s",
+                    type, id, message.opt("ok"), result)
+            }
+        }
     }
     private fun snapshot() {
         session.event("debug.state", debugState())

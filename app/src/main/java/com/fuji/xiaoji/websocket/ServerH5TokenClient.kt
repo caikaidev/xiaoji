@@ -4,9 +4,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /** H5 参数与 WS 登录凭据分开；只透传 data.user，不记录响应或最终 URL。 */
-internal class ServerH5TokenClient(private val client: OkHttpClient) {
+internal class ServerH5TokenClient(private val client: OkHttpClient = defaultHttpClient) {
     fun fetch(baseUrl: String, equipCode: String, version: String): Map<String, String> {
         val codec = ServerPacketCodec.http()
         val body = JSONObject().put("type", "app").put("equipCode", equipCode)
@@ -19,7 +20,19 @@ internal class ServerH5TokenClient(private val client: OkHttpClient) {
         }
     }
 
+    fun fetchHomeUrl(homeUrl: String, baseUrl: String, equipCode: String, version: String): String {
+        require(equipCode.isNotBlank()) { "无法获取设备标识" }
+        val token = fetch(baseUrl, equipCode, version)["token"]
+        check(!token.isNullOrBlank()) { "H5 参数响应缺少 token" }
+        return appendToUrl(homeUrl, mapOf("token" to token, "equipCode" to equipCode))
+    }
+
     companion object {
+        private val defaultHttpClient = OkHttpClient.Builder()
+            .followRedirects(false)
+            .callTimeout(10, TimeUnit.SECONDS)
+            .build()
+
         fun parse(text: String): Map<String, String> {
             val result = JSONObject(text)
             check((result.opt("code") as? Number)?.toDouble() == 0.0) { "H5 参数请求被拒绝" }

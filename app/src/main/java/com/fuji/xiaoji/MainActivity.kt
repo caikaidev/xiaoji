@@ -3,6 +3,7 @@ package com.fuji.xiaoji
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -12,8 +13,11 @@ import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.ui.VoicePanelBinder
 import androidx.core.view.ViewCompat
@@ -25,6 +29,8 @@ import com.fuji.xiaoji.web.bridge.HomeBridgeHost
 import com.fuji.xiaoji.web.HomePagePolicy
 import com.fuji.xiaoji.web.HomePageSettings
 import com.fuji.xiaoji.web.HomeWebViewClient
+import com.fuji.xiaoji.websocket.ServerEndpointSettings
+import com.fuji.xiaoji.websocket.ServerH5TokenClient
 import timber.log.Timber
 
 /** 启动页仅承载 H5；原生控制入口由本地页面的最小 Bridge 打开。 */
@@ -34,6 +40,9 @@ class MainActivity : AppHostActivity() {
     private var bridgeHost: HomeBridgeHost? = null
     private var webDisposed = false
     private var rendererRecoveries = 0
+    private val homeTokenClient by lazy { ServerH5TokenClient() }
+    private var homeTokenBaseUrl: String? = null
+    private var homeLoadJob: Job? = null
     private var voicePanelJob: Job? = null
     private var voicePanelBackCallback: OnBackPressedCallback? = null
 
@@ -67,6 +76,9 @@ class MainActivity : AppHostActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun createHomeWebView(savedInstanceState: Bundle?) {
         page = HomePageSettings.page(this)
+        val entryUrl = page.entryUrl
+        val tokenBaseUrl = if (page.bridgeEnabled) null else ServerEndpointSettings.httpUrl(this)
+        homeTokenBaseUrl = tokenBaseUrl
         webDisposed = false
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.home_native_settings).apply {
@@ -105,12 +117,39 @@ class MainActivity : AppHostActivity() {
             }
         }
         val currentWebView = webView
+        val loading = findViewById<View>(R.id.home_loading)
         val errorPanel = findViewById<View>(R.id.home_load_error)
         val errorText = findViewById<TextView>(R.id.home_load_error_text)
-        findViewById<View>(R.id.home_load_retry).setOnClickListener {
+        fun loadEntry() {
+            if (homeLoadJob?.isActive == true) return
             errorPanel.visibility = View.GONE
-            currentWebView.loadUrl(page.entryUrl)
+            if (tokenBaseUrl == null) {
+                currentWebView.loadUrl(entryUrl)
+                return
+            }
+            loading.visibility = View.VISIBLE
+            homeLoadJob = lifecycleScope.launch {
+                try {
+                    val url = runInterruptible(Dispatchers.IO) {
+                        val equipCode = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+                        homeTokenClient.fetchHomeUrl(entryUrl, tokenBaseUrl, equipCode, BuildConfig.VERSION_NAME)
+                    }
+                    if (webView === currentWebView && !webDisposed && !isFinishing &&
+                        entryUrl == HomePageSettings.page(this@MainActivity).entryUrl &&
+                        tokenBaseUrl == ServerEndpointSettings.httpUrl(this@MainActivity)
+                    ) currentWebView.loadUrl(url)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Timber.w("首页登录参数获取失败：类型=%s", error.javaClass.simpleName)
+                    errorText.setText(R.string.home_token_load_failed)
+                    errorPanel.visibility = View.VISIBLE
+                } finally {
+                    loading.visibility = View.GONE
+                }
+            }
         }
+        findViewById<View>(R.id.home_load_retry).setOnClickListener { loadEntry() }
         findViewById<View>(R.id.home_load_settings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -169,10 +208,10 @@ class MainActivity : AppHostActivity() {
         if (HomePageSettings.url(this).isNotBlank() && page.bridgeEnabled) {
             Timber.w("首页远程 URL 未通过 HTTP/HTTPS 地址校验，使用本地 Mock")
         }
-        val webState = savedInstanceState?.takeIf { it.getString(STATE_SOURCE) == page.entryUrl }
+        val webState = savedInstanceState?.takeIf { page.bridgeEnabled && it.getString(STATE_SOURCE) == entryUrl }
             ?.getBundle(STATE_WEB)
         if (webState == null || webView.restoreState(webState) == null) {
-            webView.loadUrl(page.entryUrl)
+            loadEntry()
         }
         bindVoicePanel(root)
     }
@@ -227,8 +266,10 @@ class MainActivity : AppHostActivity() {
     override fun onResume() {
         super.onResume()
         if (permissionGateBlocked || !::webView.isInitialized) return
-        if (page.entryUrl != HomePageSettings.page(this).entryUrl) {
-            // 只在地址变化时重建 WebView，避免继承旧页面 Bridge、历史和网络策略。
+        if (page.entryUrl != HomePageSettings.page(this).entryUrl ||
+            homeTokenBaseUrl?.let { it != ServerEndpointSettings.httpUrl(this) } == true
+        ) {
+            // 地址变化时重新加载，避免继续使用旧页面的 Bridge、历史或登录参数。
             disposeWebView()
             rendererRecoveries = 0
             createHomeWebView(null)
@@ -245,8 +286,11 @@ class MainActivity : AppHostActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("home.rendererRecoveries", rendererRecoveries)
-        if (::page.isInitialized) outState.putString(STATE_SOURCE, page.entryUrl)
-        if (::webView.isInitialized && !webDisposed) outState.putBundle(STATE_WEB, Bundle().also { webView.saveState(it) })
+        // 远程首页会重新获取登录参数，避免将带 token 的历史写入 Activity 状态。
+        if (::page.isInitialized && page.bridgeEnabled && ::webView.isInitialized && !webDisposed) {
+            outState.putString(STATE_SOURCE, page.entryUrl)
+            outState.putBundle(STATE_WEB, Bundle().also { webView.saveState(it) })
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -258,6 +302,8 @@ class MainActivity : AppHostActivity() {
     private fun disposeWebView() {
         if (webDisposed || !::webView.isInitialized) return
         webDisposed = true
+        homeLoadJob?.cancel()
+        homeLoadJob = null
         // 不调用全局 pauseTimers，也不停止语音服务。
         bridgeHost?.destroy()
         bridgeHost = null

@@ -61,10 +61,7 @@ object ServerWebSocket {
     private var h5TokenJob: Job? = null
     private var h5TokenConnectionId: Long? = null
     private var h5TokenRequest: Deferred<Result<Map<String, String>>>? = null
-    private val h5TokenClient = ServerH5TokenClient(
-        OkHttpClient.Builder().followRedirects(false)
-            .callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build(),
-    )
+    private val h5TokenClient = ServerH5TokenClient()
     private val authRefresh = AuthRefreshPolicy()
     @Volatile private var codec = ServerPacketCodec.webSocket()
     private var activePacketMode = "JSON"
@@ -220,8 +217,7 @@ object ServerWebSocket {
         }
         h5TokenJob = scope.launch {
             state.map { it.status to it.connectionId }.distinctUntilChanged().collect { (status, id) ->
-                if (status == WebSocketStatus.CONNECTED) ensureH5Token(id)
-                else clearH5Token()
+                if (status != WebSocketStatus.CONNECTED || h5TokenConnectionId != id) clearH5Token()
             }
         }
         heartbeatJob = scope.launch {
@@ -260,7 +256,7 @@ object ServerWebSocket {
         applyConfiguration(context)
     }
 
-    /** 主线程访问；建连预取与紧随其后的 H5 指令共用同一个请求。 */
+    /** 主线程访问；同一个连接上的 H5 指令共用第一次获取的参数。 */
     private fun ensureH5Token(connectionId: Long): Deferred<Result<Map<String, String>>> {
         check(running && state.value.status == WebSocketStatus.CONNECTED &&
             state.value.connectionId == connectionId) { "指令连接已失效" }

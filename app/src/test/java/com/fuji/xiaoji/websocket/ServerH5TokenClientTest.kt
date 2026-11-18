@@ -49,6 +49,37 @@ class ServerH5TokenClientTest {
         assertEquals("/route?tab=1", result.fragment)
     }
 
+    @Test fun `配置首页只带当前 token 和发送给接口的设备编号`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"code":0,"data":{"user":{"token":"a+&=?#","equipCode":"other","name":"driver"}}}"""))
+            val url = ServerH5TokenClient(OkHttpClient()).fetchHomeUrl(
+                "http://192.0.2.1:8080/home?source=app&token=old&token=older&equipCode=old#/home",
+                server.url("/").toString(), "设备+1", "1.2.3",
+            ).toHttpUrl()
+            val request = server.takeRequest()
+            assertEquals("/app-api/app/token", request.path)
+            assertEquals("设备+1", JSONObject(request.body.readUtf8()).getString("equipCode"))
+            assertEquals(8080, url.port)
+            assertEquals(setOf("source", "token", "equipCode"), url.queryParameterNames)
+            assertEquals("app", url.queryParameter("source"))
+            assertEquals(listOf("a+&=?#"), url.queryParameterValues("token"))
+            assertEquals(listOf("设备+1"), url.queryParameterValues("equipCode"))
+            assertEquals("/home", url.fragment)
+        }
+    }
+
+    @Test fun `首页登录响应缺少有效 token 时失败`() {
+        MockWebServer().use { server ->
+            val client = ServerH5TokenClient(OkHttpClient())
+            for (user in listOf("{}", """{"token":" "}""", """{"token":null}""")) {
+                server.enqueue(MockResponse().setBody("""{"code":0,"data":{"user":$user}}"""))
+                assertThrows(IllegalStateException::class.java) {
+                    client.fetchHomeUrl("http://192.0.2.1/home", server.url("/").toString(), "device", "1.2.3")
+                }
+            }
+        }
+    }
+
     @Test fun `空字段表不改URL且复合值保留JSON文本`() {
         val url = "https://example.com/page?#/route"
         assertEquals(url, ServerH5TokenClient.appendToUrl(url, emptyMap()))

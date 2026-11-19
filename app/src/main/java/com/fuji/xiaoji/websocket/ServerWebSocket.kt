@@ -176,6 +176,7 @@ object ServerWebSocket {
                     reportCommand(id, "执行已取消", false, true)
                     throw cancelled
                 } catch (error: Exception) {
+                    Timber.tag("WsCommand").w("event=execution_error id=%d error=%s", id, error.javaClass.simpleName)
                     reportCommand(id, "执行失败：${error.message ?: error.javaClass.simpleName}", false, true)
                 }
             }
@@ -189,11 +190,12 @@ object ServerWebSocket {
                     Timber.tag("WsReceive").w(error,
                         "WS 报文解码失败：connectionId=%d codec=%s %s reason=%s",
                         message.connectionId, activePacketMode, shape, error.message ?: error.javaClass.simpleName)
-                    DownlinkDiagnostics.decodeFailure(message.text, message.connectionId, error, activePacketMode)
+                    val receipt = DownlinkDiagnostics.decodeFailure(message.text, message.connectionId, error, activePacketMode)
+                    Timber.tag("WsReceive").w("event=decode_failed receipt=%s", receipt)
                     return@collect
                 }
                 val receipt = DownlinkDiagnostics.receive(plain, false, message.connectionId)
-                Timber.tag("WsReceive").i("下发诊断：%s", receipt)
+                Timber.tag("WsReceive").i("event=received receipt=%s", receipt)
                 if (receipt.optString("cmdType") in setOf("keep_alived", "command_result")) return@collect
                 val id = receipt.getLong("id")
                 val dialing = receipt.optString("cmdType").trim() == "call_up"
@@ -202,6 +204,7 @@ object ServerWebSocket {
                     val command = AppCommandProtocol.parse(plain, equipCode, System.currentTimeMillis())
                     if (command.deduplicate && !commandLedger.claim(command.id, System.currentTimeMillis())) {
                         DownlinkDiagnostics.playback(id, "重复指令，未重复执行", false)
+                        Timber.tag("WsCommand").i("event=duplicate id=%d", id)
                         if (dialing) Timber.tag("DialDiag").i("source=ws id=%d event=duplicate", id)
                         return@collect
                     }
@@ -218,6 +221,7 @@ object ServerWebSocket {
                         else -> "报文格式无效"
                     }
                     DownlinkDiagnostics.playback(id, "指令拒绝：$reason", false)
+                    Timber.tag("WsCommand").w("event=rejected id=%d reason=%s", id, reason)
                     if (dialing) Timber.tag("DialDiag").w("source=ws id=%d event=rejected reason=%s", id, reason)
                 }
             }
@@ -294,6 +298,15 @@ object ServerWebSocket {
         DownlinkDiagnostics.playback(id, outcome, executed)
         val pending = if (terminal) pendingCommands.remove(id) else pendingCommands[id]
         Timber.tag("WsCommand").i("指令结果：id=%d type=%s executed=%s outcome=%s", id, pending?.command?.type, executed, outcome)
+        val stage = when (outcome) {
+            "指令已接受" -> "accepted"
+            "执行失败：指令队列已满" -> "queue_full"
+            "执行失败：设备响应超时" -> "timed_out"
+            "执行已取消", "服务停止，执行已取消", "播放已取消" -> "cancelled"
+            else -> if (terminal) "finished" else "executing"
+        }
+        Timber.tag("WsCommand").i("event=%s id=%d terminal=%s executed=%s",
+            stage, id, terminal, executed)
         if (terminal && pending?.command?.type == "call_up") {
             Timber.tag("DialDiag").i("source=ws id=%d event=finished submitted=%s", id, executed)
         }
@@ -304,8 +317,11 @@ object ServerWebSocket {
                 .put("messageId", pending.command.id).put("requestId", pending.command.requestId)
                 .put("executed", executed).put("outcome", outcome).put("timestamp", System.currentTimeMillis())
             val packet = org.json.JSONObject().put("code", 0).put("msg", "success").put("data", data)
-            runCatching { send(packet.toString(), pending.connectionId) }.onFailure {
+            runCatching { send(packet.toString(), pending.connectionId) }.onSuccess {
+                Timber.tag("WsCommand").i("event=ack id=%d sendResult=%s", id, it)
+            }.onFailure {
                 Timber.tag("WsCommand").w("指令回执未发送：%s", it.javaClass.simpleName)
+                Timber.tag("WsCommand").w("event=ack_failed id=%d error=%s", id, it.javaClass.simpleName)
             }
         }
     }

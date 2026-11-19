@@ -20,6 +20,9 @@ import java.util.zip.ZipOutputStream
 /** 导出结构化事件及本机来电听写记录。 */
 object DiagnosticsExporter {
     private const val MAX_TAIL_BYTES = 1024 * 1024
+    private val wsBusinessLine = Regex(
+        """^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [A-Z]/(?:WsReceive: event=|WsCommand: event=|DialDiag: |WsDiag: state=)"""
+    )
 
     fun statusSnapshot(): String {
         val state = VoiceController.state.value
@@ -34,12 +37,14 @@ object DiagnosticsExporter {
             panelSession=${panel?.session ?: "none"}
             panelPhase=${panel?.phase ?: "none"}
             websocket=${ServerWebSocket.state.value}
+            wsCommandAck=${BuildConfig.WS_COMMAND_ACK}
             hasError=${state.error != null}
             导出范围：最近三个日志文件各末尾 1 MiB 中的 VoiceDiag / WsDiag / WsVoiceDiag 事件，以及当前进程最近 300 条事件。
             阶段：AUTH=授权，WAKE_START=会话启动，RECORDING=录音，IAT=听写。
             关联：start-N 表示初始化批次；round-N 表示一次唤醒，进程前缀区分重启。
             来电记录：call-diagnostics.txt 为最近结果。xiaoji-call-transcript-* 保存最终识别文本及口令判定，按 call 编号与 CellularCallDiag 事件关联。
             拨号记录：DialDiag 记录页面电话链接和 WS 拨号指令的处理结果。
+            WS 记录：ws-business-* 包含每个保留日志文件中的收包、校验、执行和回执事件，使用 id 关联。
             不附带录音、通讯录数据、配置密钥或原始 SDK 日志。文件事件可能与内存事件重复。
         """.trimIndent()
     }
@@ -70,6 +75,15 @@ object DiagnosticsExporter {
                 Foundation.fileLogger?.logFiles()?.take(3)?.forEachIndexed { index, log ->
                     val events = runCatching { diagnosticTail(log) }.getOrElse { "日志片段读取失败" }
                     entry("persisted-$index.txt", events)
+                    zip.putNextEntry(ZipEntry("ws-business-${log.name}"))
+                    runCatching {
+                        log.useLines { lines ->
+                            lines.filter { wsBusinessLine.containsMatchIn(it) }.forEach { line ->
+                                zip.write((line + "\n").toByteArray(Charsets.UTF_8))
+                            }
+                        }
+                    }.onFailure { zip.write("WS 日志读取失败\n".toByteArray(Charsets.UTF_8)) }
+                    zip.closeEntry()
                 }
             }
             return file

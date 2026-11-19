@@ -25,7 +25,7 @@ Android App，包名 `com.fuji.xiaoji`，minSdk 26 / targetSdk 36。
 
 ### 2. 后台运行权限检查（`permission/`）
 
-小集已使用[可配置的强制启动清单](docs/startup-permissions.md)：含相机在内的 9 个必需项完成后才进入首页。通用 RecyclerView 引导在 `permission/checklist/`，宿主清单集中在 `StartupPermissions.requirements`。下面的 `PermissionGuide` 为保留的旧版可跳过弹窗接口，不再用于小集启动。
+小集使用[可配置的强制启动清单](docs/startup-permissions.md)。相机、拨打电话等必需项完成后才进入首页。通用 RecyclerView 引导在 `permission/checklist/`，宿主清单集中在 `StartupPermissions.requirements`。下面的 `PermissionGuide` 为保留的旧版可跳过弹窗接口，不再用于小集启动。
 
 启动后由 `PermissionGuide(activity).start()` 逐项检查并弹窗引导：
 

@@ -70,10 +70,12 @@ class XiaojiService : KeepAliveService() {
         super.onCreate()
         recoveryPrompt = VoiceRecoveryPrompt(this)
         announcer = IncomingCallAnnouncer()
-        recognizer = IncomingCallRecognizer(this, ::onAnswerRecognized) { status ->
-            CellularCallDiagnostics.stage = status
-            Timber.tag("CellularCallDiag").i("stage=%s", status)
-        }
+        recognizer = IncomingCallRecognizer(
+            this,
+            onAnswered = ::onAnswerRecognized,
+            onRecognized = { text, matched -> CellularCallDiagnostics.recordRecognition(this, text, matched) },
+            onStatus = { CellularCallDiagnostics.stage = it },
+        )
         logUpload = ServerLogUpload(this, scope)
         scope.launch {
             com.fuji.foundation.update.RequiredUpdate.required.collect { required ->
@@ -159,6 +161,7 @@ class XiaojiService : KeepAliveService() {
         callState = TelephonyManager.CALL_STATE_IDLE
         answerRequested = false
         endCall()
+        CellularCallDiagnostics.finishCall()
         callMonitor?.stop()
         callMonitor = null
         updateJob?.cancel()
@@ -175,6 +178,7 @@ class XiaojiService : KeepAliveService() {
         callState = TelephonyManager.CALL_STATE_IDLE
         answerRequested = false
         endCall()
+        CellularCallDiagnostics.finishCall()
         callMonitor?.stop()
         callMonitor = null
         announcer.close()
@@ -191,8 +195,8 @@ class XiaojiService : KeepAliveService() {
     private fun onCallStateChanged(state: Int) {
         if (!businessStarted || state == callState) return
         callState = state
+        if (state == TelephonyManager.CALL_STATE_RINGING) CellularCallDiagnostics.beginCall()
         CellularCallDiagnostics.state(state)
-        Timber.tag("CellularCallDiag").i("callState=%s", CellularCallDiagnostics.callState)
         val session = ++callGeneration
         VoiceController.onCellularCallStateChanged(state) {
             if (isRinging(session)) {
@@ -231,6 +235,7 @@ class XiaojiService : KeepAliveService() {
             TelephonyManager.CALL_STATE_IDLE -> {
                 endCall()
                 CellularCallDiagnostics.stage = "通话结束，恢复普通语音唤醒"
+                CellularCallDiagnostics.finishCall()
             }
         }
     }
@@ -277,8 +282,9 @@ class XiaojiService : KeepAliveService() {
             return
         }
         CellularCallDiagnostics.stage = "正在播报来电提示"
-        announcer.play(callerLabel) {
+        announcer.play(callerLabel) { played ->
             if (!isRinging(session) || answerRequested) return@play
+            CellularCallDiagnostics.trace("tts_finished", "played=$played")
             mainHandler.postDelayed({
                 if (isRinging(session) && !answerRequested) {
                     if (microphoneAllowed) recognizer.start()
@@ -312,7 +318,6 @@ class XiaojiService : KeepAliveService() {
         runCatching { telecom.acceptRingingCall() }
             .onSuccess {
                 CellularCallDiagnostics.answer = "已请求接听，等待 OFFHOOK 确认"
-                Timber.tag("CellularCallDiag").i("answer=requested")
             }
             .onFailure {
                 CellularCallDiagnostics.answer = "接听 API 失败：${it.javaClass.simpleName}"

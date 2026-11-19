@@ -17,7 +17,7 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** 仅导出结构化事件；不复用包含识别原文 / 联系人的完整日誌或原始 SDK 日志。 */
+/** 导出结构化事件及本机来电听写记录。 */
 object DiagnosticsExporter {
     private const val MAX_TAIL_BYTES = 1024 * 1024
 
@@ -38,7 +38,8 @@ object DiagnosticsExporter {
             导出范围：最近三个日志文件各末尾 1 MiB 中的 VoiceDiag / WsDiag / WsVoiceDiag 事件，以及当前进程最近 300 条事件。
             阶段：AUTH=授权，WAKE_START=会话启动，RECORDING=录音，IAT=听写。
             关联：start-N 表示初始化批次；round-N 表示一次唤醒，进程前缀区分重启。
-            不含录音、识别原文、联系人、配置密钥、原始 SDK 日志。文件事件可能与内存事件重复。
+            来电记录：call-diagnostics.txt 为最近结果。xiaoji-call-transcript-* 保存最终识别文本及口令判定，按 call 编号与 CellularCallDiag 事件关联。
+            不附带录音、通讯录数据、配置密钥或原始 SDK 日志。文件事件可能与内存事件重复。
         """.trimIndent()
     }
 
@@ -51,6 +52,8 @@ object DiagnosticsExporter {
         val file = File(dir, "voice-diagnostics-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}.zip")
         try {
             Foundation.fileLogger?.flush()
+            val callLog = CellularCallDiagnostics.recognitionLog(context)
+            callLog.flush()
             ZipOutputStream(file.outputStream().buffered()).use { zip ->
                 fun entry(name: String, text: String) {
                     zip.putNextEntry(ZipEntry(name))
@@ -58,8 +61,10 @@ object DiagnosticsExporter {
                     zip.closeEntry()
                 }
                 entry("status.txt", snapshot)
-                // 保留来电阶段和权限状态；不包含来电号码、姓名和语音原文。
                 entry("call-diagnostics.txt", CellularCallDiagnostics.snapshot(context))
+                callLog.logFiles().take(3).forEach { log ->
+                    entry(log.name, runCatching { readTail(log) }.getOrElse { "来电听写日志读取失败" })
+                }
                 entry("recent-events.txt", VoiceDiagnostics.journal.snapshot())
                 Foundation.fileLogger?.logFiles()?.take(3)?.forEachIndexed { index, log ->
                     val events = runCatching { diagnosticTail(log) }.getOrElse { "日志片段读取失败" }
@@ -73,18 +78,21 @@ object DiagnosticsExporter {
         }
     }
 
-    private fun diagnosticTail(file: File): String = RandomAccessFile(file, "r").use { input ->
+    private fun readTail(file: File): String = RandomAccessFile(file, "r").use { input ->
         val length = input.length()
         val start = (length - MAX_TAIL_BYTES).coerceAtLeast(0)
         input.seek(start)
         if (start > 0) input.readLine() // 丢弃不完整首行
         val bytes = ByteArray((length - input.filePointer).coerceAtLeast(0).toInt())
         input.readFully(bytes)
-        bytes.toString(Charsets.UTF_8).lineSequence()
+        bytes.toString(Charsets.UTF_8)
+    }
+
+    private fun diagnosticTail(file: File): String =
+        readTail(file).lineSequence()
             .filter { it.contains("/${VoiceDiagnostics.TAG}: t=") || it.contains("/WsDiag: state=") ||
                 it.contains("/WsDiag: url_save ") || it.contains("/WsVoiceDiag: event=") ||
                 it.contains("/CellularCallDiag: ") }.joinToString("\n")
-    }
 
     fun share(context: Context, file: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.foundation.fileprovider", file)

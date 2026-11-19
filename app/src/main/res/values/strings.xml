@@ -41,8 +41,8 @@
     <string name="voice_panel_thinking">正在处理…</string>
     <string name="voice_answer_last">最近一次回复：%1$s</string>
     <string name="action_open_web_test">打开内嵌网页</string>
-    <string name="perm_call_title">需要电话和通讯录权限</string>
-    <string name="perm_call_message">说“给张三打电话”时，小集在手机本地的通讯录里查号码并直接拨出，通讯录不会上传。不授权时只会打开拨号盘。</string>
+    <string name="perm_call_title">允许读取联系人</string>
+    <string name="perm_call_message">小集可在本机通讯录里查询联系人的电话号码，或将来电号码匹配为姓名。通讯录不会上传，可以稍后在权限设置中开启。</string>
     <string name="web_load_failed">网页加载失败</string>
     <string name="web_load_failed_detail">网页加载失败：%1$s
 请检查网络后重试</string>
@@ -62,7 +62,7 @@
     <string name="diagnostics_refresh">刷新诊断记录</string>
     <string name="diagnostics_export">导出语音诊断</string>
     <string name="diagnostics_exporting">正在整理诊断…</string>
-    <string name="diagnostics_export_hint">导出设备信息、语音状态及分阶段事件，不包含录音、识别原文、联系人或密钥。完整 SDK 原始日志仍保留在设备上。</string>
+    <string name="diagnostics_export_hint">诊断包包含设备信息、分阶段事件和来电最终听写原文。分享前请检查是否有个人信息。</string>
     <string name="diagnostics_export_failed">诊断导出失败，请重试</string>
     <string name="diagnostics_action_failed">指令执行失败，请检查权限或目标应用</string>
     <string name="diagnostics_empty">暂无诊断事件，使用语音后点击刷新。</string>

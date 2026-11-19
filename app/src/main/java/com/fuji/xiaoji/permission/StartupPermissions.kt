@@ -21,6 +21,8 @@ object StartupPermissions {
             PermissionAccess.Runtime(Manifest.permission.RECORD_AUDIO)),
         PermissionRequirement("camera", "相机", "用于相机相关功能，是本版本启动的必需权限。海康设备连接与取流仍需单独验证。",
             PermissionAccess.Runtime(Manifest.permission.CAMERA)),
+        PermissionRequirement("call_phone", "拨打电话", "用于在收到业务服务器的拨号指令后直接拨打指定号码。",
+            PermissionAccess.Runtime(Manifest.permission.CALL_PHONE)),
         PermissionRequirement("phone_state", "读取电话状态", "用于识别手机本机蜂窝来电，并自动播报和监听；拒绝后不影响普通语音唤醒。",
             PermissionAccess.Runtime(Manifest.permission.READ_PHONE_STATE), required = false),
         PermissionRequirement("phone_answer", "接听电话", "听到明确“接听”指令后，直接使用系统电话接口接听；不依赖服务器。",

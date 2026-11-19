@@ -19,6 +19,7 @@ import timber.log.Timber
 internal class IncomingCallRecognizer(
     private val context: Context,
     private val onAnswered: () -> Unit,
+    private val onRecognized: (String, Boolean) -> Unit,
     private val onStatus: (String) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -53,6 +54,7 @@ internal class IncomingCallRecognizer(
                 main.post {
                     if (token != generation || !active) return@post
                     val matched = PhoneAnswerCommand.matches(text)
+                    onRecognized(text, matched)
                     onStatus(if (matched) "已识别到接听指令" else "未识别到接听口令")
                     stop()
                     // 必须先释放录音，再交给 Service 校验当前来电并执行系统接听。

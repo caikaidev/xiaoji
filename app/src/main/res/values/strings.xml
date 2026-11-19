@@ -62,7 +62,7 @@
     <string name="diagnostics_refresh">刷新诊断记录</string>
     <string name="diagnostics_export">导出语音诊断</string>
     <string name="diagnostics_exporting">正在整理诊断…</string>
-    <string name="diagnostics_export_hint">导出设备信息、语音状态及分阶段事件，不包含录音、识别原文、联系人或密钥。完整 SDK 原始日志仍保留在设备上。</string>
+    <string name="diagnostics_export_hint">诊断包包含设备信息、分阶段事件和来电最终听写原文。分享前请检查是否有个人信息。</string>
     <string name="diagnostics_export_failed">诊断导出失败，请重试</string>
     <string name="diagnostics_action_failed">指令执行失败，请检查权限或目标应用</string>
     <string name="diagnostics_empty">暂无诊断事件，使用语音后点击刷新。</string>

@@ -39,6 +39,7 @@ object DiagnosticsExporter {
             阶段：AUTH=授权，WAKE_START=会话启动，RECORDING=录音，IAT=听写。
             关联：start-N 表示初始化批次；round-N 表示一次唤醒，进程前缀区分重启。
             来电记录：call-diagnostics.txt 为最近结果。xiaoji-call-transcript-* 保存最终识别文本及口令判定，按 call 编号与 CellularCallDiag 事件关联。
+            拨号记录：DialDiag 记录页面电话链接和 WS 拨号指令的处理结果。
             不附带录音、通讯录数据、配置密钥或原始 SDK 日志。文件事件可能与内存事件重复。
         """.trimIndent()
     }
@@ -92,7 +93,7 @@ object DiagnosticsExporter {
         readTail(file).lineSequence()
             .filter { it.contains("/${VoiceDiagnostics.TAG}: t=") || it.contains("/WsDiag: state=") ||
                 it.contains("/WsDiag: url_save ") || it.contains("/WsVoiceDiag: event=") ||
-                it.contains("/CellularCallDiag: ") }.joinToString("\n")
+                it.contains("/CellularCallDiag: ") || it.contains("/DialDiag: ") }.joinToString("\n")
 
     fun share(context: Context, file: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.foundation.fileprovider", file)

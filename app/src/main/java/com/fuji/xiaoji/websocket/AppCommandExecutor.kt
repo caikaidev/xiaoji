@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import timber.log.Timber
 
 /** 主线程上的唯一业务执行适配器；等待可观察的设备结果，不把启动请求当成画面成功。 */
 internal class AppCommandExecutor(context: Context) {
@@ -28,17 +29,25 @@ internal class AppCommandExecutor(context: Context) {
         when (command.type) {
             "call_up" -> {
                 val telecom = checkNotNull(app.getSystemService(TelecomManager::class.java)) {
+                    Timber.tag("DialDiag").w("source=telecom event=service_missing")
                     "系统电话服务不可用"
                 }
                 if (ContextCompat.checkSelfPermission(app, Manifest.permission.CALL_PHONE)
                     != PackageManager.PERMISSION_GRANTED) {
+                    Timber.tag("DialDiag").w("source=telecom event=permission_missing")
                     error("缺少拨打电话权限")
                 }
                 // 提交拨打请求，由系统选择电话账户和处理后续通话状态。
+                Timber.tag("DialDiag").i("source=telecom event=placing_call cellular=%s",
+                    app.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY))
                 try {
                     telecom.placeCall(Uri.fromParts("tel", command.value, null), Bundle())
                 } catch (_: SecurityException) {
+                    Timber.tag("DialDiag").w("source=telecom event=security_rejected")
                     error("系统拒绝拨打电话请求")
+                } catch (failure: RuntimeException) {
+                    Timber.tag("DialDiag").w("source=telecom event=api_failed error=%s", failure.javaClass.simpleName)
+                    error("系统拨打电话请求失败")
                 }
                 "拨打请求已交给系统"
             }

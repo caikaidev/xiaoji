@@ -35,8 +35,12 @@ class HomeWebViewClient(private val context: Context, private val page: HomePage
 
     private fun blockNavigation(url: String, userInitiated: Boolean = false): Boolean {
         if (page.allowsNavigation(url)) return false
+        val scheme = android.net.Uri.parse(url).scheme
+        if (scheme.equals("tel", ignoreCase = true)) {
+            Timber.tag("DialDiag").i("source=home event=tel_blocked gesture=%s", userInitiated)
+        }
         // 忽略网页自动拉起 App 的尝试；用户点击时仅轻提示，不覆盖正常网页。
-        Timber.i("忽略非网页导航: scheme=%s", android.net.Uri.parse(url).scheme)
+        Timber.i("忽略非网页导航: scheme=%s", scheme)
         if (userInitiated) navigationNotice("暂不支持此类链接，已保留当前网页")
         return true
     }

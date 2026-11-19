@@ -196,10 +196,13 @@ object ServerWebSocket {
                 Timber.tag("WsReceive").i("下发诊断：%s", receipt)
                 if (receipt.optString("cmdType") in setOf("keep_alived", "command_result")) return@collect
                 val id = receipt.getLong("id")
+                val dialing = receipt.optString("cmdType").trim() == "call_up"
+                if (dialing) Timber.tag("DialDiag").i("source=ws id=%d event=received", id)
                 try {
                     val command = AppCommandProtocol.parse(plain, equipCode, System.currentTimeMillis())
                     if (command.deduplicate && !commandLedger.claim(command.id, System.currentTimeMillis())) {
                         DownlinkDiagnostics.playback(id, "重复指令，未重复执行", false)
+                        if (dialing) Timber.tag("DialDiag").i("source=ws id=%d event=duplicate", id)
                         return@collect
                     }
                     check(VoiceRequestTracker.shared.canExecute(command.requestId)) { "语音请求已取消或超时" }
@@ -209,7 +212,13 @@ object ServerWebSocket {
                     if (!queue.trySend(Triple(id, message.connectionId, command)).isSuccess)
                         reportCommand(id, "执行失败：指令队列已满", false, true)
                 } catch (error: Exception) {
-                    DownlinkDiagnostics.playback(id, "指令拒绝：${if (error is IllegalArgumentException) error.message else "报文格式无效"}", false)
+                    val reason = when {
+                        error is IllegalArgumentException -> error.message ?: "报文格式无效"
+                        error is IllegalStateException && error.message == "语音请求已取消或超时" -> "语音请求已取消或超时"
+                        else -> "报文格式无效"
+                    }
+                    DownlinkDiagnostics.playback(id, "指令拒绝：$reason", false)
+                    if (dialing) Timber.tag("DialDiag").w("source=ws id=%d event=rejected reason=%s", id, reason)
                 }
             }
         }
@@ -285,6 +294,9 @@ object ServerWebSocket {
         DownlinkDiagnostics.playback(id, outcome, executed)
         val pending = if (terminal) pendingCommands.remove(id) else pendingCommands[id]
         Timber.tag("WsCommand").i("指令结果：id=%d type=%s executed=%s outcome=%s", id, pending?.command?.type, executed, outcome)
+        if (terminal && pending?.command?.type == "call_up") {
+            Timber.tag("DialDiag").i("source=ws id=%d event=finished submitted=%s", id, executed)
+        }
         if (terminal && pending != null) VoiceRequestTracker.shared.finished(pending.command.requestId, outcome, executed)
         if (terminal && pending != null && BuildConfig.WS_COMMAND_ACK) {
             val data = org.json.JSONObject().put("type", "app").put("cmdType", "command_result")

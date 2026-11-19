@@ -6,12 +6,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-class LoginRetryTest {
+class DeviceTokenRetryTest {
     @Test fun `连续失败仅请求十次且最后一次不再等待`() = runTest {
         var calls = 0
         val failures = mutableListOf<Pair<Int, Boolean>>()
         val start = testScheduler.currentTime
-        retryLogin(onFailure = { _, attempt, retry -> failures += attempt to retry }) {
+        retryDeviceToken(onFailure = { _, attempt, retry -> failures += attempt to retry }) {
             calls++
             throw java.io.IOException()
         }
@@ -23,7 +23,7 @@ class LoginRetryTest {
     @Test fun `成功后立即结束且新一轮重新计数`() = runTest {
         repeat(2) {
             var calls = 0
-            retryLogin(onFailure = { _, _, _ -> }) {
+            retryDeviceToken(onFailure = { _, _, _ -> }) {
                 calls++
                 if (calls < 3) throw java.io.IOException()
             }
@@ -34,7 +34,7 @@ class LoginRetryTest {
     @Test fun `取消不计为失败且不重试`() = runTest {
         var failures = 0
         try {
-            retryLogin(onFailure = { _, _, _ -> failures++ }) { throw CancellationException() }
+            retryDeviceToken(onFailure = { _, _, _ -> failures++ }) { throw CancellationException() }
             fail("应传播取消")
         } catch (_: CancellationException) {
             assertEquals(0, failures)

@@ -31,8 +31,6 @@ import timber.log.Timber
 class ConnectionSettingsActivity : AppHostActivity() {
     private lateinit var httpUrl: TextInputEditText
     private lateinit var httpLayout: TextInputLayout
-    private lateinit var loginUser: TextInputEditText
-    private lateinit var loginPassword: TextInputEditText
     private lateinit var url: TextInputEditText
     private lateinit var urlLayout: TextInputLayout
     private lateinit var enabled: SwitchMaterial
@@ -45,17 +43,12 @@ class ConnectionSettingsActivity : AppHostActivity() {
         showSettingsPage(R.string.settings_connection_title, R.layout.settings_connection)
         httpUrl = findViewById(R.id.settings_http_url)
         httpLayout = findViewById(R.id.settings_http_url_layout)
-        loginUser = findViewById(R.id.settings_login_user)
-        loginPassword = findViewById(R.id.settings_login_password)
         url = findViewById(R.id.settings_connection_url)
         urlLayout = findViewById(R.id.settings_connection_url_layout)
         enabled = findViewById(R.id.settings_connection_enabled)
         allowInsecure = findViewById(R.id.settings_connection_allow_insecure)
         if (savedInstanceState == null) {
-            val endpoints = ServerEndpointSettings.values(this)
-            httpUrl.setText(endpoints.httpUrl)
-            loginUser.setText(endpoints.username)
-            loginPassword.setText(endpoints.password)
+            httpUrl.setText(ServerEndpointSettings.httpUrl(this))
             val config = ServerWebSocket.configuration(this)
             url.setText(config.url)
             enabled.isChecked = config.enabled
@@ -90,7 +83,7 @@ class ConnectionSettingsActivity : AppHostActivity() {
         val status = findViewById<TextView>(R.id.settings_connection_status)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(ServerWebSocket.state, ServerWebSocket.loginPhase) { state, phase ->
+                combine(ServerWebSocket.state, ServerWebSocket.deviceTokenStatus) { state, phase ->
                     getString(R.string.settings_connection_status_format, ServerWebSocket.statusText(state), phase)
                 }.collect { status.text = it }
             }
@@ -113,11 +106,8 @@ class ConnectionSettingsActivity : AppHostActivity() {
 
     private fun hasUnsavedChanges(): Boolean {
         val saved = ServerWebSocket.configuration(this)
-        val endpoints = ServerEndpointSettings.values(this)
-        if (httpUrl.text?.toString().orEmpty() != endpoints.httpUrl ||
-            loginUser.text?.toString().orEmpty() != endpoints.username ||
-            loginPassword.text?.toString().orEmpty() != endpoints.password) return true
-        return url.text?.toString().orEmpty() != saved.url ||
+        return httpUrl.text?.toString().orEmpty() != ServerEndpointSettings.httpUrl(this) ||
+            url.text?.toString().orEmpty() != saved.url ||
             enabled.isChecked != saved.enabled || allowInsecure.isChecked != saved.allowInsecure
     }
 
@@ -141,16 +131,11 @@ class ConnectionSettingsActivity : AppHostActivity() {
         val httpError = ServerEndpointSettings.validateHttp(http)
         httpLayout.error = httpError
         if (httpError != null) { httpUrl.requestFocus(); return }
-        val username = loginUser.text?.toString().orEmpty().trim()
-        val password = loginPassword.text?.toString().orEmpty()
-        if (username.isBlank()) { loginUser.error = "请输入用户名"; return }
-        if (password.isBlank()) { loginPassword.error = "请输入密码"; return }
         try {
-            ServerEndpointSettings.save(this, ServerEndpointSettings.Values(http, username, password))
+            ServerEndpointSettings.saveHttpUrl(this, http)
             ServerWebSocket.save(this, updated)
-            ServerWebSocket.reconnect(this)
         } catch (e: Exception) {
-            Toast.makeText(this, "保存失败，请检查配置和设备安全设置", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "保存失败，请检查配置", Toast.LENGTH_LONG).show()
             return
         }
         Toast.makeText(this, R.string.settings_connection_saved, Toast.LENGTH_SHORT).show()

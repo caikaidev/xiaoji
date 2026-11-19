@@ -68,7 +68,7 @@ class OkHttpWebSocketTransport : WebSocketTransport {
                 }
                 val reason = when {
                     tls -> "TLS 握手或证书校验失败"
-                    code == 401 || code == 403 -> "服务器拒绝鉴权，请检查登录令牌和设备标识"
+                    code == 401 || code == 403 -> "服务器拒绝鉴权，请检查设备令牌和设备标识"
                     code == 200 -> "预期 HTTP 101 协议升级，实际返回 HTTP 200；请核对 WS 路径及代理 Upgrade 配置"
                     code in listOf(301, 302, 303, 307, 308) -> "服务器返回重定向，WS 不自动跟随跳转"
                     code == 404 -> "服务器未找到 WS 路径，请核对地址和穿透服务"

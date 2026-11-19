@@ -59,7 +59,7 @@ debugButtons.forEach(id => { document.getElementById(id).disabled = true; });
 function renderConnection(state) {
     const summary = document.getElementById('ws-summary');
     summary.dataset.state = state.status;
-    summary.textContent = state.description + ' · ' + state.login;
+    summary.textContent = state.description + ' · ' + state.deviceTokenStatus;
     const rows = [
         ['报文模式', state.packetMode], ['请求关联', state.requestCorrelation ? '已启用' : '未启用'], ['执行回执', state.commandAck ? '已启用' : '未启用'], ['WS 地址', state.url], ['设备 code', state.equipCode], ['版本', state.version],
         ['连接编号', state.connectionId], ['重试次数', state.retryAttempt],

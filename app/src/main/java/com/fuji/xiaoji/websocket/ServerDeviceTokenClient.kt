@@ -6,25 +6,36 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** H5 参数与 WS 登录凭据分开；只透传 data.user，不记录响应或最终 URL。 */
-internal class ServerH5TokenClient(private val client: OkHttpClient = defaultHttpClient) {
+/** 使用设备码获取 WebSocket 和 H5 所需的参数，不记录响应或最终 URL。 */
+internal class ServerDeviceTokenClient(private val client: OkHttpClient = defaultHttpClient) {
     fun fetch(baseUrl: String, equipCode: String, version: String): Map<String, String> {
+        require(equipCode.isNotBlank()) { "无法获取设备标识" }
         val codec = ServerPacketCodec.http()
         val body = JSONObject().put("type", "app").put("equipCode", equipCode)
             .put("timestamp", System.currentTimeMillis()).put("version", version)
         val request = Request.Builder().url(baseUrl.trimEnd('/') + "/app-api/app/token")
             .post(codec.body(body.toString())).build()
         return client.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "H5 参数请求失败：HTTP ${response.code}" }
+            if (!response.isSuccessful) throw DeviceTokenHttpException(response.code)
             parse(codec.read(response.body))
         }
     }
 
-    fun fetchHomeUrl(homeUrl: String, baseUrl: String, equipCode: String, version: String): String {
-        require(equipCode.isNotBlank()) { "无法获取设备标识" }
+    fun fetchHomeUrl(homeUrl: String, baseUrl: String, equipCode: String, version: String): String =
+        appendToUrl(homeUrl, fetchAccessParameters(baseUrl, equipCode, version))
+
+    fun fetchWebSocketUrl(wsUrl: String, baseUrl: String, equipCode: String, version: String): String {
+        val wsScheme = wsUrl.substringBefore("://")
+        val httpScheme = if (wsScheme == "wss") "https" else "http"
+        val httpUrl = wsUrl.replaceFirst("$wsScheme://", "$httpScheme://")
+        return appendToUrl(httpUrl, fetchAccessParameters(baseUrl, equipCode, version))
+            .replaceFirst("$httpScheme://", "$wsScheme://")
+    }
+
+    private fun fetchAccessParameters(baseUrl: String, equipCode: String, version: String): Map<String, String> {
         val token = fetch(baseUrl, equipCode, version)["token"]
-        check(!token.isNullOrBlank()) { "H5 参数响应缺少 token" }
-        return appendToUrl(homeUrl, mapOf("token" to token, "equipCode" to equipCode))
+        check(!token.isNullOrBlank()) { "设备令牌响应缺少 token" }
+        return mapOf("token" to token, "equipCode" to equipCode)
     }
 
     companion object {
@@ -35,9 +46,9 @@ internal class ServerH5TokenClient(private val client: OkHttpClient = defaultHtt
 
         fun parse(text: String): Map<String, String> {
             val result = JSONObject(text)
-            check((result.opt("code") as? Number)?.toDouble() == 0.0) { "H5 参数请求被拒绝" }
+            check((result.opt("code") as? Number)?.toDouble() == 0.0) { "设备令牌请求被拒绝" }
             val user = result.optJSONObject("data")?.optJSONObject("user")
-            checkNotNull(user) { "H5 参数响应缺少 user" }
+            checkNotNull(user) { "设备令牌响应缺少 user" }
             return buildMap {
                 user.keys().forEach { key ->
                     // 空字符串保留；JSON null 没有可用值，跳过。对象和数组保留 JSON 文本。
@@ -55,3 +66,6 @@ internal class ServerH5TokenClient(private val client: OkHttpClient = defaultHtt
         }
     }
 }
+
+internal class DeviceTokenHttpException(val statusCode: Int) :
+    IllegalStateException("设备令牌请求失败：HTTP $statusCode")

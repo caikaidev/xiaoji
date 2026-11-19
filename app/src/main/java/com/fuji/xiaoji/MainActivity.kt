@@ -30,7 +30,7 @@ import com.fuji.xiaoji.web.HomePagePolicy
 import com.fuji.xiaoji.web.HomePageSettings
 import com.fuji.xiaoji.web.HomeWebViewClient
 import com.fuji.xiaoji.websocket.ServerEndpointSettings
-import com.fuji.xiaoji.websocket.ServerH5TokenClient
+import com.fuji.xiaoji.websocket.ServerDeviceTokenClient
 import timber.log.Timber
 
 /** 启动页仅承载 H5；原生控制入口由本地页面的最小 Bridge 打开。 */
@@ -40,7 +40,7 @@ class MainActivity : AppHostActivity() {
     private var bridgeHost: HomeBridgeHost? = null
     private var webDisposed = false
     private var rendererRecoveries = 0
-    private val homeTokenClient by lazy { ServerH5TokenClient() }
+    private val homeTokenClient by lazy { ServerDeviceTokenClient() }
     private var homeTokenBaseUrl: String? = null
     private var homeLoadJob: Job? = null
     private var voicePanelJob: Job? = null
@@ -141,7 +141,7 @@ class MainActivity : AppHostActivity() {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    Timber.w("首页登录参数获取失败：类型=%s", error.javaClass.simpleName)
+                    Timber.w("首页令牌获取失败：类型=%s", error.javaClass.simpleName)
                     errorText.setText(R.string.home_token_load_failed)
                     errorPanel.visibility = View.VISIBLE
                 } finally {
@@ -269,7 +269,7 @@ class MainActivity : AppHostActivity() {
         if (page.entryUrl != HomePageSettings.page(this).entryUrl ||
             homeTokenBaseUrl?.let { it != ServerEndpointSettings.httpUrl(this) } == true
         ) {
-            // 地址变化时重新加载，避免继续使用旧页面的 Bridge、历史或登录参数。
+            // 地址变化时重新加载，避免继续使用旧页面的 Bridge、历史或令牌。
             disposeWebView()
             rendererRecoveries = 0
             createHomeWebView(null)
@@ -286,7 +286,7 @@ class MainActivity : AppHostActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("home.rendererRecoveries", rendererRecoveries)
-        // 远程首页会重新获取登录参数，避免将带 token 的历史写入 Activity 状态。
+        // 远程首页会重新获取令牌，避免将带 token 的历史写入 Activity 状态。
         if (::page.isInitialized && page.bridgeEnabled && ::webView.isInitialized && !webDisposed) {
             outState.putString(STATE_SOURCE, page.entryUrl)
             outState.putBundle(STATE_WEB, Bundle().also { webView.saveState(it) })

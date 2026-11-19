@@ -1,20 +1,20 @@
 package com.fuji.xiaoji.phone
 
-/** 接听关键词可搭配常见口语成分；整句由这些成分组成时才执行接听。 */
+/** 在最终识别结果内查找口令，先排除常见否定、疑问和转述。 */
 object PhoneAnswerCommand {
     private val ignoredPunctuation = Regex("""[\s，。！、,.!]""")
-    private val recognitionAliases = setOf("鸡听", "借丁")
-    private val spokenCommand = Regex(
-        "(?:嗯+|呃|啊|哦|好的?|行)?" +
-            "(?:请|麻烦)?" +
-            "(?:帮我|给我|我要|我想|我来|要)?" +
-            "(?:接听(?:电话)?|接(?:个|这个|这通|一下|下)?电话|接一下|接下)" +
-            "(?:一下|下)?吧?"
+    private val answerKeywords = Regex(
+        "接听|鸡听|借丁|接(?:个|这个|这通|一下|下)?电话|接一下|接下(?!来|去|一[个通])"
+    )
+    private val blockedContext = Regex(
+        """[?？"“”「」]|(?:吗|么)$|是否|是不是|能不能|可不可以|怎么|是谁|谁说|""" +
+            "不(?:太想|要|用|想|必|能|准|接|鸡听|借丁)|先别|别(?:再|急|忙|帮|给|现在|接|鸡听|借丁)|" +
+            "拒绝|请勿|勿接|算了|挂断|挂掉|" +
+            "在说|有人说|你说|他说|她说|说过|提到|转述|复述|(?:接听|鸡听|借丁)(?:功能|按钮|权限|是什么意思)"
     )
 
     fun matches(text: String): Boolean {
-        // 保留问号；误识别词只允许作为独立口令出现。
         val normalized = text.replace(ignoredPunctuation, "")
-        return normalized in recognitionAliases || spokenCommand.matches(normalized)
+        return !blockedContext.containsMatchIn(normalized) && answerKeywords.containsMatchIn(normalized)
     }
 }

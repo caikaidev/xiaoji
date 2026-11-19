@@ -95,7 +95,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
             VoiceController.panel.collect { session.event("voice.state", voiceState()) }
         }
         scope.launch { ServerWebSocket.state.collect { session.event("debug.state", debugState()) } }
-        scope.launch { ServerWebSocket.loginPhase.collect { session.event("debug.state", debugState()) } }
+        scope.launch { ServerWebSocket.deviceTokenStatus.collect { session.event("debug.state", debugState()) } }
         scope.launch {
             DownlinkDiagnostics.latest.collect { value -> value?.let { session.event("debug.downlink", it) } }
         }
@@ -189,7 +189,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
             java.net.URI(uri.scheme, null, uri.host, uri.port, uri.path, null, null).toString()
         }.getOrDefault("地址无效")
         return JSONObject().put("status", state.status.name).put("description", ServerWebSocket.statusText(state))
-            .put("login", ServerWebSocket.loginPhase.value).put("url", wsAddress)
+            .put("deviceTokenStatus", ServerWebSocket.deviceTokenStatus.value).put("url", wsAddress)
             .put("equipCode", deviceCode()).put("version", BuildConfig.VERSION_NAME)
             .put("httpUrl", com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(activity) + "/app-api/app/stt")
             .put("enabled", config.enabled).put("problem", state.problem.name)

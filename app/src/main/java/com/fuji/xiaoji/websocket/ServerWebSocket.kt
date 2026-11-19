@@ -10,9 +10,8 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.CancellationException
-import okhttp3.OkHttpClient
 import com.fuji.foundation.websocket.DefaultNetworkMonitor
 import com.fuji.foundation.websocket.OkHttpWebSocketTransport
 import com.fuji.foundation.websocket.WebSocketConfig
@@ -51,17 +50,17 @@ object ServerWebSocket {
     val messages = manager.messages
     private val mutableRevision = MutableStateFlow(0L)
     val revision = mutableRevision.asStateFlow()
-    private val mutableLoginPhase = MutableStateFlow("未开始")
-    val loginPhase = mutableLoginPhase.asStateFlow()
+    private val mutableDeviceTokenStatus = MutableStateFlow("未开始")
+    val deviceTokenStatus = mutableDeviceTokenStatus.asStateFlow()
     private var running = false
-    private var loginJob: Job? = null
+    private var deviceTokenJob: Job? = null
     private var receiveJob: Job? = null
     private var heartbeatJob: Job? = null
     private var authJob: Job? = null
     private var h5TokenJob: Job? = null
     private var h5TokenConnectionId: Long? = null
     private var h5TokenRequest: Deferred<Result<Map<String, String>>>? = null
-    private val h5TokenClient = ServerH5TokenClient()
+    private val deviceTokenClient = ServerDeviceTokenClient()
     private val authRefresh = AuthRefreshPolicy()
     @Volatile private var codec = ServerPacketCodec.webSocket()
     private var activePacketMode = "JSON"
@@ -73,7 +72,6 @@ object ServerWebSocket {
     private var commandQueue: kotlinx.coroutines.channels.Channel<Triple<Long, Long, AppCommandProtocol.Command>>? = null
     private var commandJob: Job? = null
     private var ttsPlayer: ServerTtsPlayer? = null
-    private val loginClient = OkHttpClient.Builder().followRedirects(false).build()
     private var monitor: DefaultNetworkMonitor? = null
 
     /** 独立于 ws/wss 传输协议的业务报文开关，测试阶段默认关闭 SM4，已保存的选择保持不变。 */
@@ -167,7 +165,7 @@ object ServerWebSocket {
                             check(running && state.value.status == WebSocketStatus.CONNECTED &&
                                 state.value.connectionId == connectionId) { "指令连接已失效" }
                             check(VoiceRequestTracker.shared.canExecute(command.requestId)) { "语音请求已取消或超时" }
-                            command.copy(value = ServerH5TokenClient.appendToUrl(command.value, parameters))
+                            command.copy(value = ServerDeviceTokenClient.appendToUrl(command.value, parameters))
                         } else command
                         val outcome = executor.execute(prepared)
                         reportCommand(id, outcome, true, true)
@@ -182,7 +180,7 @@ object ServerWebSocket {
                 }
             }
         }
-        // 常驻订阅与语音轮次无关，必须在登录、建连之前开始收包。
+        // 常驻订阅与语音轮次无关，必须在建连之前开始收包。
         receiveJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             messages.collect { message ->
                 val plain = try { codec.decode(message.text) } catch (error: Exception) {
@@ -233,7 +231,7 @@ object ServerWebSocket {
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (error: Exception) {
                         Timber.tag("WsHeartbeat").w("业务心跳配置错误：%s", error.javaClass.simpleName)
-                        mutableLoginPhase.value = "业务报文配置错误，请检查加密设置"
+                        mutableDeviceTokenStatus.value = "业务报文配置错误，请检查加密设置"
                         manager.stop()
                     }
                 }
@@ -244,7 +242,7 @@ object ServerWebSocket {
                 .collectLatest { (status, problem, _) ->
                     if (status == WebSocketStatus.BLOCKED && problem == WebSocketProblem.AUTHENTICATION) {
                         val wait = authRefresh.nextDelay()
-                        mutableLoginPhase.value = "登录已失效，${wait / 1000} 秒后重新登录"
+                        mutableDeviceTokenStatus.value = "WebSocket 鉴权失败，${wait / 1000} 秒后重新获取设备令牌"
                         delay(wait)
                         if (running) applyConfiguration(context.applicationContext)
                     } else if (status == WebSocketStatus.CONNECTED) {
@@ -265,7 +263,7 @@ object ServerWebSocket {
         h5TokenConnectionId = connectionId
         return scope.async(Dispatchers.IO) {
             try {
-                val parameters = h5TokenClient.fetch(ServerEndpointSettings.httpUrl(appContext), deviceCode, BuildConfig.VERSION_NAME)
+                val parameters = deviceTokenClient.fetch(ServerEndpointSettings.httpUrl(appContext), deviceCode, BuildConfig.VERSION_NAME)
                 Timber.tag("H5Token").i("H5 参数获取成功：连接=%d 字段数=%d", connectionId, parameters.size)
                 Result.success(parameters)
             } catch (cancelled: CancellationException) {
@@ -302,37 +300,36 @@ object ServerWebSocket {
 
     private fun applyConfiguration(context: Context) {
         val config = configuration(context)
-        mutableLoginPhase.value = "未开始"
-        loginJob?.cancel()
+        mutableDeviceTokenStatus.value = "未开始"
+        deviceTokenJob?.cancel()
         clearH5Token()
         manager.stop()
         val encrypted = encryptionEnabled(context)
         codec = ServerPacketCodec.webSocket(encrypted = encrypted)
         activePacketMode = if (encrypted) "SM4/ECB/PKCS7" else "JSON"
         if (config.enabled && config.url.isNotBlank() && config.validationError() == null) {
-            val app = context.applicationContext
-            loginJob = scope.launch {
-                val equipCode = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID)
-                if (equipCode.isNullOrBlank()) {
-                    mutableLoginPhase.value = "无法获取设备标识"
-                    Timber.w("无法获取设备标识，暂停登录")
+            val httpUrl = ServerEndpointSettings.httpUrl(context)
+            deviceTokenJob = scope.launch {
+                val equipCode = deviceCode
+                if (equipCode.isBlank()) {
+                    mutableDeviceTokenStatus.value = "无法获取设备标识"
+                    Timber.w("无法获取设备标识，暂停连接")
                     return@launch
                 }
-                retryLogin(onFailure = { error, attempt, retry ->
-                    val reason = if (error is LoginHttpException) "HTTP ${error.statusCode}"
+                retryDeviceToken(onFailure = { error, attempt, retry ->
+                    val reason = if (error is DeviceTokenHttpException) "HTTP ${error.statusCode}"
                         else error.javaClass.simpleName
-                    mutableLoginPhase.value = if (retry) "登录失败（$attempt/10）：$reason，5 秒后重试"
-                        else "登录连续失败 10 次，已暂停，请检查网络后点击重连（$reason）"
-                    Timber.w("服务器%s", mutableLoginPhase.value)
+                    mutableDeviceTokenStatus.value = if (retry) "获取设备令牌失败（$attempt/10）：$reason，5 秒后重试"
+                        else "获取设备令牌连续失败 10 次，请检查 HTTP 地址和网络后重连（$reason）"
+                    Timber.w("服务器%s", mutableDeviceTokenStatus.value)
                 }) { attempt ->
-                    mutableLoginPhase.value = "正在登录（$attempt/10）"
-                    val token = withContext(Dispatchers.IO) {
-                        ServerLoginClient(loginClient).login(ServerEndpointSettings.httpUrl(app), equipCode, ServerEndpointSettings.username(app), ServerEndpointSettings.password(app))
+                    mutableDeviceTokenStatus.value = "正在获取设备令牌（$attempt/10）"
+                    val url = runInterruptible(Dispatchers.IO) {
+                        deviceTokenClient.fetchWebSocketUrl(config.url, httpUrl, equipCode, BuildConfig.VERSION_NAME)
                     }
-                    val url = ServerLoginClient.authenticatedUrl(config.url, token, equipCode)
-                    mutableLoginPhase.value = "登录成功"
+                    mutableDeviceTokenStatus.value = "已获取设备令牌"
                     manager.start(WebSocketConfig(url, config.enabled, config.allowInsecure, config.headers))
-                    Timber.i("登录成功，正在建立服务器连接")
+                    Timber.i("已获取设备令牌，正在建立服务器连接")
                 }
             }
         } else {
@@ -353,7 +350,7 @@ object ServerWebSocket {
         running = false
         ttsPlayer?.stop()
         ttsPlayer = null
-        mutableLoginPhase.value = "已停止"
+        mutableDeviceTokenStatus.value = "已停止"
         commandQueue?.cancel()
         commandQueue = null
         commandJob?.cancel()
@@ -368,8 +365,8 @@ object ServerWebSocket {
         heartbeatJob = null
         receiveJob?.cancel()
         receiveJob = null
-        loginJob?.cancel()
-        loginJob = null
+        deviceTokenJob?.cancel()
+        deviceTokenJob = null
         monitor?.stop()
         monitor = null
         manager.stop()
@@ -396,7 +393,7 @@ object ServerWebSocket {
 
     fun statusText(value: WebSocketState = state.value): String {
         val label = when (value.status) {
-            WebSocketStatus.STOPPED -> if (running) mutableLoginPhase.value else "服务未启动"
+            WebSocketStatus.STOPPED -> if (running) mutableDeviceTokenStatus.value else "服务未启动"
             WebSocketStatus.DISABLED -> "已关闭"
             WebSocketStatus.NOT_CONFIGURED -> "未配置地址"
             WebSocketStatus.WAITING_NETWORK -> "等待网络"

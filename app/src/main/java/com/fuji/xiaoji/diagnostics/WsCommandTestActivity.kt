@@ -45,7 +45,7 @@ class WsCommandTestActivity : PermissionGuardActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { ServerWebSocket.state.collect { renderConnection() } }
-                launch { ServerWebSocket.loginPhase.collect { renderConnection() } }
+                launch { ServerWebSocket.deviceTokenStatus.collect { renderConnection() } }
                 launch { DownlinkDiagnostics.history.collect { renderMessages() } }
             }
         }
@@ -53,7 +53,7 @@ class WsCommandTestActivity : PermissionGuardActivity() {
 
     private fun renderConnection() {
         findViewById<TextView>(R.id.ws_test_connection).text = ServerWebSocket.statusText() +
-            "\n登录：${ServerWebSocket.loginPhase.value}" +
+            "\n设备令牌：${ServerWebSocket.deviceTokenStatus.value}" +
             if (ServerWebSocket.state.value.status != WebSocketStatus.CONNECTED) "\n请先在设置中启动服务并连接 WS。" else ""
         send.isEnabled = !sending && ServerWebSocket.state.value.status == WebSocketStatus.CONNECTED
     }

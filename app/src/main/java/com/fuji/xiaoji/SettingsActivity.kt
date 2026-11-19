@@ -49,7 +49,7 @@ class SettingsActivity : AppHostActivity() {
         refresh()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(ServerWebSocket.state, ServerWebSocket.loginPhase, VoiceController.state) { _, _, _ ->
+                combine(ServerWebSocket.state, ServerWebSocket.deviceTokenStatus, VoiceController.state) { _, _, _ ->
                     Unit
                 }.collect { refresh() }
             }

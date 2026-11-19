@@ -3,7 +3,7 @@
     <string name="settings_connection_save_before_test">请先保存连接配置，再打开指令联调。</string>
     <string name="settings_connection_title">服务器连接</string>
     <string name="settings_connection_status_title">连接状态</string>
-    <string name="settings_connection_status_format">%1$s\n登录：%2$s</string>
+    <string name="settings_connection_status_format">%1$s\n设备令牌：%2$s</string>
     <string name="settings_connection_config_title">连接配置</string>
     <string name="settings_connection_enable">启用服务器连接</string>
     <string name="settings_connection_url_hint">WebSocket 地址</string>

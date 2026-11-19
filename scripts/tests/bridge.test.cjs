@@ -78,7 +78,7 @@ test('mock observes voice state without requesting or executing decisions', asyn
  events.get('voice.state')({active:true,answer:'你好，我在。'});
  assert.equal(nodes.get('voice-state').textContent, '你好，我在。');
  assert.deepEqual(calls, ['debug.getState']);
- events.get('debug.state')({status:'CONNECTED',description:'已连接',login:'登录成功',equipCode:'device',retryDelayMillis:0});
+ events.get('debug.state')({status:'CONNECTED',description:'已连接',deviceTokenStatus:'已获取设备令牌',equipCode:'device',retryDelayMillis:0});
  assert.match(nodes.get('ws-summary').textContent, /已连接/);
  const receipt={id:1,atMillis:Date.now(),source:'真实 WS',type:'app',cmdType:'tts',chars:30,outcome:'待接入执行'};
  events.get('debug.downlink')(receipt);

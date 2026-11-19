@@ -3,7 +3,6 @@ package com.fuji.xiaoji.websocket
 import com.fuji.xiaoji.diagnostics.ServerLogClient
 import com.fuji.xiaoji.update.ServerVersionClient
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
@@ -13,19 +12,15 @@ import java.io.File
 
 /** 使用生产默认构造，保证配置了 WS 密钥也不会把 HTTP 加密。 */
 class ServerTransportProtocolTest {
-    @Test fun `登录识别更新日志所有 HTTP 默认发送明文 JSON`() = runBlocking {
+    @Test fun `设备令牌识别更新日志所有 HTTP 默认发送明文 JSON`() = runBlocking {
         MockWebServer().use { server ->
             val base = server.url("/").toString()
             server.enqueue(MockResponse().setBody("""{"code":0,"data":{"user":{"token":"test-token"}}}"""))
-            assertEquals("test-token", ServerLoginClient(OkHttpClient()).login(
-                base, "d", username = "protocol-user", password = "protocol-password",
-            ))
-            val login = server.takeRequest()
-            assertTrue(login.getHeader("Content-Type")!!.startsWith("application/json"))
-            val loginBody = JSONObject(login.body.readUtf8())
-            assertEquals("d", loginBody.getString("equipCode"))
-            assertEquals("protocol-user", loginBody.getString("username"))
-            assertEquals("protocol-password", loginBody.getString("password"))
+            assertEquals("test-token", ServerDeviceTokenClient().fetch(base, "d", "1")["token"])
+            val tokenRequest = server.takeRequest()
+            assertEquals("/app-api/app/token", tokenRequest.path)
+            assertTrue(tokenRequest.getHeader("Content-Type")!!.startsWith("application/json"))
+            assertEquals("d", JSONObject(tokenRequest.body.readUtf8()).getString("equipCode"))
             server.enqueue(MockResponse().setBody("""{"code":0}"""))
             ServerSttClient().submitCancellable(base, "d", "1", "测试", "r1")
             val stt = server.takeRequest()

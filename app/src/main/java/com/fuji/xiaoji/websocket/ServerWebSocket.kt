@@ -3,7 +3,6 @@ package com.fuji.xiaoji.websocket
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
-import androidx.annotation.MainThread
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ensureActive
@@ -33,6 +32,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** 由 XiaojiService 持有运行权；Activity / WebView 只能观察，不自行创建连接。 */
 object ServerWebSocket {
@@ -55,7 +57,11 @@ object ServerWebSocket {
     val deviceTokenStatus = mutableDeviceTokenStatus.asStateFlow()
     private var running = false
     private var deviceTokenJob: Job? = null
-    private var deviceTokenFailed = false
+    private val deviceTokenRequest = Mutex()
+    private val connectionExpected = MutableStateFlow(false)
+    private val mutableProlongedOutage = MutableStateFlow(false)
+    val prolongedOutage = mutableProlongedOutage.asStateFlow()
+    private var outageJob: Job? = null
     private var receiveJob: Job? = null
     private var heartbeatJob: Job? = null
     private var authJob: Job? = null
@@ -127,6 +133,14 @@ object ServerWebSocket {
         appContext = context.applicationContext
         if (running) return
         running = true
+        outageJob = scope.launch {
+            combine(connectionExpected, state) { expected, current ->
+                expected && current.status != WebSocketStatus.CONNECTED
+            }.prolongedOutage().collect { overdue ->
+                mutableProlongedOutage.value = overdue
+                if (overdue) Timber.tag("WsDiag").w("event=prolonged_outage")
+            }
+        }
         ttsPlayer = ServerTtsPlayer.create(context) { id, outcome, executed ->
             Timber.tag("WsTts").i("播报状态：id=%d 状态=%s", id, outcome)
             reportCommand(id, outcome, executed,
@@ -255,11 +269,20 @@ object ServerWebSocket {
         authJob = scope.launch {
             state.map { Triple(it.status, it.problem, it.connectionId) }.distinctUntilChanged()
                 .collectLatest { (status, problem, _) ->
-                    if (status == WebSocketStatus.BLOCKED && problem == WebSocketProblem.AUTHENTICATION) {
+                    if (status == WebSocketStatus.BLOCKED && problem != WebSocketProblem.CONFIGURATION &&
+                        connectionExpected.value) {
                         val wait = authRefresh.nextDelay()
-                        mutableDeviceTokenStatus.value = "WebSocket 鉴权失败，${wait / 1000} 秒后重新获取设备令牌"
+                        if (problem == WebSocketProblem.AUTHENTICATION) {
+                            mutableDeviceTokenStatus.value = "WebSocket 鉴权失败，${wait / 1000} 秒后重新获取设备令牌"
+                        }
                         delay(wait)
-                        if (running) applyConfiguration(context.applicationContext)
+                        if (running && connectionExpected.value) {
+                            when (problem) {
+                                WebSocketProblem.AUTHENTICATION, WebSocketProblem.NETWORK_MONITOR ->
+                                    applyConfiguration(context.applicationContext)
+                                else -> manager.reconnect()
+                            }
+                        }
                     } else if (status == WebSocketStatus.CONNECTED) {
                         delay(60_000)
                         authRefresh.stable()
@@ -328,17 +351,18 @@ object ServerWebSocket {
         }
     }
 
-    private fun applyConfiguration(context: Context, tokenAttempts: Int = 10) {
+    private fun applyConfiguration(context: Context) {
         val config = configuration(context)
+        val expected = config.enabled && config.url.isNotBlank() && config.validationError() == null
+        connectionExpected.value = expected
         mutableDeviceTokenStatus.value = "未开始"
-        deviceTokenFailed = false
         deviceTokenJob?.cancel()
         clearH5Token()
         manager.stop()
         val encrypted = encryptionEnabled(context)
         codec = ServerPacketCodec.webSocket(encrypted = encrypted)
         activePacketMode = if (encrypted) "SM4/ECB/PKCS7" else "JSON"
-        if (config.enabled && config.url.isNotBlank() && config.validationError() == null) {
+        if (expected) {
             val httpUrl = ServerEndpointSettings.httpUrl(context)
             deviceTokenJob = scope.launch {
                 val equipCode = deviceCode
@@ -347,17 +371,17 @@ object ServerWebSocket {
                     Timber.w("无法获取设备标识，暂停连接")
                     return@launch
                 }
-                retryDeviceToken(maxAttempts = tokenAttempts, onFailure = { error, attempt, retry ->
+                retryDeviceToken(onFailure = { error, attempt, waitMillis ->
                     val reason = if (error is DeviceTokenHttpException) "HTTP ${error.statusCode}"
                         else error.javaClass.simpleName
-                    deviceTokenFailed = !retry
-                    mutableDeviceTokenStatus.value = if (retry) "获取设备令牌失败（$attempt/$tokenAttempts）：$reason，5 秒后重试"
-                        else "获取设备令牌失败（$attempt/$tokenAttempts）：$reason，切回前台或手动重连可重试"
-                    Timber.w("服务器%s", mutableDeviceTokenStatus.value)
+                    mutableDeviceTokenStatus.value = "获取设备令牌第 $attempt 次失败，${waitMillis / 1000} 秒后重试（$reason）"
+                    Timber.tag("WsDiag").w("event=token_retry attempt=%d waitMs=%d reason=%s", attempt, waitMillis, reason)
                 }) { attempt ->
-                    mutableDeviceTokenStatus.value = "正在获取设备令牌（$attempt/$tokenAttempts）"
-                    val url = runInterruptible(Dispatchers.IO) {
-                        deviceTokenClient.fetchWebSocketUrl(config.url, httpUrl, equipCode, BuildConfig.VERSION_NAME)
+                    val url = deviceTokenRequest.withLock {
+                        mutableDeviceTokenStatus.value = "正在获取设备令牌（第 $attempt 次）"
+                        runInterruptible(Dispatchers.IO) {
+                            deviceTokenClient.fetchWebSocketUrl(config.url, httpUrl, equipCode, BuildConfig.VERSION_NAME)
+                        }
                     }
                     mutableDeviceTokenStatus.value = "已获取设备令牌"
                     manager.start(WebSocketConfig(url, config.enabled, config.allowInsecure, config.headers))
@@ -367,7 +391,7 @@ object ServerWebSocket {
         } else {
             manager.start(config)
         }
-        if (config.enabled && config.url.isNotBlank() && config.validationError() == null) {
+        if (expected) {
             val observer = monitor ?: DefaultNetworkMonitor(context).also { monitor = it }
             observer.start(manager::networkChanged, manager::networkMonitorFailed)
         } else {
@@ -380,6 +404,10 @@ object ServerWebSocket {
     fun stop() {
         mutableRevision.value++
         running = false
+        outageJob?.cancel()
+        outageJob = null
+        connectionExpected.value = false
+        mutableProlongedOutage.value = false
         ttsPlayer?.stop()
         ttsPlayer = null
         mutableDeviceTokenStatus.value = "已停止"
@@ -399,7 +427,6 @@ object ServerWebSocket {
         receiveJob = null
         deviceTokenJob?.cancel()
         deviceTokenJob = null
-        deviceTokenFailed = false
         monitor?.stop()
         monitor = null
         manager.stop()
@@ -409,23 +436,6 @@ object ServerWebSocket {
     fun reconnect(context: Context) {
         if (!running) return
         applyConfiguration(context) // 网络监听注册失败时允许手动重试。
-    }
-
-    /** 复用服务的令牌任务和 WS 状态机；切回前台不会单独创建另一条连接。 */
-    @MainThread
-    fun recoverOnForeground(context: Context) {
-        if (!running) return
-        val before = state.value
-        val recovery = foregroundRecovery(before, deviceTokenJob?.isActive == true, deviceTokenFailed)
-        if (recovery == ForegroundRecovery.NONE) return
-        Timber.tag("WsDiag").i("event=foreground_recovery action=%s state=%s problem=%s",
-            recovery, before.status, before.problem)
-        when (recovery) {
-            ForegroundRecovery.FETCH_TOKEN -> applyConfiguration(context, tokenAttempts = 1)
-            ForegroundRecovery.ACCELERATE_SOCKET -> manager.ensureConnected()
-            ForegroundRecovery.RETRY_SOCKET -> manager.reconnect()
-            ForegroundRecovery.NONE -> Unit
-        }
     }
 
     /** 唤醒或尚未发送语音时调用；只加速可恢复的断线，不重置健康连接或解除配置阻断。 */

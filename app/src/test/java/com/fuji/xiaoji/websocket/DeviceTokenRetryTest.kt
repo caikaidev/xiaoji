@@ -7,30 +7,17 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class DeviceTokenRetryTest {
-    @Test fun `前台恢复失败时只请求一次`() = runTest {
+    @Test fun `连续失败超过十次仍会继续且退避最多一分钟`() = runTest {
         var calls = 0
-        val failures = mutableListOf<Boolean>()
+        val delays = mutableListOf<Long>()
         val start = testScheduler.currentTime
-        retryDeviceToken(maxAttempts = 1, onFailure = { _, _, retry -> failures += retry }) {
+        retryDeviceToken(onFailure = { _, _, delay -> delays += delay }) {
             calls++
-            throw java.io.IOException()
+            if (calls <= 12) throw java.io.IOException()
         }
-        assertEquals(1, calls)
-        assertEquals(listOf(false), failures)
-        assertEquals(start, testScheduler.currentTime)
-    }
-
-    @Test fun `连续失败仅请求十次且最后一次不再等待`() = runTest {
-        var calls = 0
-        val failures = mutableListOf<Pair<Int, Boolean>>()
-        val start = testScheduler.currentTime
-        retryDeviceToken(onFailure = { _, attempt, retry -> failures += attempt to retry }) {
-            calls++
-            throw java.io.IOException()
-        }
-        assertEquals(10, calls)
-        assertEquals(45_000L, testScheduler.currentTime - start)
-        assertEquals((1..10).map { it to (it < 10) }, failures)
+        assertEquals(13, calls)
+        assertEquals(listOf(5_000L, 10_000L, 20_000L, 40_000L) + List(8) { 60_000L }, delays)
+        assertEquals(delays.sum(), testScheduler.currentTime - start)
     }
 
     @Test fun `成功后立即结束且新一轮重新计数`() = runTest {

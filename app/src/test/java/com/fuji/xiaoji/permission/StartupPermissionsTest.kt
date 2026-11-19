@@ -9,8 +9,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartupPermissionsTest {
-    @Test fun microphoneAndCameraAreMandatoryRuntimePermissions() {
-        listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA).forEach { permission ->
+    @Test fun microphoneCameraAndOutgoingCallsAreMandatoryRuntimePermissions() {
+        listOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA,
+            Manifest.permission.CALL_PHONE,
+        ).forEach { permission ->
             assertTrue(StartupPermissions.requirements.any {
                 it.required && (it.access as? PermissionAccess.Runtime)?.permission == permission
             })

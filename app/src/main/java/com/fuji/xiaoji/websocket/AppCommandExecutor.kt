@@ -1,8 +1,13 @@
 package com.fuji.xiaoji.websocket
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
+import android.telecom.TelecomManager
+import androidx.core.content.ContextCompat
 import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPreviewController
@@ -22,10 +27,20 @@ internal class AppCommandExecutor(context: Context) {
         check(StartupPermissions.ready(app)) { "缺少启动权限" }
         when (command.type) {
             "call_up" -> {
-                // 远程指令进入系统拨号盘，号码展示并由用户确认，不能把界面打开记为通话成功。
-                app.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", command.value, null))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                "拨号盘已打开，等待用户拨出"
+                val telecom = checkNotNull(app.getSystemService(TelecomManager::class.java)) {
+                    "系统电话服务不可用"
+                }
+                if (ContextCompat.checkSelfPermission(app, Manifest.permission.CALL_PHONE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                    error("缺少拨打电话权限")
+                }
+                // 提交拨打请求，由系统选择电话账户和处理后续通话状态。
+                try {
+                    telecom.placeCall(Uri.fromParts("tel", command.value, null), Bundle())
+                } catch (_: SecurityException) {
+                    error("系统拒绝拨打电话请求")
+                }
+                "拨打请求已交给系统"
             }
             "open_app" -> {
                 val intent = app.packageManager.getLaunchIntentForPackage(command.value)

@@ -18,18 +18,18 @@ import timber.log.Timber
 /** 首页与设置页复用原有权限和前台语音恢复逻辑；只有首页调用启动流程。 */
 abstract class AppHostActivity : PermissionGuardActivity() {
 
-    /** 打电话指令用；拒绝了也不影响其他功能，打电话会降级为打开拨号盘。 */
-    private val callPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    /** 通讯录仍可选，拨打电话权限由启动清单统一检查。 */
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         refresh()
     }
 
     private var pendingHomeStart = false
-    private var requestCallOnStart = false
-    private var waitingForCallPrompt = false
+    private var requestContactsOnStart = false
+    private var waitingForContactsPrompt = false
 
     protected fun startHomeServices(savedInstanceState: Bundle?) {
         pendingHomeStart = true
-        requestCallOnStart = savedInstanceState == null
+        requestContactsOnStart = savedInstanceState == null
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -50,7 +50,7 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         if (automaticRecovery && (!KeepAlive.isActive(this) || !KeepAlive.isRestoreOnBootEnabled(this))) {
             // 自动请求排队期间可能已被用户停用；不能借首页启动重新置 active=true。
             pendingHomeStart = false
-            requestCallOnStart = false
+            requestContactsOnStart = false
             Timber.i("BootVoiceRecovery home_start_cancelled")
             return
         }
@@ -58,11 +58,11 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         if (pendingHomeStart) {
             pendingHomeStart = false
             KeepAlive.start(this, XiaojiService::class.java)
-            // 开机恢复不弹电话/通讯录或更新确认，避免引入另一道无关的手动操作。
-            if (requestCallOnStart && !automaticRecovery) {
-                waitingForCallPrompt = true
-                requestCallIfNeeded {
-                    waitingForCallPrompt = false
+            // 开机恢复不弹可选的通讯录或更新确认，避免引入另一道手动操作。
+            if (requestContactsOnStart && !automaticRecovery) {
+                waitingForContactsPrompt = true
+                requestContactsIfNeeded {
+                    waitingForContactsPrompt = false
                     if (!isFinishing && !isDestroyed) onHomeForeground()
                 }
                 return
@@ -74,37 +74,31 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         ) {
             KeepAlive.start(this, XiaojiService::class.java)
         }
-        if (!automaticRecovery && !waitingForCallPrompt) onHomeForeground()
+        if (!automaticRecovery && !waitingForContactsPrompt) onHomeForeground()
     }
 
-    /** 首页每次恢复前台时调用；首次启动等待电话权限说明关闭，开机自动恢复不打断用户。 */
+    /** 首页每次恢复前台时调用；首次启动等待通讯录权限说明关闭，开机自动恢复不打断用户。 */
     protected open fun onHomeForeground() = Unit
 
-    private fun missingCallPermissions() = CALL_PERMISSIONS.filter {
-        ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-    }
-
-    /** 缺电话 / 通讯录权限时先说明用途再申请；弹框关闭后执行 [then]。 */
-    protected fun requestCallIfNeeded(then: () -> Unit = {}) {
-        val missing = missingCallPermissions()
-        if (missing.isEmpty() || isFinishing) {
+    /** 通讯录未授权时先说明用途再申请；弹框关闭后执行 [then]。 */
+    private fun requestContactsIfNeeded(then: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
+            == PackageManager.PERMISSION_GRANTED || isFinishing) {
             then()
             return
         }
         AlertDialog.Builder(this)
             .setTitle(R.string.perm_call_title)
             .setMessage(R.string.perm_call_message)
-            .setPositiveButton(R.string.perm_mic_grant) { _, _ -> callPermissions.launch(missing.toTypedArray()) }
+            .setPositiveButton(R.string.perm_mic_grant) { _, _ ->
+                contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+            }
             .setNegativeButton(R.string.perm_mic_later, null)
             .setOnDismissListener { then() }
             .show()
     }
 
     protected open fun refresh() = Unit
-
-    companion object {
-        private val CALL_PERMISSIONS = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS)
-    }
 }
 
 

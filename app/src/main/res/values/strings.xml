@@ -41,8 +41,8 @@
     <string name="voice_panel_thinking">正在处理…</string>
     <string name="voice_answer_last">最近一次回复：%1$s</string>
     <string name="action_open_web_test">打开内嵌网页</string>
-    <string name="perm_call_title">需要电话和通讯录权限</string>
-    <string name="perm_call_message">说“给张三打电话”时，小集在手机本地的通讯录里查号码并直接拨出，通讯录不会上传。不授权时只会打开拨号盘。</string>
+    <string name="perm_call_title">允许读取联系人</string>
+    <string name="perm_call_message">小集可在本机通讯录里查询联系人的电话号码，或将来电号码匹配为姓名。通讯录不会上传，可以稍后在权限设置中开启。</string>
     <string name="web_load_failed">网页加载失败</string>
     <string name="web_load_failed_detail">网页加载失败：%1$s
 请检查网络后重试</string>

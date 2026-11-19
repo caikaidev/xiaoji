@@ -30,7 +30,7 @@
     <!-- 唤醒后的听写与回应播报走讯飞在线接口 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- 语音指令打电话：在本机通讯录查号码后直接拨出；没有权限时降级为打开拨号盘 -->
+    <!-- 业务服务器或语音指令拨打电话；通讯录用于在本机匹配联系人 -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- 唤醒时短震动 -->

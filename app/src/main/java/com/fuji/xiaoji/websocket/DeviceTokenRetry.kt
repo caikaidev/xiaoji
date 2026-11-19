@@ -5,12 +5,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 
-/** 每轮最多请求设备令牌十次；成功或取消立即结束，耗尽后由用户手动发起新一轮。 */
+/** 成功或取消立即结束；启动默认最多十次，切回前台可只发起一次。 */
 internal suspend fun retryDeviceToken(
+    maxAttempts: Int = 10,
     onFailure: (Exception, Int, Boolean) -> Unit,
     request: suspend (Int) -> Unit,
 ) {
-    for (attempt in 1..10) {
+    for (attempt in 1..maxAttempts) {
         currentCoroutineContext().ensureActive()
         try {
             request(attempt)
@@ -18,7 +19,7 @@ internal suspend fun retryDeviceToken(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            val retry = attempt < 10
+            val retry = attempt < maxAttempts
             onFailure(error, attempt, retry)
             if (retry) delay(5_000)
         }

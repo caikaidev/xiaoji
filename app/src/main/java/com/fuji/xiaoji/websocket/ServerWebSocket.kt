@@ -3,6 +3,7 @@ package com.fuji.xiaoji.websocket
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.annotation.MainThread
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ensureActive
@@ -54,6 +55,7 @@ object ServerWebSocket {
     val deviceTokenStatus = mutableDeviceTokenStatus.asStateFlow()
     private var running = false
     private var deviceTokenJob: Job? = null
+    private var deviceTokenFailed = false
     private var receiveJob: Job? = null
     private var heartbeatJob: Job? = null
     private var authJob: Job? = null
@@ -326,9 +328,10 @@ object ServerWebSocket {
         }
     }
 
-    private fun applyConfiguration(context: Context) {
+    private fun applyConfiguration(context: Context, tokenAttempts: Int = 10) {
         val config = configuration(context)
         mutableDeviceTokenStatus.value = "未开始"
+        deviceTokenFailed = false
         deviceTokenJob?.cancel()
         clearH5Token()
         manager.stop()
@@ -344,14 +347,15 @@ object ServerWebSocket {
                     Timber.w("无法获取设备标识，暂停连接")
                     return@launch
                 }
-                retryDeviceToken(onFailure = { error, attempt, retry ->
+                retryDeviceToken(maxAttempts = tokenAttempts, onFailure = { error, attempt, retry ->
                     val reason = if (error is DeviceTokenHttpException) "HTTP ${error.statusCode}"
                         else error.javaClass.simpleName
-                    mutableDeviceTokenStatus.value = if (retry) "获取设备令牌失败（$attempt/10）：$reason，5 秒后重试"
-                        else "获取设备令牌连续失败 10 次，请检查 HTTP 地址和网络后重连（$reason）"
+                    deviceTokenFailed = !retry
+                    mutableDeviceTokenStatus.value = if (retry) "获取设备令牌失败（$attempt/$tokenAttempts）：$reason，5 秒后重试"
+                        else "获取设备令牌失败（$attempt/$tokenAttempts）：$reason，切回前台或手动重连可重试"
                     Timber.w("服务器%s", mutableDeviceTokenStatus.value)
                 }) { attempt ->
-                    mutableDeviceTokenStatus.value = "正在获取设备令牌（$attempt/10）"
+                    mutableDeviceTokenStatus.value = "正在获取设备令牌（$attempt/$tokenAttempts）"
                     val url = runInterruptible(Dispatchers.IO) {
                         deviceTokenClient.fetchWebSocketUrl(config.url, httpUrl, equipCode, BuildConfig.VERSION_NAME)
                     }
@@ -395,6 +399,7 @@ object ServerWebSocket {
         receiveJob = null
         deviceTokenJob?.cancel()
         deviceTokenJob = null
+        deviceTokenFailed = false
         monitor?.stop()
         monitor = null
         manager.stop()
@@ -404,6 +409,23 @@ object ServerWebSocket {
     fun reconnect(context: Context) {
         if (!running) return
         applyConfiguration(context) // 网络监听注册失败时允许手动重试。
+    }
+
+    /** 复用服务的令牌任务和 WS 状态机；切回前台不会单独创建另一条连接。 */
+    @MainThread
+    fun recoverOnForeground(context: Context) {
+        if (!running) return
+        val before = state.value
+        val recovery = foregroundRecovery(before, deviceTokenJob?.isActive == true, deviceTokenFailed)
+        if (recovery == ForegroundRecovery.NONE) return
+        Timber.tag("WsDiag").i("event=foreground_recovery action=%s state=%s problem=%s",
+            recovery, before.status, before.problem)
+        when (recovery) {
+            ForegroundRecovery.FETCH_TOKEN -> applyConfiguration(context, tokenAttempts = 1)
+            ForegroundRecovery.ACCELERATE_SOCKET -> manager.ensureConnected()
+            ForegroundRecovery.RETRY_SOCKET -> manager.reconnect()
+            ForegroundRecovery.NONE -> Unit
+        }
     }
 
     /** 唤醒或尚未发送语音时调用；只加速可恢复的断线，不重置健康连接或解除配置阻断。 */

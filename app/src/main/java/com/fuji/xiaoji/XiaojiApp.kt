@@ -2,12 +2,16 @@ package com.fuji.xiaoji
 
 import android.app.Application
 import android.os.Build
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.FoundationConfig
 import com.fuji.foundation.update.UpdateConfig
 import com.fuji.foundation.update.DeviceIds
 import com.fuji.xiaoji.update.ServerVersionClient
 import com.fuji.xiaoji.websocket.ServerVoiceHandler
+import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceRecognitionEvents
@@ -38,6 +42,11 @@ class XiaojiApp : Application() {
         HomeVoiceRuntime.init(this)
         ServerVoiceHandler.init(this)
         VoiceController.queryHandler = VoiceRecognitionEvents.forwardingTo(ServerVoiceHandler)
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                ServerWebSocket.recoverOnForeground(this@XiaojiApp)
+            }
+        })
         Timber.i("Xiaoji started: v%s(%d) %s %s",
             BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.MANUFACTURER, Build.MODEL)
     }

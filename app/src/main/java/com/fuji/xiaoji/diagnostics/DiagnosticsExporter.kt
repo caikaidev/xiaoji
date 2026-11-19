@@ -21,7 +21,7 @@ import java.util.zip.ZipOutputStream
 object DiagnosticsExporter {
     private const val MAX_TAIL_BYTES = 1024 * 1024
     private val wsBusinessLine = Regex(
-        """^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [A-Z]/(?:WsReceive: event=|WsCommand: event=|DialDiag: |WsDiag: state=)"""
+        """^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} [A-Z]/(?:WsReceive: event=|WsCommand: event=|DialDiag: |WsDiag: (?:state=|event=foreground_recovery))"""
     )
 
     fun statusSnapshot(): String {

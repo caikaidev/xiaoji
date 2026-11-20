@@ -74,7 +74,6 @@ jobs:
           XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
           XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
           XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
-          XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL }}
         run: |
           for name in XIAOJI_IFLYTEK_APPID XIAOJI_IFLYTEK_APIKEY XIAOJI_IFLYTEK_APISECRET; do
             if [ -n "${!name}" ]; then state="已配置"; else state="未配置（语音功能不会启用）"; fi
@@ -88,7 +87,8 @@ jobs:
         env:
           SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
           # 与本机 local.properties 对应；密钥只从 Secrets 注入。
-          XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL }}
+          # 仓库变量仍为旧默认地址时，让 Gradle 使用新版默认值。
+          XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL != 'http://120.26.47.4:9611' && vars.XIAOJI_HTTP_URL || '' }}
           XIAOJI_SM4_KEY: ${{ secrets.XIAOJI_SM4_KEY }}
           # 留空沿用普通合成；超拟人填写已开通的 vcn，例如 x6_lingxiaoxuan_pro。
           XIAOJI_VOICE_SMARTTTSVOICE: ${{ vars.XIAOJI_VOICE_SMARTTTSVOICE }}
@@ -97,7 +97,7 @@ jobs:
           XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
           XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
           XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
-          XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL }}
+          XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL != 'ws://120.26.47.4:9611/app-api/app/ws' && vars.XIAOJI_WS_URL || '' }}
 
       # 4. 要求恰好一个 release APK，原样复制到暂存目录，文件名追加 checkout 短 SHA / run ID / attempt
       - name: Stage Release APK

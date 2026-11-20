@@ -3,12 +3,12 @@ package com.fuji.xiaoji.web
 import android.content.Context
 import com.fuji.xiaoji.BuildConfig
 
-/** 首页地址独立持久化，空值始终表示使用 APK 内的 Mock。 */
+/** 未保存首页地址时使用构建默认值，主动保存空值时使用 APK 内的 Mock。 */
 object HomePageSettings {
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences("home_page", Context.MODE_PRIVATE)
 
-    fun url(context: Context): String = preferences(context).getString("url", "").orEmpty()
+    fun url(context: Context): String = preferences(context).getString("url", BuildConfig.HOME_URL).orEmpty()
 
     fun page(context: Context): HomePagePolicy =
         HomePagePolicy.fromConfiguredUrl(url(context), BuildConfig.HOME_ALLOWED_HOSTS)

@@ -106,6 +106,7 @@ object ServerWebSocket {
                 "ws://2544109d.r7.cpolar.top/app-api/app/ws",
                 "ws://475431f.r7.cpolar.top/app-api/app/app",
                 "ws://475431f.r7.cpolar.top/app-api/app/ws",
+                "ws://120.26.47.4:9611/app-api/app/ws",
             )) {
             BuildConfig.WS_URL
         } else savedUrl

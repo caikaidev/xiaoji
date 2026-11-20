@@ -54,15 +54,15 @@ android {
         applicationId = "com.fuji.xiaoji"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.0.2"
+        versionCode = 3
+        versionName = "0.0.3"
 
         buildConfigField("String", "BUILD_TIME", "\"$buildTimeLabel\"")
         buildConfigField("String", "BUILD_ID", "\"$buildId\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
 
-        // 首页留空时使用本地 Mock；远程页面必须同时配置 HTTPS 域名白名单，且不注入 Bridge。
-        buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url"))
+        // 默认使用线上首页；设置中可切换到本地 Mock。远程页面不注入本地 Bridge。
+        buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url", "http://116.148.230.176:9100"))
         buildConfigField("String", "HOME_ALLOWED_HOSTS", quotedBuildValue("xiaoji.home.allowedHosts"))
 
         // 业务服务器默认地址；WebSocket 地址可在设置页覆盖。
@@ -73,8 +73,8 @@ android {
         buildConfigField("String", "CAMERA_LEFT", quotedBuildValue("xiaoji.camera.left"))
         buildConfigField("String", "CAMERA_RIGHT", quotedBuildValue("xiaoji.camera.right"))
         buildConfigField("String", "CAMERA_BEHIND", quotedBuildValue("xiaoji.camera.behind"))
-        buildConfigField("String", "HTTP_URL", quotedBuildValue("xiaoji.http.url", "http://120.26.47.4:9611"))
-        buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url", "ws://120.26.47.4:9611/app-api/app/ws"))
+        buildConfigField("String", "HTTP_URL", quotedBuildValue("xiaoji.http.url", "http://116.148.230.176:9000/gateway"))
+        buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url", "ws://116.148.230.176:9000/gateway/app-api/app/ws"))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

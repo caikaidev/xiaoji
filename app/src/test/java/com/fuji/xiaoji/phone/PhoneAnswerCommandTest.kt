@@ -1,10 +1,19 @@
 package com.fuji.xiaoji.phone
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneAnswerCommandTest {
+    @Test fun incomingAnnouncementOmitsAnswerKeywords() {
+        assertEquals("张三来电。", PhoneAnswerCommand.announcement("张三"))
+        assertEquals("陌生号码来电。", PhoneAnswerCommand.announcement("陌生号码"))
+        assertEquals("有来电。", PhoneAnswerCommand.announcement("有电话"))
+        assertEquals("有来电。", PhoneAnswerCommand.announcement("联系人接听"))
+        assertEquals("有来电。", PhoneAnswerCommand.announcement("不要借丁"))
+    }
+
     @Test fun acceptsExplicitAnswer() {
         listOf("接听", "接听。", " 接听！", "接听电话", "接电话")
             .forEach { assertTrue(it, PhoneAnswerCommand.matches(it)) }

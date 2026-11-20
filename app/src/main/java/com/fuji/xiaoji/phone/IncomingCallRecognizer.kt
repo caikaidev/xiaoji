@@ -14,7 +14,7 @@ import timber.log.Timber
 
 /**
  * 来电专用短句听写：只消费讯飞最终结果，不经过 LLM、HTTP 业务接口或 WS。
- * 录音和 IAT 只在本轮来电存活；迟到回调按 generation 丢弃。
+ * 一通来电共用一次录音；讯飞每段听写有独立连接。迟到回调按来电及听写段过滤。
  */
 internal class IncomingCallRecognizer(
     private val context: Context,
@@ -26,11 +26,17 @@ internal class IncomingCallRecognizer(
     private val config by lazy { VoiceConfig.fromBuild() }
     private val http by lazy { OkHttpClient() }
     private var generation = 0
+    private var segment = 0
     private var active = false
     private var ending = false
     private var recorder: AudioCapture? = null
     private var iat: XfIatClient? = null
     private var frames = 0
+    private val listenTimeout = Runnable { finishInput() }
+    private val finalTimeout = Runnable {
+        onStatus("识别超时，保留人工接听")
+        stop()
+    }
 
     fun start() {
         stop()
@@ -46,47 +52,18 @@ internal class IncomingCallRecognizer(
 
         val token = ++generation
         active = true
-        ending = false
-        frames = 0
-        val client = XfIatClient(http, config, object : XfIatClient.Listener {
-            override fun onPartial(text: String) = Unit
-            override fun onFinal(text: String) {
-                main.post {
-                    if (token != generation || !active) return@post
-                    val matched = PhoneAnswerCommand.matches(text)
-                    onRecognized(text, matched)
-                    onStatus(if (matched) "已识别到接听指令" else "未识别到接听口令")
-                    stop()
-                    // 必须先释放录音，再交给 Service 校验当前来电并执行系统接听。
-                    if (matched) onAnswered()
-                }
-            }
-            override fun onError(message: String) {
-                main.post {
-                    if (token == generation && active) {
-                        Timber.w("Incoming call IAT failed: %s", message.substringBefore('：').take(60))
-                        onStatus("讯飞识别失败，保留人工接听")
-                        stop()
-                    }
-                }
-            }
-        })
-        iat = client
-        val startError = runCatching { client.start() }.exceptionOrNull()
-        if (startError != null) {
-            onStatus("讯飞监听启动失败")
-            stop()
-            return
-        }
-
+        startSegment(token)
+        if (!active) return
         recorder = AudioCapture(
             effects = AudioCapture.Effects(
                 config.noiseSuppressor, config.echoCanceler, config.autoGain),
             onAudio = { pcm ->
                 main.post {
                     if (token == generation && active && !ending) {
-                        frames++
-                        client.write(pcm)
+                        iat?.let {
+                            frames++
+                            it.write(pcm)
+                        }
                     }
                 }
             },
@@ -100,30 +77,82 @@ internal class IncomingCallRecognizer(
                 }
             },
         ).also { it.start() }
-        onStatus("讯飞正在监听“接听”（8秒）")
+        main.postDelayed(listenTimeout, MAX_BEFORE_ANNOUNCEMENT_END_MS)
+        onStatus("讯飞正在监听“接听”")
+    }
 
-        main.postDelayed({
-            if (token == generation && active && !ending) {
-                ending = true
-                recorder?.stop()
-                recorder = null
-                if (frames == 0) {
-                    onStatus("未收到麦克风数据")
-                    stop()
-                } else {
-                    iat?.endInput()
-                    main.postDelayed({
-                        if (token == generation && active) {
-                            onStatus("识别超时，保留人工接听")
-                            stop()
+    fun onAnnouncementFinished() {
+        if (!active || ending) return
+        main.removeCallbacks(listenTimeout)
+        main.postDelayed(listenTimeout, POST_ANNOUNCEMENT_LISTEN_MS)
+    }
+
+    private fun startSegment(token: Int) {
+        val currentSegment = ++segment
+        frames = 0
+        val client = XfIatClient(http, config, object : XfIatClient.Listener {
+            override fun onPartial(text: String) = Unit
+            override fun onFinal(text: String) {
+                main.post {
+                    if (token != generation || currentSegment != segment || !active) return@post
+                    val matched = PhoneAnswerCommand.matches(text)
+                    onRecognized(text, matched)
+                    if (matched) {
+                        onStatus("已识别到接听指令")
+                        onAnswered()
+                        if (active) stop()
+                    } else if (ending) {
+                        onStatus("未识别到接听口令")
+                        stop()
+                    } else {
+                        iat = null
+                        if (text.isNotBlank()) {
+                            onStatus("未识别到接听口令，继续监听")
+                            startSegment(token)
+                        } else {
+                            main.postDelayed({
+                                if (token == generation && active && !ending && iat == null) startSegment(token)
+                            }, EMPTY_RESULT_RETRY_MS)
                         }
-                    }, FINAL_WAIT_MS)
+                    }
                 }
             }
-        }, LISTEN_MS)
+            override fun onError(message: String) {
+                main.post {
+                    if (token == generation && currentSegment == segment && active) {
+                        Timber.w("Incoming call IAT failed: %s", message.substringBefore('：').take(60))
+                        onStatus("讯飞识别失败，保留人工接听")
+                        stop()
+                    }
+                }
+            }
+        })
+        iat = client
+        val startError = runCatching { client.start() }.exceptionOrNull()
+        if (startError != null) {
+            onStatus("讯飞监听启动失败")
+            stop()
+        }
+    }
+
+    private fun finishInput() {
+        if (!active || ending) return
+        ending = true
+        recorder?.stop()
+        recorder = null
+        val client = iat
+        if (frames == 0 || client == null) {
+            onStatus("未收到可识别的麦克风数据")
+            stop()
+            return
+        }
+        client.endInput()
+        main.postDelayed(finalTimeout, FINAL_WAIT_MS)
     }
 
     fun stop() {
+        main.removeCallbacks(listenTimeout)
+        main.removeCallbacks(finalTimeout)
         generation++
         active = false
         ending = false
@@ -134,7 +163,9 @@ internal class IncomingCallRecognizer(
     }
 
     companion object {
-        private const val LISTEN_MS = 8_000L
+        private const val POST_ANNOUNCEMENT_LISTEN_MS = 8_000L
+        private const val MAX_BEFORE_ANNOUNCEMENT_END_MS = 16_000L
         private const val FINAL_WAIT_MS = 4_000L
+        private const val EMPTY_RESULT_RETRY_MS = 250L
     }
 }

@@ -8,6 +8,10 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** 真实与模拟消息共用分类入口；仅输出白名单字段，不执行指令或回显原始报文。 */
 internal object DownlinkDiagnostics {
+    private val businessFields = listOf(
+        "type", "cmdType", "equipCode", "timestamp", "messageId", "requestId",
+        "phone", "content", "operateType", "camera", "package", "url", "status",
+    )
     private val sequence = AtomicLong()
     private val mutableLatest = MutableStateFlow<JSONObject?>(null)
     val latest = mutableLatest.asStateFlow()
@@ -57,9 +61,26 @@ internal object DownlinkDiagnostics {
             command.isBlank() -> "缺少 cmdType，未处理"
             else -> "app 指令已收到，等待校验和执行"
         }
-        return JSONObject().put("source", if (simulated) "本地模拟" else "真实 WS")
+        val result = JSONObject().put("source", if (simulated) "本地模拟" else "真实 WS")
             .put("connectionId", connectionId).put("chars", text.length)
             .put("json", packet != null).put("type", type.take(40)).put("cmdType", command.take(80))
             .put("code", code ?: JSONObject.NULL).put("executed", false).put("outcome", outcome)
+        if (data != null && command !in setOf("keep_alived", "command_result")) {
+            val fields = JSONObject()
+            for (key in businessFields) {
+                fields.put(key, when (data.opt(key)) {
+                    null -> "missing"
+                    JSONObject.NULL -> "null"
+                    is String -> "string"
+                    is Number -> "number"
+                    is Boolean -> "boolean"
+                    is JSONObject -> "object"
+                    else -> "array"
+                })
+            }
+            result.put("fieldTypes", fields)
+            (data.opt("timestamp") as? Number)?.let { result.put("commandTimestamp", it) }
+        }
+        return result
     }
 }

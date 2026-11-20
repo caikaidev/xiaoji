@@ -201,6 +201,10 @@ class XiaojiService : KeepAliveService() {
         VoiceController.onCellularCallStateChanged(state) {
             if (isRinging(session)) {
                 voiceReleased = true
+                if (CellularCallSettings.autoVoiceAnswer(this)) {
+                    if (microphoneAllowed) recognizer.start()
+                    else CellularCallDiagnostics.stage = "麦克风前台服务未就绪"
+                }
                 maybeAnnounce(session)
             }
         }
@@ -274,23 +278,19 @@ class XiaojiService : KeepAliveService() {
     }
 
     private fun maybeAnnounce(session: Int) {
-        if (!isRinging(session) || !voiceReleased || !callerResolved ||
+        if (!isRinging(session) || answerRequested || !voiceReleased || !callerResolved ||
             announcementStarted) return
         announcementStarted = true
         if (!CellularCallSettings.autoVoiceAnswer(this)) {
             CellularCallDiagnostics.stage = "自动语音接听已关闭"
             return
         }
-        CellularCallDiagnostics.stage = "正在播报来电提示"
-        announcer.play(callerLabel) { played ->
+        announcer.play(callerLabel, onPlaybackStarted = {
+            CellularCallDiagnostics.trace("tts_playback_started", "played=true")
+        }) { played ->
             if (!isRinging(session) || answerRequested) return@play
             CellularCallDiagnostics.trace("tts_finished", "played=$played")
-            mainHandler.postDelayed({
-                if (isRinging(session) && !answerRequested) {
-                    if (microphoneAllowed) recognizer.start()
-                    else CellularCallDiagnostics.stage = "麦克风前台服务未就绪"
-                }
-            }, TTS_TAIL_MS)
+            recognizer.onAnnouncementFinished()
         }
     }
 
@@ -315,6 +315,9 @@ class XiaojiService : KeepAliveService() {
             return
         }
         answerRequested = true
+        // 先停播报并释放麦克风，再交给系统接听。
+        announcer.stop()
+        recognizer.stop()
         runCatching { telecom.acceptRingingCall() }
             .onSuccess {
                 CellularCallDiagnostics.answer = "已请求接听，等待 OFFHOOK 确认"
@@ -337,7 +340,6 @@ class XiaojiService : KeepAliveService() {
 
     private companion object {
         const val CALLER_WAIT_MS = 1_800L
-        const val TTS_TAIL_MS = 220L
     }
 
     private fun hasRecordAudio() =

@@ -15,6 +15,7 @@ import com.fuji.xiaoji.R
 import com.fuji.xiaoji.permission.PermissionGuardActivity
 import com.fuji.xiaoji.settings.showSettingsPage
 import com.fuji.xiaoji.websocket.DownlinkDiagnostics
+import com.fuji.xiaoji.websocket.ServerEndpointSettings
 import com.fuji.xiaoji.websocket.ServerSttClient
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.google.android.material.button.MaterialButton
@@ -25,7 +26,7 @@ import kotlinx.coroutines.launch
 class WsCommandTestActivity : PermissionGuardActivity() {
     private val client = ServerSttClient()
     private var sending = false
-    private var afterId = Long.MAX_VALUE
+    private var afterId = 0L
     private lateinit var send: MaterialButton
     private lateinit var result: TextView
     private lateinit var device: String
@@ -35,12 +36,12 @@ class WsCommandTestActivity : PermissionGuardActivity() {
         if (permissionGateBlocked) return
         showSettingsPage(R.string.diagnostics_command_test_title, R.layout.activity_ws_command_test)
         device = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
-        afterId = savedInstanceState?.getLong("afterId", Long.MAX_VALUE) ?: Long.MAX_VALUE
+        afterId = savedInstanceState?.getLong("afterId") ?: 0L
         send = findViewById(R.id.ws_test_send)
         result = findViewById(R.id.ws_test_result)
         savedInstanceState?.getString("result")?.let { result.text = it }
         findViewById<TextView>(R.id.ws_test_info).text =
-            "POST ${com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this).trimEnd('/')}/app-api/app/stt\n设备号：$device\n版本：${BuildConfig.VERSION_NAME}\nHTTP 明文 JSON · WS ${ServerWebSocket.packetModeLabel(this)}"
+            "POST ${ServerEndpointSettings.httpUrl(this).trimEnd('/')}/app-api/app/stt\n设备号：$device\n版本：${BuildConfig.VERSION_NAME}\nHTTP 明文 JSON · WS ${ServerWebSocket.packetModeLabel(this)}"
         send.setOnClickListener { submit() }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -72,7 +73,9 @@ class WsCommandTestActivity : PermissionGuardActivity() {
         result.text = "正在发送（type=$type）…"
         lifecycleScope.launch {
             try {
-                val response = client.testCancellable(BuildConfig.HTTP_URL, device, BuildConfig.VERSION_NAME, text, type)
+                val response = client.testCancellable(
+                    ServerEndpointSettings.httpUrl(this@WsCommandTestActivity), device, BuildConfig.VERSION_NAME, text, type,
+                )
                 result.text = "type=$type · HTTP ${response.httpCode} · 业务 code=${response.businessCode ?: "无法解析"} · ${response.elapsedMillis} ms\n" +
                     if (response.successful) "请求已接受，请查看下方执行结果。"
                     else "请求未确认成功，请检查接口响应；不会自动重试。"

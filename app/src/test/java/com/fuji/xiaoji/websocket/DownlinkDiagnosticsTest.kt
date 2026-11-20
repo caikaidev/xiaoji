@@ -29,4 +29,20 @@ class DownlinkDiagnosticsTest {
             assertFalse(result.getBoolean("executed"))
         }
     }
+
+    @Test fun `字段诊断区分类型和缺失且不暴露参数`() {
+        val result = DownlinkDiagnostics.inspect(
+            """{"code":0,"data":{"type":"app","cmdType":"call_up","phone":13800000000,"equipCode":"private-device",
+                "requestId":null,"timestamp":1795000000,"token":"private-token"}}""", false, 7,
+        )
+        val fields = result.getJSONObject("fieldTypes")
+        assertEquals("number", fields.getString("phone"))
+        assertEquals("string", fields.getString("equipCode"))
+        assertEquals("null", fields.getString("requestId"))
+        assertEquals("missing", fields.getString("messageId"))
+        assertEquals(1795000000L, result.getLong("commandTimestamp"))
+        assertFalse(result.toString().contains("13800000000"))
+        assertFalse(result.toString().contains("private-device"))
+        assertFalse(result.toString().contains("private-token"))
+    }
 }

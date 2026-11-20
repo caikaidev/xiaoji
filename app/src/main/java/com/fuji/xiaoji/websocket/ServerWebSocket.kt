@@ -32,6 +32,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** 由 XiaojiService 持有运行权；Activity / WebView 只能观察，不自行创建连接。 */
 object ServerWebSocket {
@@ -54,6 +57,11 @@ object ServerWebSocket {
     val deviceTokenStatus = mutableDeviceTokenStatus.asStateFlow()
     private var running = false
     private var deviceTokenJob: Job? = null
+    private val deviceTokenRequest = Mutex()
+    private val connectionExpected = MutableStateFlow(false)
+    private val mutableProlongedOutage = MutableStateFlow(false)
+    val prolongedOutage = mutableProlongedOutage.asStateFlow()
+    private var outageJob: Job? = null
     private var receiveJob: Job? = null
     private var heartbeatJob: Job? = null
     private var authJob: Job? = null
@@ -125,6 +133,14 @@ object ServerWebSocket {
         appContext = context.applicationContext
         if (running) return
         running = true
+        outageJob = scope.launch {
+            combine(connectionExpected, state) { expected, current ->
+                expected && current.status != WebSocketStatus.CONNECTED
+            }.prolongedOutage().collect { overdue ->
+                mutableProlongedOutage.value = overdue
+                if (overdue) Timber.tag("WsDiag").w("event=prolonged_outage")
+            }
+        }
         ttsPlayer = ServerTtsPlayer.create(context) { id, outcome, executed ->
             Timber.tag("WsTts").i("播报状态：id=%d 状态=%s", id, outcome)
             reportCommand(id, outcome, executed,
@@ -176,6 +192,7 @@ object ServerWebSocket {
                     reportCommand(id, "执行已取消", false, true)
                     throw cancelled
                 } catch (error: Exception) {
+                    Timber.tag("WsCommand").w("event=execution_error id=%d error=%s", id, error.javaClass.simpleName)
                     reportCommand(id, "执行失败：${error.message ?: error.javaClass.simpleName}", false, true)
                 }
             }
@@ -189,17 +206,22 @@ object ServerWebSocket {
                     Timber.tag("WsReceive").w(error,
                         "WS 报文解码失败：connectionId=%d codec=%s %s reason=%s",
                         message.connectionId, activePacketMode, shape, error.message ?: error.javaClass.simpleName)
-                    DownlinkDiagnostics.decodeFailure(message.text, message.connectionId, error, activePacketMode)
+                    val receipt = DownlinkDiagnostics.decodeFailure(message.text, message.connectionId, error, activePacketMode)
+                    Timber.tag("WsReceive").w("event=decode_failed receipt=%s", receipt)
                     return@collect
                 }
                 val receipt = DownlinkDiagnostics.receive(plain, false, message.connectionId)
-                Timber.tag("WsReceive").i("下发诊断：%s", receipt)
+                Timber.tag("WsReceive").i("event=received receipt=%s", receipt)
                 if (receipt.optString("cmdType") in setOf("keep_alived", "command_result")) return@collect
                 val id = receipt.getLong("id")
+                val dialing = receipt.optString("cmdType").trim() == "call_up"
+                if (dialing) Timber.tag("DialDiag").i("source=ws id=%d event=received", id)
                 try {
                     val command = AppCommandProtocol.parse(plain, equipCode, System.currentTimeMillis())
                     if (command.deduplicate && !commandLedger.claim(command.id, System.currentTimeMillis())) {
                         DownlinkDiagnostics.playback(id, "重复指令，未重复执行", false)
+                        Timber.tag("WsCommand").i("event=duplicate id=%d", id)
+                        if (dialing) Timber.tag("DialDiag").i("source=ws id=%d event=duplicate", id)
                         return@collect
                     }
                     check(VoiceRequestTracker.shared.canExecute(command.requestId)) { "语音请求已取消或超时" }
@@ -209,7 +231,14 @@ object ServerWebSocket {
                     if (!queue.trySend(Triple(id, message.connectionId, command)).isSuccess)
                         reportCommand(id, "执行失败：指令队列已满", false, true)
                 } catch (error: Exception) {
-                    DownlinkDiagnostics.playback(id, "指令拒绝：${if (error is IllegalArgumentException) error.message else "报文格式无效"}", false)
+                    val reason = when {
+                        error is IllegalArgumentException -> error.message ?: "报文格式无效"
+                        error is IllegalStateException && error.message == "语音请求已取消或超时" -> "语音请求已取消或超时"
+                        else -> "报文格式无效"
+                    }
+                    DownlinkDiagnostics.playback(id, "指令拒绝：$reason", false)
+                    Timber.tag("WsCommand").w("event=rejected id=%d reason=%s", id, reason)
+                    if (dialing) Timber.tag("DialDiag").w("source=ws id=%d event=rejected reason=%s", id, reason)
                 }
             }
         }
@@ -240,11 +269,20 @@ object ServerWebSocket {
         authJob = scope.launch {
             state.map { Triple(it.status, it.problem, it.connectionId) }.distinctUntilChanged()
                 .collectLatest { (status, problem, _) ->
-                    if (status == WebSocketStatus.BLOCKED && problem == WebSocketProblem.AUTHENTICATION) {
+                    if (status == WebSocketStatus.BLOCKED && problem != WebSocketProblem.CONFIGURATION &&
+                        connectionExpected.value) {
                         val wait = authRefresh.nextDelay()
-                        mutableDeviceTokenStatus.value = "WebSocket 鉴权失败，${wait / 1000} 秒后重新获取设备令牌"
+                        if (problem == WebSocketProblem.AUTHENTICATION) {
+                            mutableDeviceTokenStatus.value = "WebSocket 鉴权失败，${wait / 1000} 秒后重新获取设备令牌"
+                        }
                         delay(wait)
-                        if (running) applyConfiguration(context.applicationContext)
+                        if (running && connectionExpected.value) {
+                            when (problem) {
+                                WebSocketProblem.AUTHENTICATION, WebSocketProblem.NETWORK_MONITOR ->
+                                    applyConfiguration(context.applicationContext)
+                                else -> manager.reconnect()
+                            }
+                        }
                     } else if (status == WebSocketStatus.CONNECTED) {
                         delay(60_000)
                         authRefresh.stable()
@@ -285,6 +323,18 @@ object ServerWebSocket {
         DownlinkDiagnostics.playback(id, outcome, executed)
         val pending = if (terminal) pendingCommands.remove(id) else pendingCommands[id]
         Timber.tag("WsCommand").i("指令结果：id=%d type=%s executed=%s outcome=%s", id, pending?.command?.type, executed, outcome)
+        val stage = when (outcome) {
+            "指令已接受" -> "accepted"
+            "执行失败：指令队列已满" -> "queue_full"
+            "执行失败：设备响应超时" -> "timed_out"
+            "执行已取消", "服务停止，执行已取消", "播放已取消" -> "cancelled"
+            else -> if (terminal) "finished" else "executing"
+        }
+        Timber.tag("WsCommand").i("event=%s id=%d terminal=%s executed=%s",
+            stage, id, terminal, executed)
+        if (terminal && pending?.command?.type == "call_up") {
+            Timber.tag("DialDiag").i("source=ws id=%d event=finished submitted=%s", id, executed)
+        }
         if (terminal && pending != null) VoiceRequestTracker.shared.finished(pending.command.requestId, outcome, executed)
         if (terminal && pending != null && BuildConfig.WS_COMMAND_ACK) {
             val data = org.json.JSONObject().put("type", "app").put("cmdType", "command_result")
@@ -292,14 +342,19 @@ object ServerWebSocket {
                 .put("messageId", pending.command.id).put("requestId", pending.command.requestId)
                 .put("executed", executed).put("outcome", outcome).put("timestamp", System.currentTimeMillis())
             val packet = org.json.JSONObject().put("code", 0).put("msg", "success").put("data", data)
-            runCatching { send(packet.toString(), pending.connectionId) }.onFailure {
+            runCatching { send(packet.toString(), pending.connectionId) }.onSuccess {
+                Timber.tag("WsCommand").i("event=ack id=%d sendResult=%s", id, it)
+            }.onFailure {
                 Timber.tag("WsCommand").w("指令回执未发送：%s", it.javaClass.simpleName)
+                Timber.tag("WsCommand").w("event=ack_failed id=%d error=%s", id, it.javaClass.simpleName)
             }
         }
     }
 
     private fun applyConfiguration(context: Context) {
         val config = configuration(context)
+        val expected = config.enabled && config.url.isNotBlank() && config.validationError() == null
+        connectionExpected.value = expected
         mutableDeviceTokenStatus.value = "未开始"
         deviceTokenJob?.cancel()
         clearH5Token()
@@ -307,7 +362,7 @@ object ServerWebSocket {
         val encrypted = encryptionEnabled(context)
         codec = ServerPacketCodec.webSocket(encrypted = encrypted)
         activePacketMode = if (encrypted) "SM4/ECB/PKCS7" else "JSON"
-        if (config.enabled && config.url.isNotBlank() && config.validationError() == null) {
+        if (expected) {
             val httpUrl = ServerEndpointSettings.httpUrl(context)
             deviceTokenJob = scope.launch {
                 val equipCode = deviceCode
@@ -316,16 +371,17 @@ object ServerWebSocket {
                     Timber.w("无法获取设备标识，暂停连接")
                     return@launch
                 }
-                retryDeviceToken(onFailure = { error, attempt, retry ->
+                retryDeviceToken(onFailure = { error, attempt, waitMillis ->
                     val reason = if (error is DeviceTokenHttpException) "HTTP ${error.statusCode}"
                         else error.javaClass.simpleName
-                    mutableDeviceTokenStatus.value = if (retry) "获取设备令牌失败（$attempt/10）：$reason，5 秒后重试"
-                        else "获取设备令牌连续失败 10 次，请检查 HTTP 地址和网络后重连（$reason）"
-                    Timber.w("服务器%s", mutableDeviceTokenStatus.value)
+                    mutableDeviceTokenStatus.value = "获取设备令牌第 $attempt 次失败，${waitMillis / 1000} 秒后重试（$reason）"
+                    Timber.tag("WsDiag").w("event=token_retry attempt=%d waitMs=%d reason=%s", attempt, waitMillis, reason)
                 }) { attempt ->
-                    mutableDeviceTokenStatus.value = "正在获取设备令牌（$attempt/10）"
-                    val url = runInterruptible(Dispatchers.IO) {
-                        deviceTokenClient.fetchWebSocketUrl(config.url, httpUrl, equipCode, BuildConfig.VERSION_NAME)
+                    val url = deviceTokenRequest.withLock {
+                        mutableDeviceTokenStatus.value = "正在获取设备令牌（第 $attempt 次）"
+                        runInterruptible(Dispatchers.IO) {
+                            deviceTokenClient.fetchWebSocketUrl(config.url, httpUrl, equipCode, BuildConfig.VERSION_NAME)
+                        }
                     }
                     mutableDeviceTokenStatus.value = "已获取设备令牌"
                     manager.start(WebSocketConfig(url, config.enabled, config.allowInsecure, config.headers))
@@ -335,7 +391,7 @@ object ServerWebSocket {
         } else {
             manager.start(config)
         }
-        if (config.enabled && config.url.isNotBlank() && config.validationError() == null) {
+        if (expected) {
             val observer = monitor ?: DefaultNetworkMonitor(context).also { monitor = it }
             observer.start(manager::networkChanged, manager::networkMonitorFailed)
         } else {
@@ -348,6 +404,10 @@ object ServerWebSocket {
     fun stop() {
         mutableRevision.value++
         running = false
+        outageJob?.cancel()
+        outageJob = null
+        connectionExpected.value = false
+        mutableProlongedOutage.value = false
         ttsPlayer?.stop()
         ttsPlayer = null
         mutableDeviceTokenStatus.value = "已停止"

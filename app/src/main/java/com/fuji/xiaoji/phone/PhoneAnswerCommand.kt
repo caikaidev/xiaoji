@@ -17,4 +17,12 @@ object PhoneAnswerCommand {
         val normalized = text.replace(ignoredPunctuation, "")
         return !blockedContext.containsMatchIn(normalized) && answerKeywords.containsMatchIn(normalized)
     }
+
+    internal fun announcement(label: String): String {
+        val name = label.trim()
+        // 播报和录音同时进行。连可能被分段识别的联系人姓名也不能含接听口令。
+        return if (name.isBlank() || name == "有电话" ||
+            answerKeywords.containsMatchIn(name.replace(ignoredPunctuation, ""))) "有来电。"
+        else "${name}来电。"
+    }
 }

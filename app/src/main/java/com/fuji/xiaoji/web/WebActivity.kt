@@ -163,7 +163,17 @@ class WebActivity : PermissionGuardActivity() {
         intent.addCategory(Intent.CATEGORY_BROWSABLE).component = null
         intent.selector = null
         runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { Timber.w("No app for scheme=%s", uri.scheme) }
+            .onSuccess {
+                if (uri.scheme.equals("tel", ignoreCase = true)) {
+                    Timber.tag("DialDiag").i("source=web event=tel_intent_submitted")
+                }
+            }
+            .onFailure {
+                if (uri.scheme.equals("tel", ignoreCase = true)) {
+                    Timber.tag("DialDiag").w("source=web event=tel_intent_failed error=%s", it.javaClass.simpleName)
+                }
+                Timber.w("No app for scheme=%s", uri.scheme)
+            }
     }
 
     companion object {

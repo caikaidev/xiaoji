@@ -21,7 +21,7 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import timber.log.Timber
 
-/** 来电短提示：无音频文件缓存；不抢占系统铃声的音频焦点，超时则跳过播报直接监听。 */
+/** 来电短提示：与监听并行，命中接听口令或结束来电时即可取消。 */
 internal class IncomingCallAnnouncer {
     private val config = VoiceConfig.fromBuild()
     private val synth = XfTtsClient(OkHttpClient(), config)
@@ -29,10 +29,9 @@ internal class IncomingCallAnnouncer {
     private var job: Job? = null
     @Volatile private var track: AudioTrack? = null
 
-    fun play(label: String, onFinished: (Boolean) -> Unit) {
+    fun play(label: String, onPlaybackStarted: () -> Unit, onFinished: (Boolean) -> Unit) {
         stop()
-        val text = if (label == "有电话") "有电话打进来了，是否要接听？"
-            else "${label}来电，是否要接听？"
+        val text = PhoneAnswerCommand.announcement(label)
         job = scope.launch {
             var success = false
             try {
@@ -40,7 +39,7 @@ internal class IncomingCallAnnouncer {
                     check(config.isConfigured) { "语音合成未配置" }
                     val pcm = withContext(Dispatchers.IO) { synth.synthesize(text) }
                     check(pcm.isNotEmpty()) { "空语音数据" }
-                    playPcm(pcm)
+                    playPcm(pcm, onPlaybackStarted)
                     success = true
                 }
             } catch (cancel: CancellationException) {
@@ -54,7 +53,7 @@ internal class IncomingCallAnnouncer {
         }
     }
 
-    private suspend fun playPcm(pcm: ByteArray) {
+    private suspend fun playPcm(pcm: ByteArray, onPlaybackStarted: () -> Unit) {
         val speaker = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -70,6 +69,7 @@ internal class IncomingCallAnnouncer {
             check(speaker.state != AudioTrack.STATE_UNINITIALIZED)
             check(speaker.write(pcm, 0, pcm.size) == pcm.size)
             speaker.play()
+            onPlaybackStarted()
             while (speaker.playbackHeadPosition < pcm.size / 2) delay(20)
         } finally {
             track = null

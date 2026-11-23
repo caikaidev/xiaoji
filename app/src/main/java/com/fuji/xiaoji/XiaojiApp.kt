@@ -35,6 +35,10 @@ class XiaojiApp : Application() {
             )
         )
         com.fuji.foundation.update.RequiredUpdate.restore(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            com.fuji.xiaoji.camera.HikCameraSource.isHdsInstalled(this)) {
+            com.fuji.xiaoji.camera.HikCameraSource.initialize(this)
+        }
         // 所有语音统一交给服务器决策，H5 只观察状态。
         HomeVoiceRuntime.init(this)
         ServerVoiceHandler.init(this)
@@ -44,5 +48,3 @@ class XiaojiApp : Application() {
             BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.MANUFACTURER, Build.MODEL)
     }
 }
-
-

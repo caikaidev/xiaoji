@@ -8,7 +8,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
-import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.camera.CameraPositionMapping
+import com.fuji.xiaoji.camera.HikLog
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.permission.StartupPermissions
@@ -23,7 +24,7 @@ import timber.log.Timber
 /** 主线程上的唯一业务执行适配器；等待可观察的设备结果，不把启动请求当成画面成功。 */
 internal class AppCommandExecutor(context: Context) {
     private val app = context.applicationContext
-    suspend fun execute(command: AppCommandProtocol.Command): String = withContext(Dispatchers.Main.immediate) {
+    suspend fun execute(command: AppCommandProtocol.Command, source: String): String = withContext(Dispatchers.Main.immediate) {
         check(!com.fuji.foundation.update.RequiredUpdate.required.value) { "请先完成强制更新" }
         check(StartupPermissions.ready(app)) { "缺少启动权限" }
         when (command.type) {
@@ -63,18 +64,17 @@ internal class AppCommandExecutor(context: Context) {
             }
             "operate_camera" -> {
                 if (command.operation == "close") {
+                    HikLog.i("[$source] 执行 operate_camera close")
                     CameraPreviewController.close()
                     withTimeout(7_000) { CameraPreviewController.state.first { it.phase in setOf("closed", "error") } }
                     "摄像头预览已关闭"
                 } else {
                     val mode = when (command.value) {
                         "all" -> CameraMode.OVERVIEW
-                        "left" -> mapped(BuildConfig.CAMERA_LEFT)
-                        "right" -> mapped(BuildConfig.CAMERA_RIGHT)
-                        "behind" -> mapped(BuildConfig.CAMERA_BEHIND)
-                        else -> mapped(command.value)
+                        else -> mapped(CameraPositionMapping.read(app, command.value))
                     }
-                    CameraPreviewController.open(app, mode)
+                    HikLog.i("[$source] 执行 operate_camera open/${command.value} → ${mode.name}")
+                    CameraPreviewController.open(app, mode, source)
                     val result = withTimeout(12_000) {
                         CameraPreviewController.state.first { it.error != null || (it.visible && it.frameReady && it.mode == mode) }
                     }

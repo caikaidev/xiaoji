@@ -44,6 +44,11 @@ fun quotedBuildValue(key: String, default: String = ""): String = "\"" + buildVa
     .replace("\\", "\\\\").replace("\"", "\\\"")
     .replace("\n", "\\n").replace("\r", "\\r") + "\""
 
+// Prod 始终使用交付地址，CI 和本地联调地址仅供其它构建类型使用。
+val productionHomeUrl = "http://116.148.230.176:9100"
+val productionHttpUrl = "http://116.148.230.176:9000/gateway"
+val productionWsUrl = "ws://116.148.230.176:9000/gateway/app-api/app/ws"
+
 android {
     namespace = "com.fuji.xiaoji"
     compileSdk {
@@ -54,15 +59,17 @@ android {
         applicationId = "com.fuji.xiaoji"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.0.2"
+        versionCode = 7
+        versionName = "0.0.7"
 
         buildConfigField("String", "BUILD_TIME", "\"$buildTimeLabel\"")
         buildConfigField("String", "BUILD_ID", "\"$buildId\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
 
-        // 首页留空时使用本地 Mock；远程页面必须同时配置 HTTPS 域名白名单，且不注入 Bridge。
-        buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url"))
+        buildConfigField("boolean", "PRODUCTION", "false")
+
+        // 默认使用线上首页；设置中可切换到本地 Mock。远程页面不注入本地 Bridge。
+        buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url", productionHomeUrl))
         buildConfigField("String", "HOME_ALLOWED_HOSTS", quotedBuildValue("xiaoji.home.allowedHosts"))
 
         // 业务服务器默认地址；WebSocket 地址可在设置页覆盖。
@@ -73,8 +80,8 @@ android {
         buildConfigField("String", "CAMERA_LEFT", quotedBuildValue("xiaoji.camera.left"))
         buildConfigField("String", "CAMERA_RIGHT", quotedBuildValue("xiaoji.camera.right"))
         buildConfigField("String", "CAMERA_BEHIND", quotedBuildValue("xiaoji.camera.behind"))
-        buildConfigField("String", "HTTP_URL", quotedBuildValue("xiaoji.http.url", "http://120.26.47.4:9611"))
-        buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url", "ws://120.26.47.4:9611/app-api/app/ws"))
+        buildConfigField("String", "HTTP_URL", quotedBuildValue("xiaoji.http.url", productionHttpUrl))
+        buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url", productionWsUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -130,6 +137,16 @@ android {
                 "proguard-rules.pro"
             )
         }
+        create("prod") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            // 交付包使用正式签名，以便覆盖安装。
+            signingConfig = signingConfigs.getByName("release")
+            buildConfigField("boolean", "PRODUCTION", "true")
+            buildConfigField("String", "HOME_URL", "\"$productionHomeUrl\"")
+            buildConfigField("String", "HTTP_URL", "\"$productionHttpUrl\"")
+            buildConfigField("String", "WS_URL", "\"$productionWsUrl\"")
+        }
     }
     buildFeatures {
         buildConfig = true
@@ -183,8 +200,3 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
-
-
-
-
-

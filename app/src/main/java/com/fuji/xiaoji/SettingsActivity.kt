@@ -2,7 +2,6 @@ package com.fuji.xiaoji
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -11,8 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.fuji.foundation.permission.checklist.ChecklistState
 import com.fuji.foundation.permission.checklist.PermissionChecklist
 import com.fuji.foundation.service.KeepAlive
-import com.fuji.xiaoji.camera.CameraMode
-import com.fuji.xiaoji.camera.CameraPreviewController
+import com.fuji.xiaoji.camera.CameraTestActivity
 import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.service.XiaojiService
@@ -47,40 +45,48 @@ class SettingsActivity : AppHostActivity() {
             itemAnimator = null
         }
         refresh()
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(ServerWebSocket.state, ServerWebSocket.deviceTokenStatus, VoiceController.state) { _, _, _ ->
-                    Unit
-                }.collect { refresh() }
+        if (!BuildConfig.PRODUCTION) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    combine(ServerWebSocket.state, ServerWebSocket.deviceTokenStatus, VoiceController.state) { _, _, _ ->
+                        Unit
+                    }.collect { refresh() }
+                }
             }
         }
     }
 
     override fun refresh() {
         if (!::settingsAdapter.isInitialized || permissionGateBlocked) return
-        val running = KeepAlive.isRunning(this, XiaojiService::class.java)
-        settingsAdapter.submitList(listOf(
-            SettingsRow.Header(R.string.settings_group_general),
-            SettingsRow.Entry(SettingsDestination.HOME, R.string.settings_entry_home,
-                HomePageSettings.url(this).ifBlank { getString(R.string.home_url_mock) }, R.drawable.ic_settings_home),
-            SettingsRow.Entry(SettingsDestination.VOICE, R.string.settings_voice_title,
-                getString(if (running) R.string.settings_voice_running else R.string.settings_voice_stopped),
-                R.drawable.ic_settings_voice),
-            SettingsRow.Entry(SettingsDestination.CONNECTION, R.string.settings_entry_connection,
-                ServerWebSocket.statusText(), R.drawable.ic_settings_connection),
-            SettingsRow.Entry(SettingsDestination.PERMISSIONS, R.string.settings_permissions_title,
-                permissionSummary(), R.drawable.ic_settings_permissions),
-            SettingsRow.Header(R.string.settings_group_support),
-            SettingsRow.Entry(SettingsDestination.CAMERA, R.string.settings_camera_title,
-                getString(R.string.settings_camera_summary), R.drawable.ic_settings_camera),
-            SettingsRow.Entry(SettingsDestination.DIAGNOSTICS, R.string.settings_diagnostics_title,
-                getString(R.string.settings_diagnostics_summary), R.drawable.ic_settings_diagnostics),
-            SettingsRow.Entry(SettingsDestination.UPLOAD_LOGS, R.string.settings_upload_logs,
-                if (uploadingLogs) "正在打包并上传…" else "上传当前日志到配置的 HTTP 服务器",
-                R.drawable.ic_settings_diagnostics),
-            SettingsRow.Entry(SettingsDestination.ABOUT, R.string.settings_about_title,
-                getString(R.string.settings_version_summary, BuildConfig.VERSION_NAME), R.drawable.ic_settings_about),
-        ))
+        settingsAdapter.submitList(buildList {
+            if (!BuildConfig.PRODUCTION) {
+                add(SettingsRow.Header(R.string.settings_group_general))
+                val running = KeepAlive.isRunning(this@SettingsActivity, XiaojiService::class.java)
+                add(SettingsRow.Entry(SettingsDestination.HOME, R.string.settings_entry_home,
+                    HomePageSettings.url(this@SettingsActivity).ifBlank { getString(R.string.home_url_mock) },
+                    R.drawable.ic_settings_home))
+                add(SettingsRow.Entry(SettingsDestination.VOICE, R.string.settings_voice_title,
+                    getString(if (running) R.string.settings_voice_running else R.string.settings_voice_stopped),
+                    R.drawable.ic_settings_voice))
+                add(SettingsRow.Entry(SettingsDestination.CONNECTION, R.string.settings_entry_connection,
+                    ServerWebSocket.statusText(), R.drawable.ic_settings_connection))
+            }
+            add(SettingsRow.Entry(SettingsDestination.PERMISSIONS, R.string.settings_permissions_title,
+                permissionSummary(), R.drawable.ic_settings_permissions))
+            if (!BuildConfig.PRODUCTION) {
+                add(SettingsRow.Header(R.string.settings_group_support))
+                add(SettingsRow.Entry(SettingsDestination.CAMERA, R.string.settings_camera_title,
+                    getString(R.string.settings_camera_summary), R.drawable.ic_settings_camera))
+                add(SettingsRow.Entry(SettingsDestination.DIAGNOSTICS, R.string.settings_diagnostics_title,
+                    getString(R.string.settings_diagnostics_summary), R.drawable.ic_settings_diagnostics))
+            }
+            add(SettingsRow.Entry(SettingsDestination.UPLOAD_LOGS, R.string.settings_upload_logs,
+                if (uploadingLogs) "正在打包并上传…" else if (BuildConfig.PRODUCTION) "上传当前日志，供售后排查"
+                else "上传当前日志到配置的 HTTP 服务器",
+                R.drawable.ic_settings_diagnostics))
+            add(SettingsRow.Entry(SettingsDestination.ABOUT, R.string.settings_about_title,
+                getString(R.string.settings_version_summary, BuildConfig.VERSION_NAME), R.drawable.ic_settings_about))
+        })
     }
 
     private fun uploadLogs() {
@@ -99,7 +105,8 @@ class SettingsActivity : AppHostActivity() {
             } catch (e: Exception) {
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle("日志上传失败")
-                    .setMessage("请检查 HTTP 服务器地址和网络后重试。错误类型：" + e.javaClass.simpleName)
+                    .setMessage(if (BuildConfig.PRODUCTION) "请检查网络后重试。"
+                        else "请检查 HTTP 服务器地址和网络后重试。错误类型：" + e.javaClass.simpleName)
                     .setPositiveButton("知道了", null).show()
             } finally {
                 uploadingLogs = false
@@ -125,15 +132,8 @@ class SettingsActivity : AppHostActivity() {
             SettingsDestination.DIAGNOSTICS -> DiagnosticsActivity::class.java
             SettingsDestination.ABOUT -> AboutSettingsActivity::class.java
             SettingsDestination.UPLOAD_LOGS -> { uploadLogs(); return }
-            SettingsDestination.CAMERA -> {
-                runCatching { CameraPreviewController.open(this, CameraMode.OVERVIEW) }.onFailure {
-                    Toast.makeText(this, R.string.settings_camera_unavailable, Toast.LENGTH_SHORT).show()
-                }
-                return
-            }
+            SettingsDestination.CAMERA -> CameraTestActivity::class.java
         }
         startActivity(Intent(this, target))
     }
 }
-
-

@@ -65,8 +65,11 @@ object HikCameraSource {
 
     private val manager: HikCameraManager get() = HikCameraManager.getInstance()
 
-    private val listener = object : CameraListener.Stub() {
+    @Volatile private var sessionNumber = 0L
+    private var listener: CameraListener? = null
+    private fun newListener(session: Long) = object : CameraListener.Stub() {
         override fun onBitmapCallback(bitmap: Bitmap?) {
+            if (session != sessionNumber) { bitmap?.recycle(); return }
             val n = callbacks.incrementAndGet()
             if (bitmap == null) {
                 failed.incrementAndGet()
@@ -81,6 +84,7 @@ object HikCameraSource {
         }
 
         override fun onHardwareBufferCallback(buffer: HardwareBuffer?) {
+            if (session != sessionNumber) { buffer?.close(); return }
             val n = callbacks.incrementAndGet()
             if (buffer == null) {
                 failed.incrementAndGet()
@@ -113,6 +117,7 @@ object HikCameraSource {
         }
 
         override fun onCameraStateCallback(state: Int) {
+            if (session != sessionNumber) return
             lastCameraState = state
             HikLog.i("摄像头状态回调: $state(${stateName(state)})")
         }
@@ -122,8 +127,8 @@ object HikCameraSource {
      * 打开取流：首次调用时绑定 HDS 服务，之后每次进入页面重新注册监听并选择 Camera01。
      * 返回 false 表示当前设备不支持。
      */
-    fun start(context: Context): Boolean {
-        HikLog.i("start: initialized=$initialized listening=$listening")
+    fun start(context: Context, cameraId: String = CAMERA_ID): Boolean {
+        HikLog.i("start: requested=$cameraId initialized=$initialized listening=$listening")
         if (Build.VERSION.SDK_INT < MIN_SDK) {
             HikLog.e("系统版本 API ${Build.VERSION.SDK_INT} 低于 SDK 要求的 API $MIN_SDK，无法取流")
             return false
@@ -132,15 +137,22 @@ object HikCameraSource {
             HikLog.e("未找到 $HDS_PACKAGE：当前设备不是海康车载终端，或 <queries> 未生效")
             // 仍然继续尝试绑定，方便从日志里看 SDK 的报错
         }
+        sessionNumber++
         resetStats()
-        if (!initialized) {
-            call("init") { manager.init(context.applicationContext) }
-            initialized = true
+        if (!initialize(context)) return false
+        val next = newListener(sessionNumber)
+        listener = next
+        listening = call("registerCameraListener") { manager.registerCameraListener(next) }
+        if (!listening) return false
+        return call("selectCamera($cameraId)") { manager.selectCamera(cameraId) }
+    }
+
+    /** Application 和预览入口共用，失败时允许进入页面后重试。 */
+    fun initialize(context: Context): Boolean {
+        if (!initialized && Build.VERSION.SDK_INT >= MIN_SDK) {
+            initialized = call("init") { manager.init(context.applicationContext) }
         }
-        call("registerCameraListener") { manager.registerCameraListener(listener) }
-        listening = true
-        call("selectCamera($CAMERA_ID)") { manager.selectCamera(CAMERA_ID) }
-        return true
+        return initialized
     }
 
     /** 重连：重新下发 selectCamera，不动 Surface（重复 setSurface 会让 HDS 重启会话）。 */
@@ -149,8 +161,8 @@ object HikCameraSource {
         call("selectCamera($CAMERA_ID)") { manager.selectCamera(CAMERA_ID) }
     }
 
-    fun attachSurface(surface: Surface, width: Int, height: Int) {
-        call("setSurface(${width}x$height, valid=${surface.isValid})") { manager.setSurface(surface, width, height) }
+    fun attachSurface(surface: Surface, width: Int, height: Int): Boolean {
+        return call("setSurface(${width}x$height, valid=${surface.isValid})") { manager.setSurface(surface, width, height) }
     }
 
     fun updateDisplaySize(width: Int, height: Int) {
@@ -163,8 +175,11 @@ object HikCameraSource {
 
     /** 离开页面：注销帧监听。服务绑定保留到进程结束。 */
     fun stop() {
-        if (!listening) return
-        call("unregisterCameraListener") { manager.unregisterCameraListener(listener) }
+        sessionNumber++
+        val old = listener
+        listener = null
+        if (!listening || old == null) return
+        call("unregisterCameraListener") { manager.unregisterCameraListener(old) }
         listening = false
         HikLog.i("stop: ${statsLine()}")
     }
@@ -207,7 +222,7 @@ object HikCameraSource {
     }
 
     fun statsLine(): String =
-        "回调=${callbacks.get()} 显示=${delivered.get()} 节流=${throttled.get()} 失败=${failed.get()} 最近=$lastFrameInfo"
+        "回调=${callbacks.get()} 交给视图=${delivered.get()} 节流=${throttled.get()} 失败=${failed.get()} 最近=$lastFrameInfo"
 
     fun stateName(state: Int?): String = when (state) {
         null -> "无"
@@ -223,6 +238,7 @@ object HikCameraSource {
         delivered.set(0)
         throttled.set(0)
         failed.set(0)
+        lastCameraState = null
         lastFrameAt = 0L
         lastDeliverAt = 0L
         lastFrameInfo = "-"
@@ -255,13 +271,15 @@ object HikCameraSource {
         target.onFrame(bitmap)
     }
 
-    private inline fun call(name: String, block: () -> Unit) {
+    private inline fun call(name: String, block: () -> Unit): Boolean {
         val start = SystemClock.elapsedRealtime()
-        try {
+        return try {
             block()
             HikLog.d("$name 完成 ${SystemClock.elapsedRealtime() - start}ms | ${sdkState()}")
+            true
         } catch (t: Throwable) {
             HikLog.e("$name 失败 | ${sdkState()}", t)
+            false
         }
     }
 }

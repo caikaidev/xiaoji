@@ -1,0 +1,31 @@
+package com.fuji.xiaoji.camera
+
+import android.content.Context
+import com.fuji.xiaoji.BuildConfig
+
+/** 车上人工确认的方位优先。恢复默认后使用该构建配置的象限。 */
+internal object CameraPositionMapping {
+    val positions = mapOf("left" to "左侧", "right" to "右侧", "behind" to "车后")
+
+    fun read(context: Context, position: String): String {
+        val fallback = when (position) {
+            "left" -> BuildConfig.CAMERA_LEFT
+            "right" -> BuildConfig.CAMERA_RIGHT
+            "behind" -> BuildConfig.CAMERA_BEHIND
+            else -> return position
+        }
+        return context.getSharedPreferences("camera_positions", Context.MODE_PRIVATE)
+            .getString(position, fallback) ?: fallback
+    }
+
+    fun save(context: Context, position: String, mode: CameraMode?) {
+        require(position in positions && mode != CameraMode.OVERVIEW)
+        context.getSharedPreferences("camera_positions", Context.MODE_PRIVATE).edit()
+            .putString(position, mode?.name).apply()
+        HikLog.i("现场标定 $position → ${read(context, position).ifBlank { "未配置" }}")
+    }
+
+    fun summary(context: Context) = positions.entries.joinToString("  ") { (key, name) ->
+        "$name=${read(context, key).ifBlank { "未配置" }}"
+    }
+}

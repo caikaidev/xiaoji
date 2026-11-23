@@ -8,17 +8,23 @@ on:
     tags:
       - 'v*' # 推送类似 v0.0.1 的 tag 自动触发
   workflow_dispatch: # 支持在 GitHub 控制台手动运行
+  workflow_call:
+    inputs:
+      production:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build Release APK & AAB
+    name: Build ${{ inputs.production && 'Prod' || 'Release' }} APK & AAB
     runs-on: ubuntu-latest
     env:
       # APK 文件名中的时间戳按北京时间生成
       TZ: Asia/Shanghai
+      BUILD_VARIANT: ${{ inputs.production && 'prod' || 'release' }}
       # 未配置该 Secret（或来自 fork 的 PR）时跳过 1Password，release 自动回退 debug 签名
       HAS_OP_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
 
@@ -68,13 +74,20 @@ jobs:
           mkdir -p ~/.android/signing
           echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/signing/release.jks
 
+      - name: Require Prod Signing
+        if: inputs.production
+        run: |
+          if [ ! -s "$HOME/.android/signing/release.jks" ]; then
+            echo "::error::Prod 构建需要正式签名，请检查 1Password CI 配置。"
+            exit 1
+          fi
+
       # 讯飞密钥是否注入（只打印是否已配置，不打印值），结果写入 Actions Summary
       - name: Check iFlytek Credentials
         env:
           XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
           XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
           XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
-          XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL }}
         run: |
           for name in XIAOJI_IFLYTEK_APPID XIAOJI_IFLYTEK_APIKEY XIAOJI_IFLYTEK_APISECRET; do
             if [ -n "${!name}" ]; then state="已配置"; else state="未配置（语音功能不会启用）"; fi
@@ -83,12 +96,19 @@ jobs:
           done
 
       # 3. 执行 Gradle 云端编译签名
-      - name: Build Release APK and AAB
-        run: ./gradlew test assembleRelease bundleRelease --no-daemon --stacktrace --console=plain
+      - name: Build APK and AAB
+        run: |
+          variant_task="${BUILD_VARIANT^}"
+          test_tasks=(":foundation:test" ":app:test${variant_task}UnitTest")
+          if [ "$BUILD_VARIANT" = release ]; then
+            test_tasks+=(":app:testDebugUnitTest")
+          fi
+          ./gradlew "${test_tasks[@]}" ":app:assemble${variant_task}" ":app:bundle${variant_task}" --no-daemon --stacktrace --console=plain
         env:
           SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
           # 与本机 local.properties 对应；密钥只从 Secrets 注入。
-          XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL }}
+          # 仓库变量仍为旧默认地址时，让 Gradle 使用新版默认值。
+          XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL != 'http://120.26.47.4:9611' && vars.XIAOJI_HTTP_URL || '' }}
           XIAOJI_SM4_KEY: ${{ secrets.XIAOJI_SM4_KEY }}
           # 留空沿用普通合成；超拟人填写已开通的 vcn，例如 x6_lingxiaoxuan_pro。
           XIAOJI_VOICE_SMARTTTSVOICE: ${{ vars.XIAOJI_VOICE_SMARTTTSVOICE }}
@@ -97,27 +117,28 @@ jobs:
           XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
           XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
           XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
-          XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL }}
+          XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL != 'ws://120.26.47.4:9611/app-api/app/ws' && vars.XIAOJI_WS_URL || '' }}
 
-      # 4. 要求恰好一个 release APK，原样复制到暂存目录，文件名追加 checkout 短 SHA / run ID / attempt
-      - name: Stage Release APK
+      # 4. 要求恰好一个 APK，原样复制到暂存目录，文件名追加 checkout 短 SHA / run ID / attempt
+      - name: Stage APK
         id: stage_apk
         run: >-
           python3 .github/scripts/apk_provenance.py stage
-          --apk-dir app/build/outputs/apk/release
+          --apk-dir "app/build/outputs/apk/$BUILD_VARIANT"
           --staging-dir "$RUNNER_TEMP/apk-staging"
 
       # 5. AAB 与 APK 同名，并以此作为 GitHub 产物名
       - name: Prepare Artifact Names
         run: |
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          APK=$(ls "app/build/outputs/apk/$BUILD_VARIANT/"*.apk | head -n 1)
           BASE=$(basename "$APK" .apk)
-          mv app/build/outputs/bundle/release/*.aab "app/build/outputs/bundle/release/${BASE}.aab"
+          BUNDLE_DIR="app/build/outputs/bundle/$BUILD_VARIANT"
+          mv "$BUNDLE_DIR/"*.aab "$BUNDLE_DIR/${BASE}.aab"
           echo "ARTIFACT_BASE=${BASE}" >> "$GITHUB_ENV"
-          ls -l app/build/outputs/apk/release/ app/build/outputs/bundle/release/
+          ls -l "app/build/outputs/apk/$BUILD_VARIANT/" "$BUNDLE_DIR/"
 
       # 6. 直接上传单个原始 APK（不打 ZIP），artifact 名即暂存文件名
-      - name: Upload Release APK
+      - name: Upload APK
         id: upload_apk
         uses: actions/upload-artifact@v7
         with:
@@ -127,11 +148,11 @@ jobs:
           retention-days: 3
 
       # 7. 上传 Release AAB (用于 Google Play 发布)
-      - name: Upload Release AAB
+      - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.ARTIFACT_BASE }}-aab
-          path: app/build/outputs/bundle/release/*.aab
+          path: app/build/outputs/bundle/${{ env.BUILD_VARIANT }}/*.aab
           retention-days: 3
 
       # 8. 生成构建溯源 build-info.json，并写入 Actions Summary

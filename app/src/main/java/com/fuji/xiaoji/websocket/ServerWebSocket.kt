@@ -82,14 +82,15 @@ object ServerWebSocket {
     private var ttsPlayer: ServerTtsPlayer? = null
     private var monitor: DefaultNetworkMonitor? = null
 
-    /** 独立于 ws/wss 传输协议的业务报文开关，测试阶段默认关闭 SM4，已保存的选择保持不变。 */
+    /** Prod 演示环境固定使用 JSON，其它构建类型允许选择 SM4。 */
     fun encryptionEnabled(context: Context): Boolean =
-        context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).getBoolean("sm4_enabled", false)
+        !BuildConfig.PRODUCTION &&
+            context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).getBoolean("sm4_enabled", false)
 
     fun packetModeLabel(context: Context): String = if (encryptionEnabled(context)) "SM4 加密" else "明文 JSON"
 
     fun setEncryptionEnabled(context: Context, enabled: Boolean) {
-        if (encryptionEnabled(context) == enabled) return
+        if (BuildConfig.PRODUCTION || encryptionEnabled(context) == enabled) return
         context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).edit()
             .putBoolean("sm4_enabled", enabled).apply()
         mutableRevision.value++
@@ -99,6 +100,9 @@ object ServerWebSocket {
     }
 
     fun configuration(context: Context): WebSocketConfig {
+        if (BuildConfig.PRODUCTION) {
+            return WebSocketConfig(url = BuildConfig.WS_URL, enabled = true, allowInsecure = true)
+        }
         val prefs = context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE)
         // 迁移上一版默认地址，避免设备已保存的旧配置覆盖新的服务器地址。
         val savedUrl = prefs.getString("url", BuildConfig.WS_URL).orEmpty()
@@ -106,6 +110,7 @@ object ServerWebSocket {
                 "ws://2544109d.r7.cpolar.top/app-api/app/ws",
                 "ws://475431f.r7.cpolar.top/app-api/app/app",
                 "ws://475431f.r7.cpolar.top/app-api/app/ws",
+                "ws://120.26.47.4:9611/app-api/app/ws",
             )) {
             BuildConfig.WS_URL
         } else savedUrl
@@ -183,7 +188,7 @@ object ServerWebSocket {
                             check(VoiceRequestTracker.shared.canExecute(command.requestId)) { "语音请求已取消或超时" }
                             command.copy(value = ServerDeviceTokenClient.appendToUrl(command.value, parameters))
                         } else command
-                        val outcome = executor.execute(prepared)
+                        val outcome = executor.execute(prepared, "真实 WS/$id")
                         reportCommand(id, outcome, true, true)
                     }
                 } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
@@ -218,6 +223,9 @@ object ServerWebSocket {
                 if (dialing) Timber.tag("DialDiag").i("source=ws id=%d event=received", id)
                 try {
                     val command = AppCommandProtocol.parse(plain, equipCode, System.currentTimeMillis())
+                    if (command.type == "operate_camera") {
+                        com.fuji.xiaoji.camera.HikLog.i("[真实 WS/$id] 连接=${message.connectionId} 协议通过 ${command.operation}/${command.value}")
+                    }
                     if (command.deduplicate && !commandLedger.claim(command.id, System.currentTimeMillis())) {
                         DownlinkDiagnostics.playback(id, "重复指令，未重复执行", false)
                         Timber.tag("WsCommand").i("event=duplicate id=%d", id)
@@ -235,6 +243,9 @@ object ServerWebSocket {
                         error is IllegalArgumentException -> error.message ?: "报文格式无效"
                         error is IllegalStateException && error.message == "语音请求已取消或超时" -> "语音请求已取消或超时"
                         else -> "报文格式无效"
+                    }
+                    if (receipt.optString("cmdType") == "operate_camera") {
+                        com.fuji.xiaoji.camera.HikLog.w("[真实 WS/$id] 拒绝：$reason")
                     }
                     DownlinkDiagnostics.playback(id, "指令拒绝：$reason", false)
                     Timber.tag("WsCommand").w("event=rejected id=%d reason=%s", id, reason)
@@ -323,6 +334,9 @@ object ServerWebSocket {
         DownlinkDiagnostics.playback(id, outcome, executed)
         val pending = if (terminal) pendingCommands.remove(id) else pendingCommands[id]
         Timber.tag("WsCommand").i("指令结果：id=%d type=%s executed=%s outcome=%s", id, pending?.command?.type, executed, outcome)
+        if (pending?.command?.type == "operate_camera") {
+            com.fuji.xiaoji.camera.HikLog.i("[真实 WS/$id] ${pending.command.operation}/${pending.command.value} $outcome")
+        }
         val stage = when (outcome) {
             "指令已接受" -> "accepted"
             "执行失败：指令队列已满" -> "queue_full"

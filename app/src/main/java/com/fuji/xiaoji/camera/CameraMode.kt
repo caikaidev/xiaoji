@@ -3,7 +3,7 @@ package com.fuji.xiaoji.camera
 /**
  * 显示模式。
  *
- * 海康 HDS 服务只输出一路 2x2 四合一合成帧（Camera01），没有服务端切换单画面的接口：
+ * 业务可按配置展示合成帧的象限，逐路诊断始终显示完整源：
  * 总览显示整帧，视频1~4 放大合成帧的对应象限（左上 / 右上 / 左下 / 右下）。
  */
 enum class CameraMode(val label: String, private val column: Int, private val row: Int) {
@@ -14,13 +14,15 @@ enum class CameraMode(val label: String, private val column: Int, private val ro
     CH4("视频4", 1, 1);
 
     /**
-     * 把 [frameWidth] x [frameHeight] 的合成帧铺满 [viewWidth] x [viewHeight] 视图所需的缩放与平移
-     * （ImageView 的 Matrix）。与 uniapp 版一致，拉伸铺满、不留黑边。尺寸无效时返回 null。
+     * 把 [frameWidth] x [frameHeight] 的合成帧映射到 [viewWidth] x [viewHeight] 视图所需的缩放与平移
+     * （ImageView 的 Matrix）。总览等比居中，其余模式沿用已标定的象限变换。
      */
     fun transform(viewWidth: Int, viewHeight: Int, frameWidth: Int, frameHeight: Int): Transform? {
         if (viewWidth <= 0 || viewHeight <= 0 || frameWidth <= 0 || frameHeight <= 0) return null
         if (this == OVERVIEW) {
-            return Transform(viewWidth.toFloat() / frameWidth, viewHeight.toFloat() / frameHeight, 0f, 0f)
+            val scale = minOf(viewWidth.toFloat() / frameWidth, viewHeight.toFloat() / frameHeight)
+            return Transform(scale, scale, (viewWidth - frameWidth * scale) / 2f,
+                (viewHeight - frameHeight * scale) / 2f)
         }
         // 象限宽高是整帧的一半，所以缩放加倍，再把目标象限平移到原点
         return Transform(

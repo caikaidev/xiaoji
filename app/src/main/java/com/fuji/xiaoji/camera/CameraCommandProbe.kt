@@ -26,7 +26,7 @@ internal class CameraCommandProbe(private val app: Context, private val scope: C
 
     private val executor = AppCommandExecutor(app)
     private val round = java.util.UUID.randomUUID().toString().take(8)
-    val evidence = CameraTestEvidence(app, scope, round)
+    val evidence = CameraTestEvidence(app, round)
     private var sequence = 0
     private val mutableResult = MutableStateFlow("等待模拟指令")
     val result = mutableResult.asStateFlow()

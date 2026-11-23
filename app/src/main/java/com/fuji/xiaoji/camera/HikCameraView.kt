@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.FrameLayout
@@ -23,6 +24,9 @@ class HikCameraView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs), HikCameraSource.FrameSink {
 
     private val surfaceView = SurfaceView(context)
+    private var sourceWidth = 1280
+    private var sourceHeight = 720
+    internal var firstFrame: ((Bitmap) -> Unit)? = null
     // 收到首帧前保持透明，这样即使帧回调不来，也能看到 HDS 直接渲染到 SurfaceView 上的画面
     private val imageView = ImageView(context).apply { scaleType = ImageView.ScaleType.MATRIX }
     private val displayMatrix = Matrix()
@@ -67,7 +71,7 @@ class HikCameraView @JvmOverloads constructor(
 
     init {
         setBackgroundColor(Color.BLACK)
-        addView(surfaceView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(surfaceView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             private var submitted = false
@@ -122,6 +126,17 @@ class HikCameraView @JvmOverloads constructor(
         shown = null
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+        val fit = CameraMode.OVERVIEW.transform(width, height, sourceWidth, sourceHeight)
+        if (fit != null) {
+            surfaceView.layoutParams.width = (sourceWidth * fit.scaleX).toInt().coerceAtLeast(1)
+            surfaceView.layoutParams.height = (sourceHeight * fit.scaleY).toInt().coerceAtLeast(1)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         HikLog.i("视图尺寸: ${oldw}x$oldh -> ${w}x$h")
@@ -132,11 +147,19 @@ class HikCameraView @JvmOverloads constructor(
         previous?.recycle()
         previous = shown
         shown = bitmap
+        if (sourceWidth != bitmap.width || sourceHeight != bitmap.height) {
+            sourceWidth = bitmap.width
+            sourceHeight = bitmap.height
+            requestLayout()
+        }
         shownCount++
         lastShownAt = android.os.SystemClock.elapsedRealtime()
         applyMatrix()
+        // 使用像素坐标作为矩阵输入，忽略回调位图可能附带的设备密度。
+        bitmap.density = android.graphics.Bitmap.DENSITY_NONE
         imageView.setImageBitmap(bitmap)
-        if (shownCount == 2L) {
+        if (shownCount == 1L) firstFrame?.invoke(bitmap)
+        if (shownCount == 1L) {
             imageView.setBackgroundColor(Color.BLACK)
             HikLog.i("已收到画面，在原位 Surface 上方显示业务图像")
         }

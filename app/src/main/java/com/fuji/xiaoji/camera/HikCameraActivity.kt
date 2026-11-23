@@ -154,13 +154,9 @@ class HikCameraActivity : PermissionGuardActivity() {
                 cameraView.inspectSurface(!cameraView.inspectingSurface)
                 layer.text = if (cameraView.inspectingSurface) "返回业务画面" else "看底层直显"
             }
-            addButton(container, "记录画面") {
-                val choices = arrayOf("画面正确且在动", "方向不符", "黑屏", "画面定格")
-                MaterialAlertDialogBuilder(this).setTitle("现场看到的画面")
-                    .setItems(choices) { _, index ->
-                        cameraView.captureObservation(probe.evidence)
-                        HikLog.i("[${CameraPreviewController.commandSource}] 现场观察=${choices[index]} 底层直显=${cameraView.inspectingSurface} 模式=${cameraView.mode} UI更新=${cameraView.shownCount}")
-                    }.show()
+            addButton(container, "保存当前画面") {
+                cameraView.captureObservation(probe.evidence)
+                HikLog.i("[${CameraPreviewController.commandSource}] 保存图像 模式=${cameraView.mode} UI更新=${cameraView.shownCount}")
             }
         }
         CameraMode.entries.forEach { mode ->

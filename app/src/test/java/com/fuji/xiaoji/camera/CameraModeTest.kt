@@ -7,12 +7,21 @@ import org.junit.Test
 class CameraModeTest {
 
     @Test
-    fun overviewStretchesWholeFrame() {
+    fun overviewCentersWholeFrameWithBarsAboveAndBelow() {
         val t = CameraMode.OVERVIEW.transform(1920, 1200, 960, 480)!!
         assertEquals(2f, t.scaleX)
-        assertEquals(2.5f, t.scaleY)
+        assertEquals(2f, t.scaleY)
         assertEquals(0f, t.translateX)
-        assertEquals(0f, t.translateY)
+        assertEquals(120f, t.translateY)
+    }
+
+    @Test
+    fun wideSurveySurfacePreservesTheEntire720pFrame() {
+        val t = CameraMode.OVERVIEW.transform(1130, 324, 1280, 720)!!
+        assertEquals(0.45f, t.scaleX, 0.0001f)
+        assertEquals(t.scaleX, t.scaleY, 0.0001f)
+        assertEquals(277f, t.translateX, 0.001f)
+        assertEquals(0f, t.translateY, 0.001f)
     }
 
     @Test

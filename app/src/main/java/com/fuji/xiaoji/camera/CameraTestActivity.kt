@@ -33,7 +33,6 @@ class CameraTestActivity : PermissionGuardActivity() {
     private lateinit var preview: FrameLayout
     private lateinit var status: TextView
     private lateinit var directButton: Button
-    private lateinit var observations: LinearLayout
     private var surface: SurfaceView? = null
     private lateinit var mappingLabel: TextView
     private var directRun = 0
@@ -79,23 +78,16 @@ class CameraTestActivity : PermissionGuardActivity() {
         page.addView(tools, LinearLayout.LayoutParams(-2, -2))
         page.addView(body)
         status = label("等待操作", 14f)
-        label("厂家直显 · 移动或遮挡镜头，记录屏幕上的变化", 16f)
+        label("厂家直显对照", 16f)
         directButton = button(body, "开始厂家直显") {
-            if (surface == null) startDirect() else stopDirect()
+            if (surface == null) startDirect() else {
+                surface?.let { probe.evidence.captureSurface(it, "direct-$directRun") }
+                stopDirect()
+            }
         }
         preview = FrameLayout(this)
         body.addView(preview, LinearLayout.LayoutParams(-1, dp(220)))
         preview.visibility = android.view.View.GONE
-        observations = row()
-        listOf("画面在动", "黑屏", "画面定格").forEach { observation ->
-            button(observations, observation) {
-                val message = "厂家直显 #$directRun · 现场观察 · $observation"
-                HikLog.i(message)
-                status.text = message
-                surface?.let { probe.evidence.captureSurface(it, "direct-$directRun") }
-            }
-        }
-        observations.visibility = android.view.View.GONE
         label("模拟摄像头指令", 18f)
         mappingLabel = label(CameraPositionMapping.summary(this), 14f)
         button(body, "设置左侧、右侧、车后对应的视频") { configurePosition() }
@@ -107,7 +99,7 @@ class CameraTestActivity : PermissionGuardActivity() {
                 probe.submit(action)
             } }
         }
-        label("实车联调 · 保持预览 30 秒并移动镜头前的物体，点「记录画面」。关闭预览后可导出整轮记录。", 14f)
+        label("实车联调 · 可在预览中保存当前画面。", 14f)
         val connection = label(ServerWebSocket.statusText(), 14f)
         lifecycleScope.launch { ServerWebSocket.state.collect { connection.text = ServerWebSocket.statusText() } }
         button(body, "通过服务器触发真实 WS 指令") {
@@ -157,7 +149,7 @@ class CameraTestActivity : PermissionGuardActivity() {
                 if (surface !== view || !holder.surface.isValid || width <= 0 || height <= 0) return
                 HikLog.i("厂家直显 #$run surfaceChanged ${width}x$height format=$format")
                 val submitted = HikCameraSource.attachSurface(holder.surface, width, height)
-                status.text = if (submitted) "Surface 已提交，请记录实际画面" else "提交 Surface 失败，请导出诊断"
+                status.text = if (submitted) "Surface 已提交，结束时自动保存截图" else "提交 Surface 失败，请导出诊断"
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -166,7 +158,6 @@ class CameraTestActivity : PermissionGuardActivity() {
             }
         })
         preview.visibility = android.view.View.VISIBLE
-        observations.visibility = android.view.View.VISIBLE
         preview.addView(view, FrameLayout.LayoutParams(-1, -1))
         directButton.text = "结束厂家直显"
     }
@@ -176,7 +167,6 @@ class CameraTestActivity : PermissionGuardActivity() {
         surface = null
         preview.removeView(view)
         preview.visibility = android.view.View.GONE
-        observations.visibility = android.view.View.GONE
         directButton.text = "开始厂家直显"
     }
 
@@ -194,7 +184,6 @@ class CameraTestActivity : PermissionGuardActivity() {
     override fun onDestroy() {
         if (::probe.isInitialized && CameraCommandProbe.active === probe) {
             CameraCommandProbe.active = null
-            probe.evidence.clean()
         }
         super.onDestroy()
     }
@@ -203,7 +192,7 @@ class CameraTestActivity : PermissionGuardActivity() {
         if (exporting) return
         exporting = true
         val report = "摄像头现场测试 v${BuildConfig.VERSION_NAME} · ${probe.trace}\n${probe.result.value}\n" +
-            "逐路测试（SDK 独立选择，现场观察）\n${survey.report()}\n${CameraPositionMapping.summary(this)}\n${ServerWebSocket.statusText()}\n${HikCameraSource.environment(this)}"
+            "逐路测试（SDK 全帧，自动采样）\n${survey.report()}\n${CameraPositionMapping.summary(this)}\n${ServerWebSocket.statusText()}\n${HikCameraSource.environment(this)}"
         lifecycleScope.launch {
             try {
                 val archive = probe.evidence.archive(report)

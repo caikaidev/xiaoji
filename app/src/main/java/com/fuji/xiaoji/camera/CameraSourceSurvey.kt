@@ -3,19 +3,18 @@ package com.fuji.xiaoji.camera
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hikauto.sdk.hds.HikCameraConstant
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
-/** 直接选择 AAR 声明的视频源，每一路使用新的 Surface 和视图，观察结果仅作本轮记录。 */
+/** 直接选择四个 SDK 视频源，自动保存完整回调帧及独立的 Surface 采样。 */
 internal class CameraSourceSurvey(
     private val host: CameraTestActivity,
     private val evidence: CameraTestEvidence,
@@ -29,13 +28,12 @@ internal class CameraSourceSurvey(
     private val hint = TextView(host).apply { textSize = 16f }
     private val preview = FrameLayout(host)
     private val primary = MaterialButton(host)
-    private val retry = android.widget.Button(host, null, android.R.attr.borderlessButtonStyle)
+    private val secondary = Button(host, null, android.R.attr.borderlessButtonStyle)
     private var index = -1
-    private var view: HikCameraView? = null
-    private var sample: Job? = null
-    private var advance: Job? = null
+    private var attempt = 0
+    private var live: HikCameraView? = null
+    private var scan: Job? = null
     private var started = 0L
-    private var note = ""
 
     init {
         orientation = VERTICAL
@@ -43,21 +41,21 @@ internal class CameraSourceSurvey(
         addView(hint, LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(12) })
         addView(preview, LayoutParams(-1, dp(216)))
         addView(primary, LayoutParams(-1, -2))
-        addView(retry, LayoutParams(-2, -2))
-        retry.text = "重新测试"
-        retry.visibility = View.GONE
-        retry.setOnClickListener { begin() }
+        addView(secondary, LayoutParams(-2, -2))
         preview.visibility = View.GONE
         heading.text = "摄像头画面测试"
-        hint.text = "依次看 4 个视频源，记录每路拍到哪里。"
-        primary.text = "开始逐路测试"
+        hint.text = "自动测试四路画面，每路约 15 秒。"
+        primary.text = "开始测试"
         primary.setOnClickListener {
             when (index) {
                 -1 -> begin()
                 sources.size -> share()
-                else -> observe()
+                else -> { pause(); finishSurvey("已提前结束") }
             }
         }
+        secondary.text = "分享已保存的结果"
+        secondary.setOnClickListener { if (index == sources.size) begin() else share() }
+        secondary.visibility = if (evidence.hasHistory()) View.VISIBLE else View.GONE
     }
 
     private fun begin() {
@@ -66,111 +64,102 @@ internal class CameraSourceSurvey(
             return
         }
         results.clear()
-        note = ""
-        retry.visibility = View.GONE
+        evidence.beginRun()
         if (Build.VERSION.SDK_INT < HikCameraSource.MIN_SDK || !HikCameraSource.isHdsInstalled(host)) {
-            note = "当前设备未满足海康 HDS 预览条件"
-            HikLog.w(note)
-            finishSurvey()
+            finishSurvey("当前设备无法使用海康 HDS")
             return
         }
         index = 0
+        attempt = 0
         onRunning(true)
-        openSource()
-    }
-
-    private fun openSource() {
-        if (index !in sources.indices || view != null) return
-        val id = sources[index]
-        val live = HikCameraView(host)
-        view = live
-        started = SystemClock.elapsedRealtime()
-        heading.text = "第 ${index + 1} / ${sources.size} 路 · $id"
-        hint.text = "移动或遮挡镜头，看这一路拍到哪里。"
         preview.visibility = View.VISIBLE
-        HikLog.i("逐路测试 $id 开始 | selectCamera 全帧，不裁剪")
-        HikCameraSource.sink = live
-        val submitted = HikCameraSource.start(host, id)
-        if (submitted) preview.addView(live, FrameLayout.LayoutParams(-1, -1))
-        else hint.text = "视频源打开请求失败，可以记录「没有画面」并继续。"
-        primary.text = "记录这路画面"
-        primary.isEnabled = !submitted
-        sample = host.lifecycleScope.launch {
-            // 给硬件留出切换时间，避免现场连续点击误记上一幅画面。
-            delay(2_000)
-            primary.isEnabled = true
-            while (view === live) {
-                logSample(id, live)
-                delay(5_000)
-            }
-        }
-    }
-
-    private fun logSample(id: String, live: HikCameraView) {
-        val age = live.lastShownAt.takeIf { it > 0 }?.let { "${SystemClock.elapsedRealtime() - it}ms" } ?: "无"
-        HikLog.i("逐路测试 $id 已观察=${SystemClock.elapsedRealtime() - started}ms " +
-            "状态=${HikCameraSource.stateName(HikCameraSource.lastCameraState)} ${HikCameraSource.statsLine()} " +
-            "UI更新=${live.shownCount} 最近UI=$age | ${HikCameraSource.sdkState()}")
-    }
-
-    private fun observe() {
-        val live = view ?: return
-        val id = sources[index]
-        val choices = mutableListOf("左侧", "右侧", "车后", "车前", "多路拼接画面")
-        if (index > 0) choices.add("与上一路画面相同")
-        choices.addAll(listOf("没有画面", "画面定格", "其他 / 无法确认"))
-        MaterialAlertDialogBuilder(host).setTitle("$id 拍到了什么？")
-            .setItems(choices.toTypedArray()) { _, which ->
-                if (view !== live) return@setItems
-                val observation = choices[which]
-                logSample(id, live)
-                results[id] = observation
-                HikLog.i("逐路测试 $id 现场选择=$observation")
-                live.captureSource(evidence, id)
-                primary.isEnabled = false
-                advance = host.lifecycleScope.launch {
-                    withTimeoutOrNull(2_000) { evidence.awaitCaptures() }
-                    if (view !== live) return@launch
-                    releaseSource()
-                    index++
-                    if (index == sources.size) finishSurvey() else openSource()
-                }
-            }.setNegativeButton("再看一下", null).show()
-    }
-
-    private fun finishSurvey() {
-        index = sources.size
-        preview.visibility = View.GONE
-        heading.text = if (results.isEmpty()) "设备无法预览" else "已测完 ${results.size} 路"
-        hint.text = report()
-        primary.text = "分享测试结果"
-        primary.isEnabled = true
-        retry.visibility = View.VISIBLE
-        onRunning(false)
-    }
-
-    fun report() = (listOf(note).filter { it.isNotEmpty() } +
-        results.map { (id, outcome) -> "$id  ·  $outcome" }).joinToString("\n")
-
-    fun pause() {
-        advance?.cancel()
-        releaseSource()
+        secondary.visibility = View.GONE
+        primary.text = "提前结束"
+        resume()
     }
 
     fun resume() {
-        if (index in sources.indices && CameraPreviewController.state.value.phase in setOf("closed", "error")) openSource()
+        if (index !in sources.indices || scan?.isActive == true ||
+            CameraPreviewController.state.value.phase !in setOf("closed", "error")) return
+        scan = host.lifecycleScope.launch {
+            while (index in sources.indices) {
+                val id = sources[index]
+                val tag = "$id-visit${++attempt}"
+                val view = HikCameraView(host)
+                live = view
+                started = SystemClock.elapsedRealtime()
+                heading.text = "第 ${index + 1} / 4 路 · $id"
+                hint.text = "正在采集完整画面…"
+                evidence.record("$tag 开始 selectCamera")
+                view.firstFrame = { bitmap ->
+                    evidence.record("$tag 首帧 ${bitmap.width}×${bitmap.height} 耗时=${SystemClock.elapsedRealtime() - started}ms")
+                    evidence.captureFrame(bitmap, CameraMode.OVERVIEW, "$tag-first-callback")
+                }
+                HikCameraSource.sink = view
+                val submitted = HikCameraSource.start(host, id)
+                if (submitted) {
+                    preview.addView(view, FrameLayout.LayoutParams(-1, -1))
+                    for (seconds in listOf(2, 7, 15)) {
+                        delay((started + seconds * 1_000L - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                        sample(tag, view, "t${seconds}s")
+                    }
+                    evidence.awaitCaptures()
+                }
+                val elapsed = SystemClock.elapsedRealtime() - started
+                val summary = if (submitted) "回调 ${HikCameraSource.callbacks.get()} · 显示 ${view.shownCount}"
+                    else "打开请求失败"
+                results[id] = summary
+                evidence.record("$tag $summary 耗时=${elapsed}ms")
+                releaseSource()
+                index++
+            }
+            finishSurvey("测试完成")
+        }
+    }
+
+    private fun sample(tag: String, view: HikCameraView, marker: String) {
+        val now = SystemClock.elapsedRealtime()
+        val age = view.lastShownAt.takeIf { it > 0 }?.let { "${now - it}ms" } ?: "无"
+        evidence.record("$tag $marker 已观察=${now - started}ms 状态=${HikCameraSource.stateName(HikCameraSource.lastCameraState)} " +
+            "${HikCameraSource.statsLine()} UI更新=${view.shownCount} 最近UI=$age | ${HikCameraSource.sdkState()}")
+        view.captureSource(evidence, "$tag-$marker")
+    }
+
+    private fun finishSurvey(message: String) {
+        index = sources.size
+        evidence.record(message)
+        preview.visibility = View.GONE
+        heading.text = message
+        hint.text = report().ifBlank { "可以分享本次诊断记录。" }
+        primary.text = "分享结果"
+        secondary.text = "重新测试"
+        secondary.visibility = View.VISIBLE
+        onRunning(false)
+    }
+
+    fun report() = results.map { (id, outcome) -> "$id  ·  $outcome" }.joinToString("\n")
+
+    fun pause() {
+        scan?.cancel()
+        scan = null
+        live?.let { view ->
+            val id = sources[index]
+            sample("$id-visit$attempt", view, "interrupted")
+            results[id] = "已中断 · 回调 ${HikCameraSource.callbacks.get()} · 显示 ${view.shownCount}"
+        }
+        releaseSource()
     }
 
     private fun releaseSource() {
-        sample?.cancel()
-        val live = view ?: return
-        view = null
-        if (HikCameraSource.sink === live) {
+        val view = live ?: return
+        live = null
+        view.firstFrame = null
+        if (HikCameraSource.sink === view) {
             HikCameraSource.sink = null
-            preview.removeView(live)
+            preview.removeView(view)
             HikCameraSource.stop()
-        } else preview.removeView(live)
-        live.release()
+        } else preview.removeView(view)
+        view.release()
     }
 
     private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()

@@ -13,7 +13,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.fuji.xiaoji.R
 
-enum class SettingsDestination { HOME, VOICE, CONNECTION, PERMISSIONS, CAMERA, DIAGNOSTICS, UPLOAD_LOGS, ABOUT }
+enum class SettingsDestination { HOME, VOICE, CONNECTION, PERMISSIONS, CAMERA_PREVIEW, CAMERA, DIAGNOSTICS, UPLOAD_LOGS, ABOUT }
 
 sealed interface SettingsRow {
     data class Header(@StringRes val title: Int) : SettingsRow

@@ -18,6 +18,18 @@ class AppCommandProtocolTest {
             assertThrows(IllegalArgumentException::class.java) { AppCommandProtocol.parse(packet(type, fields), "d", 1) }
         }
     }
+    @Test fun `摄像头方向与象限指令均可下发且硬件编号不覆盖协议编号`() {
+        for (target in listOf("all", "front", "left", "right", "behind", "ch1", "ch2", "ch3", "ch4")) {
+            val fields = ""","operateType":"open","camera":"$target" """
+            assertEquals(target, AppCommandProtocol.parse(packet("operate_camera", fields), "d", 1).value)
+        }
+        val close = AppCommandProtocol.parse(packet("operate_camera", ""","operateType":"close" """), "d", 1)
+        assertEquals("close", close.operation)
+        assertThrows(IllegalArgumentException::class.java) {
+            AppCommandProtocol.parse(packet("operate_camera", ""","operateType":"open","camera":"ch7" """), "d", 1)
+        }
+    }
+
     @Test fun `拒绝过期指令且保留关联编号`() {
         val data = ",\"content\":\"你好\",\"timestamp\":1,\"messageId\":\"m1\",\"requestId\":\"r1\""
         assertThrows(IllegalArgumentException::class.java) { AppCommandProtocol.parse(packet("tts", data), "d", 300_000) }

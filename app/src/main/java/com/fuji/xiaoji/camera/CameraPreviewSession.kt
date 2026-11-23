@@ -16,7 +16,7 @@ class CameraPreviewSession {
         check(state.phase != "closing") { "摄像头页面正在关闭" }
         val launch = state.phase in setOf("closed", "error")
         if (launch) token++
-        state = if (launch) State("opening", mode) else state.copy(mode = mode)
+        state = if (launch) State("opening", mode) else state.copy(mode = mode, frameReady = false, error = null)
         return launch
     }
     fun close() {
@@ -31,7 +31,7 @@ class CameraPreviewSession {
         if (value == token && state.phase in setOf("open", "closing")) state = state.copy(visible = visible, frameReady = frameReady, error = error)
     }
     fun select(value: Long, mode: CameraMode) {
-        if (value == token && state.phase == "open") state = state.copy(mode = mode)
+        if (value == token && state.phase == "open") state = state.copy(mode = mode, frameReady = false, error = null)
     }
     fun detach(value: Long) {
         if (value == token) state = State(mode = state.mode)

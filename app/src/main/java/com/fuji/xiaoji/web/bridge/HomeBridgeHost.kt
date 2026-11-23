@@ -11,7 +11,7 @@ import android.provider.Settings
 import com.fuji.xiaoji.MainActivity
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.SettingsActivity
-import com.fuji.xiaoji.camera.CameraMode
+import com.fuji.xiaoji.camera.CameraPositionMapping
 import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.camera.CameraPreviewSession
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
@@ -74,8 +74,8 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         session.register("camera.getState") { _, reply -> reply(BridgeReply(cameraState())) }
         session.register("camera.open") { params, reply ->
             requireVisibleCameraHost()
-            val mode = (params.opt("mode") as? String)?.let { value -> CameraMode.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == value } }
-                ?: throw BridgeFailure("INVALID_PARAMS", "mode 必须是 overview/ch1/ch2/ch3/ch4")
+            val mode = (params.opt("mode") as? String)?.let { CameraPositionMapping.resolve(activity, it) }
+                ?: throw BridgeFailure("INVALID_PARAMS", "无法解析摄像头模式或方位未标定")
             if (CameraPreviewController.state.value.phase == "closing") throw BridgeFailure("BUSY", "摄像头正在关闭")
             CameraPreviewController.open(activity, mode)
             reply(BridgeReply(accepted().put("state", cameraState())))

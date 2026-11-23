@@ -4,10 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.SurfaceTexture
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.TextureView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import java.util.concurrent.atomic.AtomicBoolean
@@ -24,6 +27,14 @@ class HikCameraView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs), HikCameraSource.FrameSink {
 
     internal var useUniAppTiming = false
+    /** Camera2 直显：Surface 可用后回调，由页面把 Surface 交给相机。 */
+    var previewSurfaceChanged: (() -> Unit)? = null
+    var previewSurface: Surface? = null
+        private set
+
+    /** Camera2 直显层：TextureView 支持矩阵变换，可按象限放大画面。 */
+    private val textureView = TextureView(context)
+    private var textureMode = false
     private val surfaceView = SurfaceView(context)
     private var sourceWidth = 1280
     private var sourceHeight = 720
@@ -37,8 +48,52 @@ class HikCameraView @JvmOverloads constructor(
         set(value) {
             field = value
             applyMatrix()
+            applyTextureTransform()
             HikLog.i("切换显示: ${value.label} | 视图 ${width}x$height 帧 ${shown?.let { "${it.width}x${it.height}" } ?: "无"}")
         }
+
+    /** 切换 Camera2 直显 / HDS 位图裁剪两套显示层。 */
+    fun enableTexturePreview(enable: Boolean) {
+        textureMode = enable
+        textureView.visibility = if (enable) VISIBLE else GONE
+        imageView.visibility = if (enable) GONE else VISIBLE
+        surfaceView.visibility = if (enable) GONE else VISIBLE
+        if (enable) applyTextureTransform()
+        HikLog.i("显示层: ${if (enable) "TextureView 直显" else "SurfaceView + 位图裁剪"}")
+    }
+
+    /** 按当前模式裁剪：总览等比居中，摄像头 1~4 放大合成帧的对应象限。 */
+    private fun applyTextureTransform() {
+        if (!textureMode) return
+        val vw = textureView.width
+        val vh = textureView.height
+        if (vw <= 0 || vh <= 0) return
+        val fw = sourceWidth.toFloat()
+        val fh = sourceHeight.toFloat()
+        val halfW = fw / 2f
+        val halfH = fh / 2f
+        val rx: Float
+        val ry: Float
+        val rw: Float
+        val rh: Float
+        if (mode == CameraMode.OVERVIEW) {
+            rx = 0f
+            ry = 0f
+            rw = fw
+            rh = fh
+        } else {
+            rw = halfW
+            rh = halfH
+            rx = mode.column * halfW
+            ry = mode.row * halfH
+        }
+        // 铺满：不保留原始宽高比，水平和垂直各自撑满整个视图，不留黑边
+        val matrix = Matrix()
+        matrix.setScale(fw / rw, fh / rh)
+        matrix.postTranslate(-rx * vw / rw, -ry * vh / rh)
+        textureView.setTransform(matrix)
+        HikLog.i("变换 ${mode.label}: 视图 ${vw}x$vh 帧 ${fw}x$fh 区域 ${rw}x$rh @($rx,$ry)")
+    }
 
     // 以下只在主线程访问。上一帧多保留一轮再回收，避免 RenderThread 还在画它
     private var shown: Bitmap? = null
@@ -67,13 +122,42 @@ class HikCameraView @JvmOverloads constructor(
         private set
     @Volatile private var released = false
 
+    fun previewBitmap(): Bitmap? = textureView.bitmap
+
     /** 当前显示的帧，供保存截图。 */
     val currentFrame: Bitmap? get() = shown
 
     init {
         setBackgroundColor(Color.BLACK)
         addView(surfaceView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        textureView.visibility = GONE
+        addView(textureView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                HikLog.i("TextureView 就绪: ${w}x$h")
+                previewSurface = Surface(st)
+                previewSurfaceChanged?.invoke()
+                applyTextureTransform()
+            }
+
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                applyTextureTransform()
+            }
+
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                val old = previewSurface
+                previewSurface = null
+                previewSurfaceChanged?.invoke()
+                old?.release()
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                shownCount++
+                lastShownAt = android.os.SystemClock.elapsedRealtime()
+            }
+        }
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             private var submitted = false
 

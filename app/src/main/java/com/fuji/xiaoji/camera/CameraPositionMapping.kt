@@ -5,17 +5,23 @@ import com.fuji.xiaoji.BuildConfig
 
 /** 车上人工确认的方位优先。恢复默认后使用该构建配置的象限。 */
 internal object CameraPositionMapping {
-    val positions = mapOf("left" to "左侧", "right" to "右侧", "behind" to "车后")
+    val positions = mapOf("front" to "前方", "left" to "左侧", "right" to "右侧", "behind" to "车后")
 
     fun read(context: Context, position: String): String {
         val fallback = when (position) {
-            "left" -> BuildConfig.CAMERA_LEFT
+            "front" -> "ch1"
+            "left" -> BuildConfig.CAMERA_LEFT.ifBlank { "ch3" }
             "right" -> BuildConfig.CAMERA_RIGHT
-            "behind" -> BuildConfig.CAMERA_BEHIND
+            "behind" -> BuildConfig.CAMERA_BEHIND.ifBlank { "ch2" }
             else -> return position
         }
         return context.getSharedPreferences("camera_positions", Context.MODE_PRIVATE)
             .getString(position, fallback) ?: fallback
+    }
+
+    fun resolve(context: Context, target: String): CameraMode? {
+        if (target !in positions) return CameraMode.fromWire(target)
+        return CameraMode.fromWire(read(context, target).lowercase())?.takeUnless { it == CameraMode.OVERVIEW }
     }
 
     fun save(context: Context, position: String, mode: CameraMode?) {

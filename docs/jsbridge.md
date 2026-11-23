@@ -89,7 +89,7 @@ Native 新增能力使用 `BridgeSession.register(method, handler)`；调用 H5 
 | H5 → Native → H5 | `bridge.pingH5` | Native 发起 RPC 调用 H5 的 bridge.ping，回传结果 |
 | H5 → Native | `app.getState` | 首页可见性、语音处理方、相机状态、车况连接状态 |
 | H5 → Native | `settings.open` | 首页可见时打开原生设置 |
-| H5 → Native | `camera.open` | `mode` 必填：overview/ch1/ch2/ch3/ch4；重复调用复用页面并切换模式 |
+| H5 → Native | `camera.open` | `mode` 必填：overview/ch1/ch2/ch3/ch4 或 front/behind/left/right；重复调用复用页面并切换模式 |
 | H5 → Native | `camera.close` | 请求关闭预览；已关闭时无副作用 |
 | H5 → Native | `camera.getState` | 查询预览状态 |
 | Native → H5 事件 | `app.state` | 握手完成后的当前状态 |
@@ -101,7 +101,7 @@ Native 新增能力使用 `BridgeSession.register(method, handler)`；调用 H5 
 
 ## 摄像头语义
 
-当前海康只提供四合一帧，ch1/ch2/ch3/ch4 是四个象限，**不代表已确认的左/右/前/后**。本次不做方向映射。
+H5 和业务 WS 共用[车机方位映射](hik-camera.md)。状态中的 mode 使用 overview/ch1/ch2/ch3/ch4；ch3 表示左下象限。
 
 `accepted` 仅表示指令被接收；`phase=open` 表示预览 Activity 已建立；`visible=true` 表示 Activity 处于 resumed；`frameReady=true` 表示本次页面已收到可显示的视频帧，不是持续视频健康证明。不能用 accepted 替代出图验收。
 

@@ -12,6 +12,17 @@ class CameraPreviewSessionTest {
         assertFalse(s.open(CameraMode.CH3)); assertEquals("open", s.state.phase)
         assertFalse(s.state.frameReady)
     }
+    @Test fun switchingFromReadyPreviewWaitsForNewFrame() {
+        val s = CameraPreviewSession()
+        s.open(CameraMode.CH2)
+        s.attach(s.token)
+        s.update(s.token, visible = true, frameReady = true)
+        assertFalse(s.open(CameraMode.CH3))
+        assertEquals(CameraMode.CH3, s.state.mode)
+        assertFalse(s.state.frameReady)
+        assertTrue(s.state.visible)
+    }
+
     @Test fun closeDuringLaunchRejectsLatePage() {
         val s = CameraPreviewSession(); s.open(CameraMode.CH1); val token = s.token
         s.close(); assertFalse(s.attach(token)); s.detach(token)

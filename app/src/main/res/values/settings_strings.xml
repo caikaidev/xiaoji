@@ -10,6 +10,8 @@
     <string name="settings_voice_stopped">服务已停止 · 点击管理语音服务</string>
     <string name="settings_permissions_title">权限与后台运行</string>
     <string name="settings_permissions_summary">检测通过 %1$d 项 · 手动确认 %2$d 项 · 待处理 %3$d 项</string>
+    <string name="settings_camera_preview_title">摄像头测试预览</string>
+    <string name="settings_camera_preview_summary">直接打开海康监控画面，用于回显验证</string>
     <string name="settings_camera_title">摄像头预览</string>
     <string name="settings_camera_summary">查看海康摄像头画面</string>
     <string name="settings_camera_unavailable">摄像头页面暂不可用，请稍后重试</string>

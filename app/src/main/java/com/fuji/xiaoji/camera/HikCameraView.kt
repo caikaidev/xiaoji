@@ -51,6 +51,11 @@ class HikCameraView @JvmOverloads constructor(
         if (inspectingSurface) evidence.captureSurface(surfaceView, "underlay")
         else evidence.captureFrame(currentFrame, mode)
     }
+    internal fun captureSource(evidence: CameraTestEvidence, id: String) {
+        evidence.captureSurface(surfaceView, "$id-surface")
+        evidence.captureFrame(currentFrame, mode, "$id-callback")
+    }
+
     var shownCount = 0L
         private set
     var lastShownAt = 0L

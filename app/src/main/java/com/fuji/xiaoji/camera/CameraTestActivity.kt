@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
@@ -12,6 +13,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.diagnostics.WsCommandTestActivity
@@ -24,6 +28,7 @@ import kotlinx.coroutines.launch
 /** 现场测试入口。直显和业务预览分别持有 Surface，切换前先释放直显。 */
 class CameraTestActivity : PermissionGuardActivity() {
     private lateinit var probe: CameraCommandProbe
+    private lateinit var survey: CameraSourceSurvey
     private lateinit var body: LinearLayout
     private lateinit var preview: FrameLayout
     private lateinit var status: TextView
@@ -42,12 +47,37 @@ class CameraTestActivity : PermissionGuardActivity() {
         CameraCommandProbe.active = probe
         title = "摄像头现场测试"
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        body = LinearLayout(this).apply {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(12))
+            setPadding(dp(18), dp(18), dp(18), dp(18))
         }
-        setContentView(ScrollView(this).apply { addView(body) })
-        label("摄像头现场测试", 20f)
+        val scroll = ScrollView(this).apply { addView(page) }
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(scroll)
+        ViewCompat.requestApplyInsets(scroll)
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val tools = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "高级工具"
+            setOnClickListener {
+                if (body.visibility == View.VISIBLE) { stopDirect(); body.visibility = View.GONE }
+                else body.visibility = View.VISIBLE
+            }
+        }
+        survey = CameraSourceSurvey(this, probe.evidence, { running ->
+            if (running) {
+                stopDirect()
+                body.visibility = View.GONE
+            }
+            tools.visibility = if (running) View.GONE else View.VISIBLE
+        }, ::export)
+        page.addView(survey)
+        page.addView(tools, LinearLayout.LayoutParams(-2, -2))
+        page.addView(body)
         status = label("等待操作", 14f)
         label("厂家直显 · 移动或遮挡镜头，记录屏幕上的变化", 16f)
         directButton = button(body, "开始厂家直显") {
@@ -151,8 +181,14 @@ class CameraTestActivity : PermissionGuardActivity() {
     }
 
     override fun onPause() {
+        if (::survey.isInitialized) survey.pause()
         stopDirect()
         super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::survey.isInitialized) survey.resume()
     }
 
     override fun onDestroy() {
@@ -167,7 +203,7 @@ class CameraTestActivity : PermissionGuardActivity() {
         if (exporting) return
         exporting = true
         val report = "摄像头现场测试 v${BuildConfig.VERSION_NAME} · ${probe.trace}\n${probe.result.value}\n" +
-            "${CameraPositionMapping.summary(this)}\n${ServerWebSocket.statusText()}\n${HikCameraSource.environment(this)}"
+            "逐路测试（SDK 独立选择，现场观察）\n${survey.report()}\n${CameraPositionMapping.summary(this)}\n${ServerWebSocket.statusText()}\n${HikCameraSource.environment(this)}"
         lifecycleScope.launch {
             try {
                 val archive = probe.evidence.archive(report)
@@ -176,7 +212,7 @@ class CameraTestActivity : PermissionGuardActivity() {
                 throw cancelled
             } catch (error: Exception) {
                 HikLog.e("导出现场诊断失败", error)
-                status.text = "导出失败 · ${error.javaClass.simpleName}"
+                android.widget.Toast.makeText(this@CameraTestActivity, "导出失败，请重试", android.widget.Toast.LENGTH_LONG).show()
             } finally {
                 exporting = false
             }

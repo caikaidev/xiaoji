@@ -45,12 +45,12 @@ internal class CameraTestEvidence(private val app: Context, private val scope: C
         }
     }
 
-    fun captureFrame(frame: Bitmap?, mode: CameraMode) {
+    fun captureFrame(frame: Bitmap?, mode: CameraMode, label: String = "frame-${mode.name}") {
         val copy = runCatching { frame?.takeUnless { it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
         if (copy == null) { HikLog.w("人工观察时尚无业务帧"); return }
         val done = CompletableDeferred<Unit>()
         pending += done
-        save("frame-${mode.name}", copy, done)
+        save(label, copy, done)
     }
 
     private fun save(label: String, bitmap: Bitmap, done: CompletableDeferred<Unit>) {
@@ -69,8 +69,10 @@ internal class CameraTestEvidence(private val app: Context, private val scope: C
         }
     }
 
+    suspend fun awaitCaptures() { pending.toList().forEach { it.await() } }
+
     suspend fun archive(report: String): File {
-        pending.toList().forEach { it.await() }
+        awaitCaptures()
         return withContext(Dispatchers.IO) {
             val files = HikLogExporter.collect(app, report, null) + folder.listFiles().orEmpty().toList()
             val zip = File(HikLogExporter.exportDir(app), "hik-test-$round-${System.currentTimeMillis()}.zip")

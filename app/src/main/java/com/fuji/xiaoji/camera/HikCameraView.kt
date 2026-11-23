@@ -23,6 +23,7 @@ class HikCameraView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : FrameLayout(context, attrs), HikCameraSource.FrameSink {
 
+    internal var useUniAppTiming = false
     private val surfaceView = SurfaceView(context)
     private var sourceWidth = 1280
     private var sourceHeight = 720
@@ -79,6 +80,9 @@ class HikCameraView @JvmOverloads constructor(
             override fun surfaceCreated(holder: SurfaceHolder) {
                 submitted = false
                 val frame = holder.surfaceFrame
+                if (useUniAppTiming && holder.surface.isValid) {
+                    submitted = HikCameraSource.attachSurface(holder.surface, 1280, 720)
+                }
                 HikLog.i("surfaceCreated: ${frame.width()}x${frame.height()} 视图 ${width}x$height")
             }
 

@@ -3,12 +3,12 @@ package com.fuji.xiaoji.camera
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -81,12 +81,18 @@ class CameraTestActivity : PermissionGuardActivity() {
         label("厂家直显对照", 16f)
         directButton = button(body, "开始厂家直显") {
             if (surface == null) startDirect() else {
-                surface?.let { probe.evidence.captureSurface(it, "direct-$directRun") }
-                stopDirect()
+                val current = surface ?: return@button
+                directButton.isEnabled = false
+                probe.evidence.captureSurface(current, "direct-$directRun")
+                lifecycleScope.launch {
+                    probe.evidence.awaitCaptures()
+                    if (current === surface) stopDirect()
+                    directButton.isEnabled = true
+                }
             }
         }
-        preview = FrameLayout(this)
-        body.addView(preview, LinearLayout.LayoutParams(-1, dp(220)))
+        preview = CameraTestViewport(this)
+        body.addView(preview, LinearLayout.LayoutParams(-1, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         preview.visibility = android.view.View.GONE
         label("模拟摄像头指令", 18f)
         mappingLabel = label(CameraPositionMapping.summary(this), 14f)
@@ -138,25 +144,10 @@ class CameraTestActivity : PermissionGuardActivity() {
             return
         }
         val run = ++directRun
-        val view = SurfaceView(this)
+        val view = DirectCameraSurface(this, "厂家直显 #$run") { submitted ->
+            status.text = if (submitted) "直显输出 1280×720 · 结束时保存完整截图" else "提交 Surface 失败，请导出诊断"
+        }
         surface = view
-        view.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) {
-                HikLog.i("厂家直显 #$run surfaceCreated")
-            }
-
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                if (surface !== view || !holder.surface.isValid || width <= 0 || height <= 0) return
-                HikLog.i("厂家直显 #$run surfaceChanged ${width}x$height format=$format")
-                val submitted = HikCameraSource.attachSurface(holder.surface, width, height)
-                status.text = if (submitted) "Surface 已提交，结束时自动保存截图" else "提交 Surface 失败，请导出诊断"
-            }
-
-            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                HikLog.i("厂家直显 #$run surfaceDestroyed")
-                HikCameraSource.detachSurface(holder.surface)
-            }
-        })
         preview.visibility = android.view.View.VISIBLE
         preview.addView(view, FrameLayout.LayoutParams(-1, -1))
         directButton.text = "结束厂家直显"

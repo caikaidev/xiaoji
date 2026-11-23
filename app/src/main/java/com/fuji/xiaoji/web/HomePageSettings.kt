@@ -8,7 +8,9 @@ object HomePageSettings {
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences("home_page", Context.MODE_PRIVATE)
 
-    fun url(context: Context): String = preferences(context).getString("url", BuildConfig.HOME_URL).orEmpty()
+    fun url(context: Context): String =
+        if (BuildConfig.PRODUCTION) BuildConfig.HOME_URL
+        else preferences(context).getString("url", BuildConfig.HOME_URL).orEmpty()
 
     fun page(context: Context): HomePagePolicy =
         HomePagePolicy.fromConfiguredUrl(url(context), BuildConfig.HOME_ALLOWED_HOSTS)

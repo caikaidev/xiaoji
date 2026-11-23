@@ -100,14 +100,14 @@ class HikCameraActivity : PermissionGuardActivity() {
     override fun onStart() {
         super.onStart()
         if (!ownsCamera) return
-        HikLog.addListener(logListener)
+        if (!BuildConfig.PRODUCTION) HikLog.addListener(logListener)
         status.post(ticker)
     }
 
     override fun onStop() {
         super.onStop()
         if (!ownsCamera) return
-        HikLog.removeListener(logListener)
+        if (!BuildConfig.PRODUCTION) HikLog.removeListener(logListener)
         status.removeCallbacks(ticker)
     }
 
@@ -141,9 +141,11 @@ class HikCameraActivity : PermissionGuardActivity() {
             modeButtons[mode] = addButton(container, mode.label) { selectMode(mode) }
         }
         addButton(container, "重连") { HikCameraSource.reconnect() }
-        addButton(container, "摄像头检测") { inspectCameras() }
-        addButton(container, "日志") { toggleLog() }
-        addButton(container, "导出") { export() }
+        if (!BuildConfig.PRODUCTION) {
+            addButton(container, "摄像头检测") { inspectCameras() }
+            addButton(container, "日志") { toggleLog() }
+            addButton(container, "导出") { export() }
+        }
         addButton(container, "退出") { finish() }
     }
 
@@ -250,6 +252,15 @@ class HikCameraActivity : PermissionGuardActivity() {
         CameraPreviewController.update(this, frameReady = cameraView.currentFrame != null)
         val now = SystemClock.elapsedRealtime()
         val callbacks = HikCameraSource.callbacks.get()
+        if (BuildConfig.PRODUCTION) {
+            status.text = when {
+                !supported -> "当前设备不支持摄像头预览"
+                cameraView.currentFrame == null -> "等待摄像头画面"
+                else -> cameraView.mode.label
+            }
+            checkNoFrame(now, callbacks)
+            return
+        }
         val delivered = HikCameraSource.delivered.get()
         if (lastStatsAt != 0L && now > lastStatsAt) {
             val seconds = (now - lastStatsAt) / 1000f

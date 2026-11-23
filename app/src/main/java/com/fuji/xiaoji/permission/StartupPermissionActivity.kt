@@ -5,6 +5,7 @@ import android.os.Bundle
 import com.fuji.foundation.permission.checklist.PermissionChecklistActivity
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.foundation.service.KeepAliveNotification
+import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.MainActivity
 import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
 import com.fuji.xiaoji.location.LocationSamplingService
@@ -13,6 +14,7 @@ import com.fuji.xiaoji.voice.VoiceController
 
 class StartupPermissionActivity : PermissionChecklistActivity() {
     override val requirements = StartupPermissions.requirements
+    override val showDiagnostics = !BuildConfig.PRODUCTION
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +31,6 @@ class StartupPermissionActivity : PermissionChecklistActivity() {
     }
 
     override fun openDiagnostics() {
-        startActivity(Intent(this, DiagnosticsActivity::class.java))
+        if (showDiagnostics) startActivity(Intent(this, DiagnosticsActivity::class.java))
     }
 }

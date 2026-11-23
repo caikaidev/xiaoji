@@ -34,6 +34,7 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
     protected abstract val requirements: List<PermissionRequirement>
     protected abstract fun onRequirementsComplete()
     protected abstract fun openDiagnostics()
+    protected open val showDiagnostics: Boolean = true
 
     /** 设置页只管理权限；启动入口默认仍须完成清单后才能继续。 */
     protected open val isSettingsMode: Boolean = false
@@ -97,7 +98,10 @@ abstract class PermissionChecklistActivity : AppCompatActivity() {
             refreshChecklist()
             continueOrConfirm()
         }
-        findViewById<Button>(R.id.foundation_checklist_diagnostics).setOnClickListener { openDiagnostics() }
+        findViewById<Button>(R.id.foundation_checklist_diagnostics).apply {
+            if (showDiagnostics) setOnClickListener { openDiagnostics() }
+            else visibility = View.GONE
+        }
     }
 
     override fun onResume() {

@@ -19,7 +19,7 @@
             style="@style/SettingsPrimaryButton"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="24dp" android:text="@string/action_check_update" />
-        <TextView style="@style/SettingsSectionTitle"
+        <TextView android:id="@+id/app_build_info_title" style="@style/SettingsSectionTitle"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:text="@string/app_build_info_title" />
         <TextView android:id="@+id/app_build_info" style="@style/SettingsBody"

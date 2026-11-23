@@ -9,6 +9,7 @@ object ServerEndpointSettings {
     private const val HTTP_URL = "http_url"
 
     fun httpUrl(context: Context): String {
+        if (BuildConfig.PRODUCTION) return BuildConfig.HTTP_URL
         val savedUrl = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             .getString(HTTP_URL, null)?.trimEnd('/')
         // 旧版设置页可能已将旧默认地址保存到设备。

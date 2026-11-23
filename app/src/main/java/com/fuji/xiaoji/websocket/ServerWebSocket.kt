@@ -99,6 +99,9 @@ object ServerWebSocket {
     }
 
     fun configuration(context: Context): WebSocketConfig {
+        if (BuildConfig.PRODUCTION) {
+            return WebSocketConfig(url = BuildConfig.WS_URL, enabled = true, allowInsecure = true)
+        }
         val prefs = context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE)
         // 迁移上一版默认地址，避免设备已保存的旧配置覆盖新的服务器地址。
         val savedUrl = prefs.getString("url", BuildConfig.WS_URL).orEmpty()

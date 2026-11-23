@@ -17,9 +17,13 @@ object CameraPreviewController {
     private val mutableState = MutableStateFlow(session.state)
     val state = mutableState.asStateFlow()
 
-    fun open(context: Context, mode: CameraMode) {
+    var commandSource = "本机预览"
+        private set
+
+    fun open(context: Context, mode: CameraMode, source: String = "本机预览") {
         checkMain()
         val launch = session.open(mode)
+        commandSource = source
         publish()
         if (!launch) { activity.get()?.applyRequestedMode(mode); return }
         val token = session.token

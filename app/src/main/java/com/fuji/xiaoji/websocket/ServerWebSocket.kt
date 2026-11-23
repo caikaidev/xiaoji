@@ -188,7 +188,7 @@ object ServerWebSocket {
                             check(VoiceRequestTracker.shared.canExecute(command.requestId)) { "语音请求已取消或超时" }
                             command.copy(value = ServerDeviceTokenClient.appendToUrl(command.value, parameters))
                         } else command
-                        val outcome = executor.execute(prepared)
+                        val outcome = executor.execute(prepared, "真实 WS/$id")
                         reportCommand(id, outcome, true, true)
                     }
                 } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {

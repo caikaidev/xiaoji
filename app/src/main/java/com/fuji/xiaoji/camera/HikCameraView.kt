@@ -12,10 +12,8 @@ import android.widget.ImageView
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 海康摄像头画面：屏外 SurfaceView（只用来让 HDS 推流）+ ImageView（显示帧回调并按象限裁剪）。
- *
- * - SurfaceView 不能 GONE：surface 销毁后 HDS 推流中断、帧回调停止；
- *   直接显示又会被按 2:1 居中留黑边，所以收到帧后把它移出屏幕（setX 负值），surface 保持有效；
+ * 海康摄像头画面：底层 Surface 始终保留在可见区域，收到帧后在上层 ImageView 裁剪。
+ * - 现场可暂时隐藏 ImageView，检查同一会话的底层直显是否还在更新。
  * - 显示统一走 ImageView 的 Matrix，切换象限不拷贝位图；
  * - 帧在 Binder 线程到达，所有 View 操作切到主线程；上一帧还没显示时直接丢弃新帧。
  */
@@ -40,7 +38,19 @@ class HikCameraView @JvmOverloads constructor(
     // 以下只在主线程访问。上一帧多保留一轮再回收，避免 RenderThread 还在画它
     private var shown: Bitmap? = null
     private var previous: Bitmap? = null
-    private var surfaceMovedOut = false
+    var inspectingSurface = false
+        private set
+
+    fun inspectSurface(enable: Boolean) {
+        inspectingSurface = enable
+        imageView.visibility = if (enable) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        HikLog.i("同一预览会话切换观察层：${if (enable) "底层 Surface" else "业务裁剪"}")
+    }
+
+    internal fun captureObservation(evidence: CameraTestEvidence) {
+        if (inspectingSurface) evidence.captureSurface(surfaceView, "underlay")
+        else evidence.captureFrame(currentFrame, mode)
+    }
     var shownCount = 0L
         private set
     var lastShownAt = 0L
@@ -55,21 +65,28 @@ class HikCameraView @JvmOverloads constructor(
         addView(surfaceView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
+            private var submitted = false
+
             override fun surfaceCreated(holder: SurfaceHolder) {
+                submitted = false
                 val frame = holder.surfaceFrame
                 HikLog.i("surfaceCreated: ${frame.width()}x${frame.height()} 视图 ${width}x$height")
-                // 只在这里 setSurface 一次，切换模式不再重复调用
-                HikCameraSource.attachSurface(holder.surface, frame.width(), frame.height())
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
                 HikLog.i("surfaceChanged: ${w}x$h format=$format")
-                HikCameraSource.updateDisplaySize(w, h)
+                if (!holder.surface.isValid || w <= 0 || h <= 0) return
+                if (!submitted) {
+                    submitted = HikCameraSource.attachSurface(holder.surface, w, h)
+                } else {
+                    HikCameraSource.updateDisplaySize(w, h)
+                }
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 HikLog.i("surfaceDestroyed")
-                HikCameraSource.detachSurface(holder.surface)
+                if (submitted) HikCameraSource.detachSurface(holder.surface)
+                submitted = false
             }
         })
     }
@@ -114,11 +131,9 @@ class HikCameraView @JvmOverloads constructor(
         lastShownAt = android.os.SystemClock.elapsedRealtime()
         applyMatrix()
         imageView.setImageBitmap(bitmap)
-        if (!surfaceMovedOut && shownCount >= 2) {
-            surfaceMovedOut = true
-            surfaceView.x = -5000f
+        if (shownCount == 2L) {
             imageView.setBackgroundColor(Color.BLACK)
-            HikLog.i("已收到画面，SurfaceView 移出屏幕，改由 ImageView 显示")
+            HikLog.i("已收到画面，在原位 Surface 上方显示业务图像")
         }
     }
 

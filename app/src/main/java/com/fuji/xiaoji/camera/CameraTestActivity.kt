@@ -32,6 +32,7 @@ class CameraTestActivity : PermissionGuardActivity() {
     private var surface: SurfaceView? = null
     private lateinit var mappingLabel: TextView
     private var directRun = 0
+    private var exporting = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,7 +47,8 @@ class CameraTestActivity : PermissionGuardActivity() {
             setPadding(dp(12), dp(8), dp(12), dp(12))
         }
         setContentView(ScrollView(this).apply { addView(body) })
-        status = label("摄像头现场测试", 20f)
+        label("摄像头现场测试", 20f)
+        status = label("等待操作", 14f)
         label("厂家直显 · 移动或遮挡镜头，记录屏幕上的变化", 16f)
         directButton = button(body, "开始厂家直显") {
             if (surface == null) startDirect() else stopDirect()
@@ -60,7 +62,7 @@ class CameraTestActivity : PermissionGuardActivity() {
                 val message = "厂家直显 #$directRun · 现场观察 · $observation"
                 HikLog.i(message)
                 status.text = message
-                surface?.let { probe.evidence.captureDirect(it, directRun) }
+                surface?.let { probe.evidence.captureSurface(it, "direct-$directRun") }
             }
         }
         observations.visibility = android.view.View.GONE
@@ -162,6 +164,8 @@ class CameraTestActivity : PermissionGuardActivity() {
     }
 
     private fun export() {
+        if (exporting) return
+        exporting = true
         val report = "摄像头现场测试 v${BuildConfig.VERSION_NAME} · ${probe.trace}\n${probe.result.value}\n" +
             "${CameraPositionMapping.summary(this)}\n${ServerWebSocket.statusText()}\n${HikCameraSource.environment(this)}"
         lifecycleScope.launch {
@@ -173,6 +177,8 @@ class CameraTestActivity : PermissionGuardActivity() {
             } catch (error: Exception) {
                 HikLog.e("导出现场诊断失败", error)
                 status.text = "导出失败 · ${error.javaClass.simpleName}"
+            } finally {
+                exporting = false
             }
         }
     }

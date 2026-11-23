@@ -149,12 +149,17 @@ class HikCameraActivity : PermissionGuardActivity() {
                     .setItems(actions.map { it.label }.toTypedArray()) { _, index -> probe.submit(actions[index]) }
                     .show()
             }
+            lateinit var layer: MaterialButton
+            layer = addButton(container, "看底层直显") {
+                cameraView.inspectSurface(!cameraView.inspectingSurface)
+                layer.text = if (cameraView.inspectingSurface) "返回业务画面" else "看底层直显"
+            }
             addButton(container, "记录画面") {
                 val choices = arrayOf("画面正确且在动", "方向不符", "黑屏", "画面定格")
                 MaterialAlertDialogBuilder(this).setTitle("现场看到的画面")
                     .setItems(choices) { _, index ->
-                        probe.evidence.captureFrame(cameraView.currentFrame, cameraView.mode)
-                        HikLog.i("[${probe.trace}] 现场观察=${choices[index]} 模式=${cameraView.mode} UI更新=${cameraView.shownCount}")
+                        cameraView.captureObservation(probe.evidence)
+                        HikLog.i("[${CameraPreviewController.commandSource}] 现场观察=${choices[index]} 底层直显=${cameraView.inspectingSurface} 模式=${cameraView.mode} UI更新=${cameraView.shownCount}")
                     }.show()
             }
         }
@@ -298,7 +303,8 @@ class HikCameraActivity : PermissionGuardActivity() {
         val sinceFrame = HikCameraSource.lastFrameAt.let { if (it == 0L) "无" else "${(now - it) / 1000}s 前" }
         status.text = buildString {
             appendLine("${cameraView.mode.label} | 回调 %.1f fps 显示 %.1f fps".format(callbackFps, displayFps))
-            CameraCommandProbe.active?.let { appendLine(it.result.value) }
+            CameraCommandProbe.active?.let { appendLine("画面来源 ${CameraPreviewController.commandSource} · ${if (cameraView.inspectingSurface) "底层直显" else "业务裁剪"}")
+                if (it.trace == CameraPreviewController.commandSource || it.result.value.contains("失败")) appendLine(it.result.value) }
             appendLine("帧 ${callbacks} UI更新 ${delivered} 失败 ${HikCameraSource.failed.get()} | 最近帧 $sinceFrame")
             appendLine("摄像头状态: ${HikCameraSource.stateName(HikCameraSource.lastCameraState)}")
             append("SDK ${HikCameraSource.sdkState()}")
@@ -322,7 +328,7 @@ class HikCameraActivity : PermissionGuardActivity() {
         lastSampleAt = now
         lastHealth = health
         fun age(time: Long) = if (time == 0L) "无" else "${now - time}ms"
-        HikLog.i("业务采样 ${cameraView.mode} $health | ${HikCameraSource.statsLine()} " +
+        HikLog.i("[${CameraPreviewController.commandSource}] 业务采样 ${cameraView.mode} $health | ${HikCameraSource.statsLine()} " +
             "UI更新=${cameraView.shownCount} 最近有效回调=${age(frameAt)} 最近UI更新=${age(shownAt)} | ${HikCameraSource.sdkState()}")
     }
 

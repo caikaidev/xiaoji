@@ -59,7 +59,7 @@ internal class CameraCommandProbe(private val app: Context, private val scope: C
             try {
                 val command = AppCommandProtocol.parse(text, device, System.currentTimeMillis())
                 record("协议校验通过，开始执行")
-                val outcome = executor.execute(command)
+                val outcome = executor.execute(command, trace)
                 success = true
                 record(outcome)
             } catch (timeout: TimeoutCancellationException) {

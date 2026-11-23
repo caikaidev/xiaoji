@@ -21,9 +21,9 @@ internal class CameraTestEvidence(private val app: Context, private val scope: C
     private val pending = mutableListOf<CompletableDeferred<Unit>>()
     private var sequence = 0
 
-    fun captureDirect(view: SurfaceView, run: Int) {
+    fun captureSurface(view: SurfaceView, label: String) {
         if (view.width <= 0 || view.height <= 0 || !view.holder.surface.isValid) {
-            HikLog.w("直显 #$run 无有效 Surface 可截图")
+            HikLog.w("直显 $label 无有效 Surface 可截图")
             return
         }
         val bitmap = Bitmap.createBitmap(640, (640.0 * view.height / view.width).toInt().coerceIn(1, 1280), Bitmap.Config.ARGB_8888)
@@ -31,11 +31,11 @@ internal class CameraTestEvidence(private val app: Context, private val scope: C
         pending += done
         try {
             PixelCopy.request(view, bitmap, { result ->
-                if (result == PixelCopy.SUCCESS) save("direct-$run", bitmap, done)
+                if (result == PixelCopy.SUCCESS) save(label, bitmap, done)
                 else {
                     bitmap.recycle()
                     done.complete(Unit)
-                    HikLog.w("直显 #$run PixelCopy 失败 code=$result")
+                    HikLog.w("直显 $label PixelCopy 失败 code=$result")
                 }
             }, Handler(Looper.getMainLooper()))
         } catch (error: RuntimeException) {
@@ -46,7 +46,7 @@ internal class CameraTestEvidence(private val app: Context, private val scope: C
     }
 
     fun captureFrame(frame: Bitmap?, mode: CameraMode) {
-        val copy = frame?.takeUnless { it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false)
+        val copy = runCatching { frame?.takeUnless { it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
         if (copy == null) { HikLog.w("人工观察时尚无业务帧"); return }
         val done = CompletableDeferred<Unit>()
         pending += done
@@ -73,7 +73,7 @@ internal class CameraTestEvidence(private val app: Context, private val scope: C
         pending.toList().forEach { it.await() }
         return withContext(Dispatchers.IO) {
             val files = HikLogExporter.collect(app, report, null) + folder.listFiles().orEmpty().toList()
-            val zip = File(HikLogExporter.exportDir(app), "hik-test-$round.zip")
+            val zip = File(HikLogExporter.exportDir(app), "hik-test-$round-${System.currentTimeMillis()}.zip")
             ZipOutputStream(zip.outputStream().buffered()).use { out ->
                 for (file in files) {
                     out.putNextEntry(ZipEntry(file.name))

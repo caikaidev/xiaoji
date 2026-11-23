@@ -41,7 +41,11 @@ class HikCameraView @JvmOverloads constructor(
     private var shown: Bitmap? = null
     private var previous: Bitmap? = null
     private var surfaceMovedOut = false
-    private var shownCount = 0L
+    var shownCount = 0L
+        private set
+    var lastShownAt = 0L
+        private set
+    @Volatile private var released = false
 
     /** 当前显示的帧，供保存截图。 */
     val currentFrame: Bitmap? get() = shown
@@ -72,13 +76,13 @@ class HikCameraView @JvmOverloads constructor(
 
     /** Binder 线程。 */
     override fun onFrame(bitmap: Bitmap) {
-        if (!framePending.compareAndSet(false, true)) {
+        if (released || !framePending.compareAndSet(false, true)) {
             bitmap.recycle()
             return
         }
         val posted = post {
             framePending.set(false)
-            swap(bitmap)
+            if (released) bitmap.recycle() else swap(bitmap)
         }
         if (!posted) {
             framePending.set(false)
@@ -88,6 +92,7 @@ class HikCameraView @JvmOverloads constructor(
 
     /** 页面销毁时释放帧。 */
     fun release() {
+        released = true
         imageView.setImageDrawable(null)
         previous?.recycle()
         shown?.recycle()
@@ -106,6 +111,7 @@ class HikCameraView @JvmOverloads constructor(
         previous = shown
         shown = bitmap
         shownCount++
+        lastShownAt = android.os.SystemClock.elapsedRealtime()
         applyMatrix()
         imageView.setImageBitmap(bitmap)
         if (!surfaceMovedOut && shownCount >= 2) {

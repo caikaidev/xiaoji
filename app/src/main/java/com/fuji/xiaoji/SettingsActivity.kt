@@ -2,7 +2,6 @@ package com.fuji.xiaoji
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -11,8 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.fuji.foundation.permission.checklist.ChecklistState
 import com.fuji.foundation.permission.checklist.PermissionChecklist
 import com.fuji.foundation.service.KeepAlive
-import com.fuji.xiaoji.camera.CameraMode
-import com.fuji.xiaoji.camera.CameraPreviewController
+import com.fuji.xiaoji.camera.CameraTestActivity
 import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.service.XiaojiService
@@ -134,15 +132,8 @@ class SettingsActivity : AppHostActivity() {
             SettingsDestination.DIAGNOSTICS -> DiagnosticsActivity::class.java
             SettingsDestination.ABOUT -> AboutSettingsActivity::class.java
             SettingsDestination.UPLOAD_LOGS -> { uploadLogs(); return }
-            SettingsDestination.CAMERA -> {
-                runCatching { CameraPreviewController.open(this, CameraMode.OVERVIEW) }.onFailure {
-                    Toast.makeText(this, R.string.settings_camera_unavailable, Toast.LENGTH_SHORT).show()
-                }
-                return
-            }
+            SettingsDestination.CAMERA -> CameraTestActivity::class.java
         }
         startActivity(Intent(this, target))
     }
 }
-
-

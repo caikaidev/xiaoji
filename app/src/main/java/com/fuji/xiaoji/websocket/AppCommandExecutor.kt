@@ -8,7 +8,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
-import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.camera.CameraPositionMapping
+import com.fuji.xiaoji.camera.HikLog
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.permission.StartupPermissions
@@ -63,17 +64,16 @@ internal class AppCommandExecutor(context: Context) {
             }
             "operate_camera" -> {
                 if (command.operation == "close") {
+                    HikLog.i("执行 operate_camera close")
                     CameraPreviewController.close()
                     withTimeout(7_000) { CameraPreviewController.state.first { it.phase in setOf("closed", "error") } }
                     "摄像头预览已关闭"
                 } else {
                     val mode = when (command.value) {
                         "all" -> CameraMode.OVERVIEW
-                        "left" -> mapped(BuildConfig.CAMERA_LEFT)
-                        "right" -> mapped(BuildConfig.CAMERA_RIGHT)
-                        "behind" -> mapped(BuildConfig.CAMERA_BEHIND)
-                        else -> mapped(command.value)
+                        else -> mapped(CameraPositionMapping.read(app, command.value))
                     }
+                    HikLog.i("执行 operate_camera open/${command.value} → ${mode.name}")
                     CameraPreviewController.open(app, mode)
                     val result = withTimeout(12_000) {
                         CameraPreviewController.state.first { it.error != null || (it.visible && it.frameReady && it.mode == mode) }

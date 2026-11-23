@@ -223,6 +223,9 @@ object ServerWebSocket {
                 if (dialing) Timber.tag("DialDiag").i("source=ws id=%d event=received", id)
                 try {
                     val command = AppCommandProtocol.parse(plain, equipCode, System.currentTimeMillis())
+                    if (command.type == "operate_camera") {
+                        com.fuji.xiaoji.camera.HikLog.i("[真实 WS/$id] 连接=${message.connectionId} 协议通过 ${command.operation}/${command.value}")
+                    }
                     if (command.deduplicate && !commandLedger.claim(command.id, System.currentTimeMillis())) {
                         DownlinkDiagnostics.playback(id, "重复指令，未重复执行", false)
                         Timber.tag("WsCommand").i("event=duplicate id=%d", id)
@@ -240,6 +243,9 @@ object ServerWebSocket {
                         error is IllegalArgumentException -> error.message ?: "报文格式无效"
                         error is IllegalStateException && error.message == "语音请求已取消或超时" -> "语音请求已取消或超时"
                         else -> "报文格式无效"
+                    }
+                    if (receipt.optString("cmdType") == "operate_camera") {
+                        com.fuji.xiaoji.camera.HikLog.w("[真实 WS/$id] 拒绝：$reason")
                     }
                     DownlinkDiagnostics.playback(id, "指令拒绝：$reason", false)
                     Timber.tag("WsCommand").w("event=rejected id=%d reason=%s", id, reason)
@@ -328,6 +334,9 @@ object ServerWebSocket {
         DownlinkDiagnostics.playback(id, outcome, executed)
         val pending = if (terminal) pendingCommands.remove(id) else pendingCommands[id]
         Timber.tag("WsCommand").i("指令结果：id=%d type=%s executed=%s outcome=%s", id, pending?.command?.type, executed, outcome)
+        if (pending?.command?.type == "operate_camera") {
+            com.fuji.xiaoji.camera.HikLog.i("[真实 WS/$id] ${pending.command.operation}/${pending.command.value} $outcome")
+        }
         val stage = when (outcome) {
             "指令已接受" -> "accepted"
             "执行失败：指令队列已满" -> "queue_full"

@@ -40,6 +40,9 @@ class HikCameraActivity : PermissionGuardActivity() {
     private var supported = false
     private var startedAt = 0L
     private var noFrameWarned = 0
+    private var modeStartFrames = 0L
+    private var lastSampleAt = 0L
+    private var lastHealth = ""
     private var lastStatsAt = 0L
     private var lastStatsCallbacks = 0L
     private var lastStatsDelivered = 0L
@@ -100,6 +103,7 @@ class HikCameraActivity : PermissionGuardActivity() {
     override fun onStart() {
         super.onStart()
         if (!ownsCamera) return
+        HikLog.i("业务预览 onStart")
         if (!BuildConfig.PRODUCTION) HikLog.addListener(logListener)
         status.post(ticker)
     }
@@ -107,6 +111,7 @@ class HikCameraActivity : PermissionGuardActivity() {
     override fun onStop() {
         super.onStop()
         if (!ownsCamera) return
+        HikLog.i("业务预览 onStop | UI更新=${cameraView.shownCount}")
         if (!BuildConfig.PRODUCTION) HikLog.removeListener(logListener)
         status.removeCallbacks(ticker)
     }
@@ -137,6 +142,22 @@ class HikCameraActivity : PermissionGuardActivity() {
     }
 
     private fun setupControls(container: LinearLayout) {
+        CameraCommandProbe.active?.let { probe ->
+            addButton(container, "模拟指令") {
+                val actions = CameraCommandProbe.actions
+                MaterialAlertDialogBuilder(this).setTitle("模拟 operate_camera")
+                    .setItems(actions.map { it.label }.toTypedArray()) { _, index -> probe.submit(actions[index]) }
+                    .show()
+            }
+            addButton(container, "记录画面") {
+                val choices = arrayOf("画面正确且在动", "方向不符", "黑屏", "画面定格")
+                MaterialAlertDialogBuilder(this).setTitle("现场看到的画面")
+                    .setItems(choices) { _, index ->
+                        probe.evidence.captureFrame(cameraView.currentFrame, cameraView.mode)
+                        HikLog.i("[${probe.trace}] 现场观察=${choices[index]} 模式=${cameraView.mode} UI更新=${cameraView.shownCount}")
+                    }.show()
+            }
+        }
         CameraMode.entries.forEach { mode ->
             modeButtons[mode] = addButton(container, mode.label) { selectMode(mode) }
         }
@@ -171,6 +192,7 @@ class HikCameraActivity : PermissionGuardActivity() {
     }
 
     private fun selectMode(mode: CameraMode) {
+        modeStartFrames = cameraView.shownCount
         cameraView.mode = mode
         CameraPreviewController.selected(this, mode)
         modeButtons.forEach { (m, button) ->
@@ -243,25 +265,27 @@ class HikCameraActivity : PermissionGuardActivity() {
         appendLine("视图: ${cameraView.width}x${cameraView.height}")
         appendLine("SDK: ${HikCameraSource.sdkState()}")
         appendLine("摄像头状态: ${HikCameraSource.stateName(HikCameraSource.lastCameraState)}")
-        appendLine("帧: ${HikCameraSource.statsLine()}")
+        appendLine("帧: ${HikCameraSource.statsLine()} UI更新=${cameraView.shownCount} 状态=$lastHealth")
         appendLine("摄像头检测（手动查询快照，非实时状态）：\n$inventoryReport")
         append("帧率: 回调 %.1f / 显示 %.1f fps，已运行 %ds".format(callbackFps, displayFps, (SystemClock.elapsedRealtime() - startedAt) / 1000))
     }
 
     private fun updateStatus() {
-        CameraPreviewController.update(this, frameReady = cameraView.currentFrame != null)
         val now = SystemClock.elapsedRealtime()
         val callbacks = HikCameraSource.callbacks.get()
+        val delivered = cameraView.shownCount
+        val ready = delivered > modeStartFrames && now - cameraView.lastShownAt < 5_000
+        CameraPreviewController.update(this, frameReady = ready)
+        sampleHealth(now)
         if (BuildConfig.PRODUCTION) {
             status.text = when {
                 !supported -> "当前设备不支持摄像头预览"
-                cameraView.currentFrame == null -> "等待摄像头画面"
+                !ready -> "等待摄像头新画面"
                 else -> cameraView.mode.label
             }
             checkNoFrame(now, callbacks)
             return
         }
-        val delivered = HikCameraSource.delivered.get()
         if (lastStatsAt != 0L && now > lastStatsAt) {
             val seconds = (now - lastStatsAt) / 1000f
             callbackFps = (callbacks - lastStatsCallbacks) / seconds
@@ -274,12 +298,32 @@ class HikCameraActivity : PermissionGuardActivity() {
         val sinceFrame = HikCameraSource.lastFrameAt.let { if (it == 0L) "无" else "${(now - it) / 1000}s 前" }
         status.text = buildString {
             appendLine("${cameraView.mode.label} | 回调 %.1f fps 显示 %.1f fps".format(callbackFps, displayFps))
-            appendLine("帧 ${callbacks} 显示 ${delivered} 失败 ${HikCameraSource.failed.get()} | 最近帧 $sinceFrame")
+            CameraCommandProbe.active?.let { appendLine(it.result.value) }
+            appendLine("帧 ${callbacks} UI更新 ${delivered} 失败 ${HikCameraSource.failed.get()} | 最近帧 $sinceFrame")
             appendLine("摄像头状态: ${HikCameraSource.stateName(HikCameraSource.lastCameraState)}")
             append("SDK ${HikCameraSource.sdkState()}")
         }
-        status.setTextColor(if (callbacks == 0L && now - startedAt > 5000) Color.YELLOW else Color.WHITE)
+        status.setTextColor(if (!ready && now - startedAt > 5000) Color.YELLOW else Color.WHITE)
         checkNoFrame(now, callbacks)
+    }
+
+    /** 前台按时间采样，即使不再产生回调，也能记录最后一帧的年龄。 */
+    private fun sampleHealth(now: Long) {
+        if (!supported) return
+        val frameAt = HikCameraSource.lastFrameAt
+        val shownAt = cameraView.lastShownAt
+        val health = when {
+            frameAt == 0L -> "等待首个有效回调"
+            now - frameAt >= 5_000 -> "有效帧回调已中断"
+            shownAt == 0L || now - shownAt >= 5_000 -> "回调有帧，等待UI更新"
+            else -> "回调和UI均在更新"
+        }
+        if (health == lastHealth && now - lastSampleAt < 5_000) return
+        lastSampleAt = now
+        lastHealth = health
+        fun age(time: Long) = if (time == 0L) "无" else "${now - time}ms"
+        HikLog.i("业务采样 ${cameraView.mode} $health | ${HikCameraSource.statsLine()} " +
+            "UI更新=${cameraView.shownCount} 最近有效回调=${age(frameAt)} 最近UI更新=${age(shownAt)} | ${HikCameraSource.sdkState()}")
     }
 
     /** 迟迟没有帧时把排查线索打到日志里。 */
@@ -303,7 +347,3 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
-
-
-
-

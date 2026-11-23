@@ -119,6 +119,7 @@
             android:name=".web.WebActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="false" />
+        <activity android:name=".camera.CameraTestActivity" android:exported="false" />
         <!-- 海康摄像头预览：配置变化不重建，避免 Surface 被销毁重建导致 HDS 重启会话 -->
         <activity
             android:name=".camera.HikCameraActivity"
@@ -142,7 +143,3 @@
     </application>
 
 </manifest>
-
-
-
-

@@ -133,14 +133,19 @@ object HikCameraSource {
             // 仍然继续尝试绑定，方便从日志里看 SDK 的报错
         }
         resetStats()
-        if (!initialized) {
-            call("init") { manager.init(context.applicationContext) }
-            initialized = true
-        }
+        if (!initialize(context)) return false
         call("registerCameraListener") { manager.registerCameraListener(listener) }
         listening = true
         call("selectCamera($CAMERA_ID)") { manager.selectCamera(CAMERA_ID) }
         return true
+    }
+
+    /** Application 和预览入口共用，失败时允许进入页面后重试。 */
+    fun initialize(context: Context): Boolean {
+        if (!initialized && Build.VERSION.SDK_INT >= MIN_SDK) {
+            initialized = call("init") { manager.init(context.applicationContext) }
+        }
+        return initialized
     }
 
     /** 重连：重新下发 selectCamera，不动 Surface（重复 setSurface 会让 HDS 重启会话）。 */
@@ -149,8 +154,8 @@ object HikCameraSource {
         call("selectCamera($CAMERA_ID)") { manager.selectCamera(CAMERA_ID) }
     }
 
-    fun attachSurface(surface: Surface, width: Int, height: Int) {
-        call("setSurface(${width}x$height, valid=${surface.isValid})") { manager.setSurface(surface, width, height) }
+    fun attachSurface(surface: Surface, width: Int, height: Int): Boolean {
+        return call("setSurface(${width}x$height, valid=${surface.isValid})") { manager.setSurface(surface, width, height) }
     }
 
     fun updateDisplaySize(width: Int, height: Int) {
@@ -207,7 +212,7 @@ object HikCameraSource {
     }
 
     fun statsLine(): String =
-        "回调=${callbacks.get()} 显示=${delivered.get()} 节流=${throttled.get()} 失败=${failed.get()} 最近=$lastFrameInfo"
+        "回调=${callbacks.get()} 交给视图=${delivered.get()} 节流=${throttled.get()} 失败=${failed.get()} 最近=$lastFrameInfo"
 
     fun stateName(state: Int?): String = when (state) {
         null -> "无"
@@ -223,6 +228,7 @@ object HikCameraSource {
         delivered.set(0)
         throttled.set(0)
         failed.set(0)
+        lastCameraState = null
         lastFrameAt = 0L
         lastDeliverAt = 0L
         lastFrameInfo = "-"
@@ -255,13 +261,15 @@ object HikCameraSource {
         target.onFrame(bitmap)
     }
 
-    private inline fun call(name: String, block: () -> Unit) {
+    private inline fun call(name: String, block: () -> Unit): Boolean {
         val start = SystemClock.elapsedRealtime()
-        try {
+        return try {
             block()
             HikLog.d("$name 完成 ${SystemClock.elapsedRealtime() - start}ms | ${sdkState()}")
+            true
         } catch (t: Throwable) {
             HikLog.e("$name 失败 | ${sdkState()}", t)
+            false
         }
     }
 }

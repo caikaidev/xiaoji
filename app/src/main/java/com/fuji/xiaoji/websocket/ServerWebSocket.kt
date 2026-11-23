@@ -82,14 +82,15 @@ object ServerWebSocket {
     private var ttsPlayer: ServerTtsPlayer? = null
     private var monitor: DefaultNetworkMonitor? = null
 
-    /** 独立于 ws/wss 传输协议的业务报文开关，测试阶段默认关闭 SM4，已保存的选择保持不变。 */
+    /** Prod 演示环境固定使用 JSON，其它构建类型允许选择 SM4。 */
     fun encryptionEnabled(context: Context): Boolean =
-        context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).getBoolean("sm4_enabled", false)
+        !BuildConfig.PRODUCTION &&
+            context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).getBoolean("sm4_enabled", false)
 
     fun packetModeLabel(context: Context): String = if (encryptionEnabled(context)) "SM4 加密" else "明文 JSON"
 
     fun setEncryptionEnabled(context: Context, enabled: Boolean) {
-        if (encryptionEnabled(context) == enabled) return
+        if (BuildConfig.PRODUCTION || encryptionEnabled(context) == enabled) return
         context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).edit()
             .putBoolean("sm4_enabled", enabled).apply()
         mutableRevision.value++

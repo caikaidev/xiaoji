@@ -23,6 +23,7 @@ import com.fuji.xiaoji.voice.ui.VoicePanelBinder
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
 import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.web.HomeBridge
 import com.fuji.xiaoji.web.bridge.HomeBridgeHost
@@ -82,13 +83,22 @@ class MainActivity : AppHostActivity() {
         webDisposed = false
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.home_native_settings).apply {
-            // 设置入口始终由原生提供，旧 WebView 脚本异常时仍能修改首页配置。
-            visibility = View.VISIBLE
+            if (BuildConfig.PRODUCTION) {
+                updateLayoutParams<ViewGroup.MarginLayoutParams> { marginStart = 0 }
+            }
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
-        findViewById<View>(R.id.home_manual_wake).setOnClickListener {
-            VoiceController.wakeManually { reason ->
-                if (!isFinishing && !isDestroyed) Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
+        findViewById<View>(R.id.home_manual_wake).apply {
+            if (BuildConfig.PRODUCTION) {
+                visibility = View.GONE
+            } else {
+                setOnClickListener {
+                    VoiceController.wakeManually { reason ->
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this@MainActivity, reason, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
         }
         val root = findViewById<ViewGroup>(R.id.home_root)

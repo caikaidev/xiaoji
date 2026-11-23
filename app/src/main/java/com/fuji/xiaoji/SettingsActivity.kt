@@ -61,8 +61,8 @@ class SettingsActivity : AppHostActivity() {
     override fun refresh() {
         if (!::settingsAdapter.isInitialized || permissionGateBlocked) return
         settingsAdapter.submitList(buildList {
-            add(SettingsRow.Header(R.string.settings_group_general))
             if (!BuildConfig.PRODUCTION) {
+                add(SettingsRow.Header(R.string.settings_group_general))
                 val running = KeepAlive.isRunning(this@SettingsActivity, XiaojiService::class.java)
                 add(SettingsRow.Entry(SettingsDestination.HOME, R.string.settings_entry_home,
                     HomePageSettings.url(this@SettingsActivity).ifBlank { getString(R.string.home_url_mock) },
@@ -75,8 +75,8 @@ class SettingsActivity : AppHostActivity() {
             }
             add(SettingsRow.Entry(SettingsDestination.PERMISSIONS, R.string.settings_permissions_title,
                 permissionSummary(), R.drawable.ic_settings_permissions))
-            add(SettingsRow.Header(R.string.settings_group_support))
             if (!BuildConfig.PRODUCTION) {
+                add(SettingsRow.Header(R.string.settings_group_support))
                 add(SettingsRow.Entry(SettingsDestination.CAMERA, R.string.settings_camera_title,
                     getString(R.string.settings_camera_summary), R.drawable.ic_settings_camera))
                 add(SettingsRow.Entry(SettingsDestination.DIAGNOSTICS, R.string.settings_diagnostics_title,

@@ -108,8 +108,18 @@ class HikCameraView @JvmOverloads constructor(
     }
 
     internal fun captureObservation(evidence: CameraTestEvidence) {
-        if (inspectingSurface) evidence.captureSurface(surfaceView, "underlay")
-        else evidence.captureFrame(currentFrame, mode)
+        if (textureMode) {
+            val frame = previewBitmap()
+            try {
+                evidence.captureFrame(frame, mode)
+            } finally {
+                frame?.recycle()
+            }
+        } else if (inspectingSurface) {
+            evidence.captureSurface(surfaceView, "underlay")
+        } else {
+            evidence.captureFrame(currentFrame, mode)
+        }
     }
     internal fun captureSource(evidence: CameraTestEvidence, id: String) {
         evidence.captureSurface(surfaceView, "$id-surface")

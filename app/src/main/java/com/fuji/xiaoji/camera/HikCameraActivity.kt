@@ -159,7 +159,7 @@ class HikCameraActivity : PermissionGuardActivity() {
         // 只能使用 100 号（车机自带预览也用这一路）。
         val probe = CameraCommandProbe.active
         val items = mutableListOf("重连", "Camera2 通道检测", "摄像头通道检测", "日志面板", "导出日志")
-        if (probe != null) items.add("模拟指令")
+        if (probe != null) items.addAll(listOf("模拟指令", "保存当前画面"))
         MaterialAlertDialogBuilder(this)
             .setTitle("调试")
             .setItems(items.toTypedArray()) { _, index ->
@@ -173,6 +173,7 @@ class HikCameraActivity : PermissionGuardActivity() {
                         .setItems(CameraCommandProbe.actions.map { it.label }.toTypedArray()) { _, i ->
                             probe?.submit(CameraCommandProbe.actions[i])
                         }.show()
+                    6 -> probe?.let { cameraView.captureObservation(it.evidence) }
                 }
             }
             .show()

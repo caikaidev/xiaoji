@@ -16,6 +16,7 @@
         android:layout_height="wrap_content"
         app:indicatorColor="?attr/colorPrimary"
         app:trackCornerRadius="4dp"
+        app:trackStopIndicatorSize="0dp"
         app:trackThickness="8dp" />
 
     <TextView

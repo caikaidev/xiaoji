@@ -33,7 +33,8 @@ import timber.log.Timber
  */
 object UpdateManager {
     private var promptJob: Job? = null
-    private var updateDialog: AlertDialog? = null
+    private data class UpdatePrompt(val dialog: AlertDialog, val result: UpdateResult.UpdateAvailable)
+    private var updatePrompt: UpdatePrompt? = null
     private var apkDownloads: ApkDownloadManager? = null
 
     private fun downloads(context: Context): ApkDownloadManager =
@@ -79,31 +80,42 @@ object UpdateManager {
         config: UpdateConfig? = Foundation.updateConfig,
     ) {
         config ?: return
-        if (downloads(activity).resumeAfterPermission()) return
+        if (activity.isFinishing || activity.isDestroyed || promptJob?.isActive == true) return
+        val manager = downloads(activity)
+        if (manager.resumeAfterPermission()) return
+        val displayed = updatePrompt?.takeIf { it.dialog.isShowing }
+        if (displayed?.result?.force == false) return
         val required = RequiredUpdate.restore(activity)
-        if (required != null && updateDialog?.isShowing != true) {
-            showUpdateDialog(activity, config, required)
+        if (manager.isDownloading()) {
+            // 已开始下载时继续展示这次任务的进度，避免切换为另一份更新。
+            required?.let { showUpdateDialog(activity, config, it) }
             return
         }
-        if (activity.isFinishing || activity.isDestroyed || promptJob?.isActive == true ||
-            updateDialog?.isShowing == true || downloads(activity).isDownloading()) return
         promptJob = activity.lifecycleScope.launch {
-            val result = check(activity, config)
+            val result = resolveUpdatePrompt(required) { check(activity, config) }
             // 后台返回结果不弹窗，释放本次检查；下次前台重新检测，也不阻塞其他页面手动检查。
             if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
-                activity.isFinishing || activity.isDestroyed || downloads(activity).isDownloading() ||
-                updateDialog?.isShowing == true) return@launch
+                activity.isFinishing || activity.isDestroyed || manager.isDownloading()) return@launch
+            val current = updatePrompt?.takeIf { it.dialog.isShowing }
+            if (current != null && current !== displayed) return@launch
             when (result) {
-                is UpdateResult.UpdateAvailable -> showUpdateDialog(activity, config, result)
-                is UpdateResult.NoUpdate -> if (!silent) {
-                    Toast.makeText(activity, R.string.foundation_update_no_update, Toast.LENGTH_SHORT).show()
+                is UpdateResult.UpdateAvailable -> if (current?.result != result) {
+                    current?.dialog?.dismiss()
+                    showUpdateDialog(activity, config, result)
                 }
-                is UpdateResult.Error -> if (!silent) {
-                    Toast.makeText(
-                        activity,
-                        activity.getString(R.string.foundation_update_check_failed, result.message),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                is UpdateResult.NoUpdate -> {
+                    current?.dialog?.dismiss()
+                    if (!silent) Toast.makeText(activity, R.string.foundation_update_no_update, Toast.LENGTH_SHORT).show()
+                }
+                is UpdateResult.Error -> {
+                    current?.dialog?.dismiss()
+                    if (!silent) {
+                        Toast.makeText(
+                            activity,
+                            activity.getString(R.string.foundation_update_check_failed, result.message),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
         }
@@ -141,7 +153,7 @@ object UpdateManager {
         config: UpdateConfig,
         result: UpdateResult.UpdateAvailable,
     ) {
-        if (activity.isFinishing || activity.isDestroyed || updateDialog?.isShowing == true ||
+        if (activity.isFinishing || activity.isDestroyed || updatePrompt?.dialog?.isShowing == true ||
             (downloads(activity).isDownloading() && !result.force)) return
         val info = result.info
         val manager = downloads(activity)
@@ -152,15 +164,6 @@ object UpdateManager {
         val statusText = content.findViewById<TextView>(R.id.foundation_update_progress_status)
         progressBar.max = ApkDownloadProgress.SCALE
         var progressJob: Job? = null
-        // 页面销毁时停止提示音，避免泄漏
-        val observer = object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                updateDialog?.dismiss()
-                alert.stop()
-            }
-        }
-        activity.lifecycle.addObserver(observer)
-
         var message = activity.getString(
             R.string.foundation_update_available_message,
             info.versionName.orEmpty(),
@@ -175,17 +178,25 @@ object UpdateManager {
             .setView(content)
             .setCancelable(!result.force)
             .setPositiveButton(R.string.foundation_update_download, null)
-            .setOnDismissListener {
-                progressJob?.cancel()
-                updateDialog = null
-                alert.stop()
-                activity.lifecycle.removeObserver(observer)
-            }
         if (!result.force) {
             builder.setNegativeButton(R.string.foundation_update_later, null)
         }
-        val dialog = builder.show()
-        updateDialog = dialog
+        val dialog = builder.create()
+        val observer = object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) {
+                dialog.dismiss()
+                alert.stop()
+            }
+        }
+        dialog.setOnDismissListener {
+            progressJob?.cancel()
+            if (updatePrompt?.dialog === dialog) updatePrompt = null
+            alert.stop()
+            activity.lifecycle.removeObserver(observer)
+        }
+        activity.lifecycle.addObserver(observer)
+        dialog.show()
+        updatePrompt = UpdatePrompt(dialog, result)
         val positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
 
         fun showDownloadProgress() {

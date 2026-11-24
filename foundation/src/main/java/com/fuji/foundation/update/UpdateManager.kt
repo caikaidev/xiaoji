@@ -1,6 +1,10 @@
 package com.fuji.foundation.update
 
 import android.content.Context
+import android.text.format.Formatter
+import android.view.View
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -9,10 +13,13 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.R
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import timber.log.Timber
 
 /**
@@ -29,6 +36,7 @@ object UpdateManager {
     private var promptJob: Job? = null
     private var updateDialog: AlertDialog? = null
     private var apkDownloads: ApkDownloadManager? = null
+    private var downloadOffer: UpdateResult.UpdateAvailable? = null
 
     private fun downloads(context: Context): ApkDownloadManager =
         apkDownloads ?: ApkDownloadManager(context).also { apkDownloads = it }
@@ -80,13 +88,21 @@ object UpdateManager {
             return
         }
         if (activity.isFinishing || activity.isDestroyed || promptJob?.isActive == true ||
-            updateDialog?.isShowing == true || downloads(activity).isDownloading()) return
+            updateDialog?.isShowing == true) return
+        val activeUrl = downloads(activity).activeUrl
+        if (activeUrl != null) {
+            if (silent) return
+            val activeOffer = downloadOffer?.takeIf { it.info.url == activeUrl }
+            if (activeOffer != null) {
+                showUpdateDialog(activity, config, activeOffer)
+                return
+            }
+        }
         promptJob = activity.lifecycleScope.launch {
             val result = check(activity, config)
             // 后台返回结果不弹窗，释放本次检查；下次前台重新检测，也不阻塞其他页面手动检查。
             if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
-                activity.isFinishing || activity.isDestroyed || downloads(activity).isDownloading() ||
-                updateDialog?.isShowing == true) return@launch
+                activity.isFinishing || activity.isDestroyed || updateDialog?.isShowing == true) return@launch
             when (result) {
                 is UpdateResult.UpdateAvailable -> showUpdateDialog(activity, config, result)
                 is UpdateResult.NoUpdate -> if (!silent) {
@@ -135,11 +151,19 @@ object UpdateManager {
         config: UpdateConfig,
         result: UpdateResult.UpdateAvailable,
     ) {
-        if (activity.isFinishing || activity.isDestroyed || updateDialog?.isShowing == true ||
-            (downloads(activity).isDownloading() && !result.force)) return
+        if (activity.isFinishing || activity.isDestroyed || updateDialog?.isShowing == true) return
+        val manager = downloads(activity)
         val info = result.info
+        val url = info.url.orEmpty()
+        // 可选更新只附着到同一任务；强制更新仍须显示门禁并等待当前下载结束。
+        if (!result.force && manager.activeUrl?.let { it != url } == true) return
         val alert = UpdateAlertPlayer(activity.applicationContext, config.alertSoundRes)
-        alert.start()
+        if (manager.activeUrl == null) alert.start()
+        val content = activity.layoutInflater.inflate(R.layout.foundation_update_download_progress, null)
+        val progressBar = content.findViewById<ProgressBar>(R.id.foundation_update_progress_bar)
+        val statusText = content.findViewById<TextView>(R.id.foundation_update_progress_status)
+        progressBar.max = ApkDownloadProgress.SCALE
+        var progressJob: Job? = null
         // 页面销毁时停止提示音，避免泄漏
         val observer = object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
@@ -160,16 +184,11 @@ object UpdateManager {
         val builder = AlertDialog.Builder(activity)
             .setTitle(R.string.foundation_update_available_title)
             .setMessage(message)
+            .setView(content)
             .setCancelable(!result.force)
-            .setPositiveButton(R.string.foundation_update_download) { _, _ ->
-                alert.stop()
-                downloads(activity).startDownload(
-                    url = info.url.orEmpty(),
-                    title = activity.getString(R.string.foundation_update_download_title),
-                    description = activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty())
-                )
-            }
+            .setPositiveButton(R.string.foundation_update_download, null)
             .setOnDismissListener {
+                progressJob?.cancel()
                 updateDialog = null
                 alert.stop()
                 activity.lifecycle.removeObserver(observer)
@@ -179,15 +198,74 @@ object UpdateManager {
         }
         val dialog = builder.show()
         updateDialog = dialog
-        if (result.force) {
-            // 强制更新点击下载后保持门禁，下载失败、系统安装取消均允许再次点击重试。
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                alert.stop()
-                downloads(activity).startDownload(info.url.orEmpty(),
-                    activity.getString(R.string.foundation_update_download_title),
-                    activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty()))
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "继续安装／重试下载"
+        val positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        var displayed: ApkDownloadProgress? = null
+
+        fun render(progress: ApkDownloadProgress) {
+            // 缓存进度避免每次轮询都重新触发布局或动画。
+            if (progress == displayed && positive.isEnabled == !progress.isBusy) return
+            displayed = progress
+            content.visibility = if (progress.phase == ApkDownloadPhase.IDLE) View.GONE else View.VISIBLE
+            val position = progress.position
+            progressBar.visibility = if (progress.phase == ApkDownloadPhase.FAILED) View.GONE else View.VISIBLE
+            progressBar.isIndeterminate = position == null
+            if (position != null) progressBar.setProgress(position, true)
+            statusText.text = progress.label(activity)
+            positive.isEnabled = !progress.isBusy
+            positive.setText(when (progress.phase) {
+                ApkDownloadPhase.FAILED -> R.string.foundation_update_button_retry
+                ApkDownloadPhase.WAITING_PERMISSION -> R.string.foundation_update_button_permission
+                ApkDownloadPhase.READY, ApkDownloadPhase.INSTALL_FAILED -> R.string.foundation_update_button_install
+                else -> if (progress.isBusy) R.string.foundation_update_button_downloading else R.string.foundation_update_download
+            })
+            if (!result.force) dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText(
+                if (progress.isBusy) R.string.foundation_update_button_background else R.string.foundation_update_later,
+            )
+        }
+
+        positive.setOnClickListener {
+            alert.stop()
+            downloadOffer = result
+            render(ApkDownloadProgress(ApkDownloadPhase.QUEUED))
+            manager.startDownload(
+                url,
+                activity.getString(R.string.foundation_update_download_title),
+                activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty()),
+            )
+        }
+        progressJob = activity.lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (isActive) {
+                    render(manager.progressFor(url))
+                    delay(350L)
+                }
             }
+        }
+    }
+
+    private fun ApkDownloadProgress.label(context: Context): String {
+        val percent = position?.div(ApkDownloadProgress.SCALE / 100)
+        return when (phase) {
+            ApkDownloadPhase.IDLE -> ""
+            ApkDownloadPhase.QUEUED -> context.getString(R.string.foundation_update_progress_queued)
+            ApkDownloadPhase.OTHER_DOWNLOAD -> context.getString(R.string.foundation_update_progress_busy)
+            ApkDownloadPhase.DOWNLOADING -> when {
+                percent != null -> context.getString(R.string.foundation_update_progress_active, percent,
+                    Formatter.formatShortFileSize(context, bytesDownloaded.coerceIn(0L, totalBytes)),
+                    Formatter.formatShortFileSize(context, totalBytes))
+                bytesDownloaded > 0 -> context.getString(R.string.foundation_update_progress_bytes,
+                    Formatter.formatShortFileSize(context, bytesDownloaded))
+                else -> context.getString(R.string.foundation_update_downloading)
+            }
+            ApkDownloadPhase.PAUSED -> if (percent == null) {
+                context.getString(R.string.foundation_update_progress_paused)
+            } else {
+                context.getString(R.string.foundation_update_progress_paused_at, percent)
+            }
+            ApkDownloadPhase.FAILED -> context.getString(failureMessage ?: R.string.foundation_update_download_failed_generic)
+            ApkDownloadPhase.READY -> context.getString(R.string.foundation_update_progress_ready)
+            ApkDownloadPhase.WAITING_PERMISSION -> context.getString(R.string.foundation_update_progress_permission)
+            ApkDownloadPhase.INSTALL_FAILED -> context.getString(R.string.foundation_update_progress_install_error)
         }
     }
 }

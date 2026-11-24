@@ -14,8 +14,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import com.fuji.foundation.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.io.IOException
 
 /**
  * 通过系统 DownloadManager 下载 APK，完成后拉起安装（迁移自 DuShan ApkDownloadManager）。
@@ -42,14 +46,38 @@ class ApkDownloadManager(context: Context) {
     private val tracker = ApkDownloadTracker(
         readId = { downloadId },
         writeId = { preferences.edit().putLong(KEY_DOWNLOAD_ID, it).apply() },
-        isActive = { id ->
-            downloadManager().query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
-                cursor.moveToFirst() && cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) in
-                    setOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED)
-            } ?: false
-        },
+        isActive = { id -> readDownload(id)?.isActive == true },
     )
     private var receiver: BroadcastReceiver? = null
+    private var progress = ApkDownloadProgress(ApkDownloadPhase.IDLE)
+
+    internal val activeUrl: String?
+        get() = if (downloadId >= 0L) preferences.getString(KEY_APK_URL, null) else null
+
+    internal suspend fun progressFor(url: String): ApkDownloadProgress {
+        val id = downloadId
+        if (preferences.getString(KEY_APK_URL, null) != url) {
+            return ApkDownloadProgress(if (id >= 0L) ApkDownloadPhase.OTHER_DOWNLOAD else ApkDownloadPhase.IDLE)
+        }
+        if (id >= 0L) {
+            try {
+                val snapshot = withContext(Dispatchers.IO) { readDownload(id) }
+                applyDownloadSnapshot(id, snapshot)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.d(e, "无法读取 APK 下载进度")
+            }
+            if (preferences.getString(KEY_APK_URL, null) != url) {
+                return ApkDownloadProgress(if (downloadId >= 0L) ApkDownloadPhase.OTHER_DOWNLOAD else ApkDownloadPhase.IDLE)
+            }
+        } else if (progress.phase == ApkDownloadPhase.IDLE && pendingApkFile() != null) {
+            progress = ApkDownloadProgress(
+                if (pendingInstall.isWaitingForPermission) ApkDownloadPhase.WAITING_PERMISSION else ApkDownloadPhase.READY,
+            )
+        }
+        return progress
+    }
 
     init {
         if (downloadId >= 0) {
@@ -67,8 +95,12 @@ class ApkDownloadManager(context: Context) {
     }
 
     fun startDownload(url: String, title: String, description: String) {
-        if (isDownloading()) return
-        if (preferences.getString("apk_url", null) == url) {
+        if (downloadId >= 0L) {
+            // 让已跟踪的任务先处理终态，避免进度查询与重试同时拉起安装。
+            handleComplete()
+            return
+        }
+        if (preferences.getString(KEY_APK_URL, null) == url) {
             pendingApkFile()?.let {
                 install(it)
                 return
@@ -76,7 +108,7 @@ class ApkDownloadManager(context: Context) {
         }
         try {
             pendingInstall.clear()
-            preferences.edit().putString("apk_url", url)
+            preferences.edit().putString(KEY_APK_URL, url)
                 .putLong(KEY_DOWNLOAD_STARTED_FOR, installedPackageInfo().lastUpdateTime)
                 .apply()
             apkFile().takeIf { it.exists() }?.delete()
@@ -88,6 +120,7 @@ class ApkDownloadManager(context: Context) {
                 .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, APK_FILE_NAME)
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(true)
+            progress = ApkDownloadProgress(ApkDownloadPhase.QUEUED)
             registerReceiver()
             tracker.started(downloadManager().enqueue(request))
             Timber.i("APK download started: id=%d url=%s", downloadId, url)
@@ -95,6 +128,7 @@ class ApkDownloadManager(context: Context) {
             handleComplete()
         } catch (e: Exception) {
             unregisterReceiver()
+            progress = ApkDownloadProgress(ApkDownloadPhase.FAILED)
             Timber.e(e, "Failed to start APK download")
             toast(context.getString(R.string.foundation_update_download_failed, e.message))
         }
@@ -130,38 +164,66 @@ class ApkDownloadManager(context: Context) {
     }
 
     private fun handleComplete() {
-        val completedId = downloadId
-        var terminal = false
+        val id = downloadId
+        if (id < 0L) return
         try {
-            val cursor = downloadManager().query(DownloadManager.Query().setFilterById(completedId))
-            if (cursor == null) return
-            cursor.use {
-                if (!cursor.moveToFirst()) {
-                    terminal = true
-                    Timber.w("Download record not found: %d", downloadId)
-                    return
-                }
-                val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                    terminal = true
-                    pendingInstall.downloaded()
-                    pendingApkFile()?.let(::install)
-                } else if (status == DownloadManager.STATUS_FAILED) {
-                    terminal = true
-                    val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                    Timber.w("Download failed: status=%d reason=%d", status, reason)
-                    toast(context.getString(R.string.foundation_update_download_failed_generic))
-                }
-            }
+            applyDownloadSnapshot(id, readDownload(id))
         } catch (e: Exception) {
             Timber.e(e, "Error handling download completion")
-        } finally {
-            // 仍在排队、下载、暂停或查询失败时继续监听，不能丢掉有效任务。
-            if (terminal) {
-                tracker.finished(completedId)
-                unregisterReceiver()
+        }
+    }
+
+    private fun readDownload(id: Long): DownloadSnapshot? {
+        val cursor = downloadManager().query(DownloadManager.Query().setFilterById(id))
+            ?: throw IOException("无法查询下载任务")
+        return cursor.use {
+            if (!it.moveToFirst()) return@use null
+            DownloadSnapshot(
+                status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                bytesDownloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                totalBytes = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)),
+                reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)),
+            )
+        }
+    }
+
+    private fun applyDownloadSnapshot(id: Long, snapshot: DownloadSnapshot?) {
+        // 下载广播可能先于前台异步查询返回，过期结果不得再次安装或覆盖重试状态。
+        if (id != downloadId) return
+        if (snapshot?.isActive == true) {
+            val phase = when (snapshot.status) {
+                DownloadManager.STATUS_RUNNING -> ApkDownloadPhase.DOWNLOADING
+                DownloadManager.STATUS_PAUSED -> ApkDownloadPhase.PAUSED
+                else -> ApkDownloadPhase.QUEUED
+            }
+            progress = ApkDownloadProgress(phase, snapshot.bytesDownloaded, snapshot.totalBytes)
+            return
+        }
+
+        tracker.finished(id)
+        unregisterReceiver()
+        progress = ApkDownloadProgress(ApkDownloadPhase.FAILED)
+        if (snapshot?.status == DownloadManager.STATUS_SUCCESSFUL) {
+            pendingInstall.downloaded()
+            val file = pendingApkFile()
+            if (file != null) {
+                install(file)
+                return
             }
         }
+        Timber.w("Download failed: id=%d status=%s reason=%s", id, snapshot?.status, snapshot?.reason)
+        toast(context.getString(R.string.foundation_update_download_failed_generic))
+    }
+
+    private data class DownloadSnapshot(
+        val status: Int,
+        val bytesDownloaded: Long,
+        val totalBytes: Long,
+        val reason: Int,
+    ) {
+        val isActive: Boolean
+            get() = status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING ||
+                status == DownloadManager.STATUS_PAUSED
     }
 
     private fun pendingApkFile(): File? {
@@ -175,24 +237,28 @@ class ApkDownloadManager(context: Context) {
 
     private fun installedPackageInfo() = context.packageManager.getPackageInfo(context.packageName, 0)
 
+    private fun reportInvalidApk(@androidx.annotation.StringRes message: Int) {
+        pendingInstall.clear()
+        progress = ApkDownloadProgress(ApkDownloadPhase.FAILED, failureMessage = message)
+        toast(context.getString(message))
+    }
+
     private fun install(file: File) {
         if (!file.exists()) {
-            toast(context.getString(R.string.foundation_update_apk_not_found))
+            reportInvalidApk(R.string.foundation_update_apk_not_found)
             return
         }
         try {
             val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
             if (archive == null || archive.packageName != context.packageName) {
                 // 文件损坏或错误包名必须允许同地址重新下载；权限拒绝和安装取消则保留文件。
-                pendingInstall.clear()
                 file.delete()
-                toast("下载文件无效或包名不匹配，请重新下载")
+                reportInvalidApk(R.string.foundation_update_apk_invalid)
                 return
             }
             if (PackageInfoCompat.getLongVersionCode(archive) <
                 PackageInfoCompat.getLongVersionCode(installedPackageInfo())) {
-                pendingInstall.clear()
-                toast("下载的版本低于当前版本，请重新检查更新")
+                reportInvalidApk(R.string.foundation_update_apk_older)
                 return
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -201,6 +267,7 @@ class ApkDownloadManager(context: Context) {
                 Timber.w("Install unknown apps not allowed, opening settings")
                 toast(context.getString(R.string.foundation_update_install_permission))
                 pendingInstall.waitingForPermission()
+                progress = ApkDownloadProgress(ApkDownloadPhase.WAITING_PERMISSION)
                 context.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -213,7 +280,9 @@ class ApkDownloadManager(context: Context) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             Timber.i("Installing APK: %s", file.absolutePath)
             context.startActivity(intent)
+            progress = ApkDownloadProgress(ApkDownloadPhase.READY)
         } catch (e: Exception) {
+            progress = ApkDownloadProgress(ApkDownloadPhase.INSTALL_FAILED)
             Timber.e(e, "Failed to install APK")
             toast(context.getString(R.string.foundation_update_install_failed, e.message))
         }
@@ -229,6 +298,7 @@ class ApkDownloadManager(context: Context) {
 
     private companion object {
         const val KEY_DOWNLOAD_ID = "apk_download_id"
+        const val KEY_APK_URL = "apk_url"
         const val KEY_DOWNLOAD_STARTED_FOR = "apk_download_started_for_install_time"
         const val APK_FILE_NAME = "app_update.apk"
         const val APK_MIME = "application/vnd.android.package-archive"

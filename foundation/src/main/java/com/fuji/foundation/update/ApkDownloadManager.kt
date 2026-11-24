@@ -32,7 +32,7 @@ class ApkDownloadManager(context: Context) {
         { preferences.edit().putString("pending_install", it).apply() },
     )
 
-    /** 只在安装权限授权返回后自动续装；安装页取消后由用户点击重试。 */
+    /** 只在安装权限授权返回后自动续装；手动重试会重新下载。 */
     fun resumeAfterPermission(): Boolean {
         val file = pendingApkFile() ?: return false
         if (!pendingInstall.resumeAfterPermission(context.packageManager.canRequestPackageInstalls())) return false
@@ -106,20 +106,19 @@ class ApkDownloadManager(context: Context) {
     }
 
     fun startDownload(url: String, title: String, description: String) {
+        val previousDownloadId = downloadId
         if (isDownloading()) return
-        if (preferences.getString("apk_url", null) == url) {
-            pendingApkFile()?.let {
-                install(it)
-                return
-            }
-        }
         try {
+            // 同一 URL 可能已换包。手动升级开启新下载，旧任务的完成广播不得再拉起安装。
             pendingInstall.clear()
-            preferences.edit().putString("apk_url", url)
+            if (previousDownloadId >= 0L) tracker.finished(previousDownloadId)
+            val oldApk = apkFile()
+            check(!oldApk.exists() || oldApk.delete()) { "无法清理上次下载的安装包" }
+            preferences.edit()
                 .putLong(KEY_DOWNLOAD_STARTED_FOR, installedPackageInfo().lastUpdateTime)
                 .apply()
-            apkFile().takeIf { it.exists() }?.delete()
             val request = DownloadManager.Request(Uri.parse(url))
+                .addRequestHeader("Cache-Control", "no-cache")
                 .setTitle(title)
                 .setDescription(description)
                 .setMimeType(APK_MIME)
@@ -223,7 +222,7 @@ class ApkDownloadManager(context: Context) {
         try {
             val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
             if (archive == null || archive.packageName != context.packageName) {
-                // 文件损坏或错误包名必须允许同地址重新下载；权限拒绝和安装取消则保留文件。
+                // 无效的包不能继续安装，删除后可重新下载。
                 pendingInstall.clear()
                 file.delete()
                 toast("下载文件无效或包名不匹配，请重新下载")

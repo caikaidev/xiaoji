@@ -104,15 +104,15 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 宿主 Manifest 需声明自己的 Service 及其 `foregroundServiceType` 对应权限，其余权限、Receiver、FileProvider 由 foundation 合并进来。
 
 ## 构建
-- `./gradlew assembleDebug`
+- 本地调试用 `./gradlew assembleDebug`，交付用 `./gradlew :app:assembleProd`。
 - `./gradlew test`
 - 升级接口统一使用业务 HTTP 地址（`xiaoji.http.url`）下的 `/app-api/app/version`。
-- release 签名从环境变量 `SIGNING_KEYSTORE_PATH / SIGNING_KEYSTORE_PASSWORD / SIGNING_KEY_ALIAS / SIGNING_KEY_PASSWORD` 读取；本地未配置时自动回退 debug 签名。
-- APK 命名为 `xiaoji-v{versionName}-{yyyyMMdd-HHmm}.apk`（如 `xiaoji-v0.0.1-20261018-1630.apk`，debug 包追加 `-debug`），AAB 同名，release 开启 R8 混淆与资源压缩。
+- Prod 需要正式签名。本地构建时设置 `SIGNING_KEYSTORE_PATH`、`SIGNING_KEYSTORE_PASSWORD`、`SIGNING_KEY_ALIAS` 和 `SIGNING_KEY_PASSWORD`。
+- 本地 Prod APK 命名为 `xiaoji-v{versionName}-{yyyyMMdd-HHmmss}-prod.apk`。CI 上传前会在 `-prod` 后追加提交短 SHA、run ID 和 attempt。
 
 ## 发布（GitHub Actions + 1Password）
-- PR 合入 `main` 后自动打 Release 包。涉及 Prod 源码、App 构建脚本或 Android 打包工作流时，同时打 Prod 包。
-- 合入前需要测试时，在 Actions 里选择 `Build and Sign Android Release` 或 `Build and Sign Android Prod`，点击 `Run workflow` 并选择当前分支。Release 缺少签名配置时使用 debug 签名，产物名为 `{APK 文件名}-apk` 与 `{APK 文件名}-aab`。
+- 每个 PR 合入 `main` 后只构建一次 Prod，产出正式签名的 APK 和 AAB。Prod 的调试设置可通过密码解锁。
+- 合入前需要测试时，在 Actions 选择 `Build and Sign Android Prod`，点击 `Run workflow` 并选择当前分支。构建成功后可在该次运行的 Artifacts 中下载 `.apk`。
 - 前置：仓库 Secret `OP_SERVICE_ACCOUNT_TOKEN`（1Password 服务账号 Token，`ops_...`）；1Password Vault `Android-Release-CI` 下的 Item `release-signing`，字段 `keystore_base64`、`store_password`、`key_alias`、`key_password`。
 
 

@@ -217,11 +217,17 @@ class HikCameraActivity : PermissionGuardActivity() {
             )
         }
 
-    fun applyRequestedMode(mode: CameraMode) {
+    fun applyFullscreenControls() {
         if (!ownsCamera || isFinishing) return
         val fullscreen = CameraPreviewController.fullscreen
         findViewById<View>(R.id.camera_control_bar).visibility = if (fullscreen) View.GONE else View.VISIBLE
         if (fullscreen) logScroll.visibility = View.GONE
+        status.visibility = if (fullscreen && CameraPreviewController.state.value.frameReady) View.GONE else View.VISIBLE
+    }
+
+    fun applyRequestedMode(mode: CameraMode) {
+        if (!ownsCamera || isFinishing) return
+        applyFullscreenControls()
         if (foreground && Camera2Source.lastError != "-") reconnect()
         selectMode(mode)
     }

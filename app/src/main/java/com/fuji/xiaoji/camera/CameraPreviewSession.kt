@@ -5,7 +5,12 @@ class CameraPreviewSession {
     data class State(
         val phase: String = "closed", val mode: CameraMode = CameraMode.OVERVIEW,
         val visible: Boolean = false, val frameReady: Boolean = false, val error: String? = null,
-    )
+        val hasBeenVisible: Boolean = false,
+    ) {
+        val backgrounded: Boolean get() = hasBeenVisible && !visible
+        fun isCurrentMode(requested: CameraMode): Boolean =
+            mode == requested && error == null && (phase == "opening" || phase == "open")
+    }
     var state = State()
         private set
     var token = 0L
@@ -28,7 +33,10 @@ class CameraPreviewSession {
         return true
     }
     fun update(value: Long, visible: Boolean = state.visible, frameReady: Boolean = state.frameReady, error: String? = state.error) {
-        if (value == token && state.phase in setOf("open", "closing")) state = state.copy(visible = visible, frameReady = frameReady, error = error)
+        if (value == token && state.phase in setOf("open", "closing")) {
+            state = state.copy(visible = visible, frameReady = frameReady, error = error,
+                hasBeenVisible = state.hasBeenVisible || visible)
+        }
     }
     fun select(value: Long, mode: CameraMode) {
         if (value == token && state.phase == "open") state = state.copy(mode = mode, frameReady = false, error = null)

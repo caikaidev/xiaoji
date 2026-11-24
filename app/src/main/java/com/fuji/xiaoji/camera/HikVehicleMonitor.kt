@@ -102,7 +102,6 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     private fun openPreview(target: String, source: String) {
         pendingOpen?.cancel()
         val controller = CameraPreviewController
-        val state = controller.state.value
         val mode = CameraPositionMapping.resolve(app, target)
         if (mode == null) {
             controller.close()
@@ -111,14 +110,10 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
             return
         }
-        if (controller.fullscreen && state.mode == mode && state.error == null &&
-            (state.phase == "opening" || (state.phase == "open" && state.visible))) return
-
         pendingOpen = scope.launch {
             // 快速回正再转向时等旧页退出，后续档位或报警可替换正在等待的请求。
             controller.state.first { it.phase != "closing" }
             runCatching {
-                HikLog.i("$source 打开 ${mode.name}")
                 controller.open(app, mode, source, fullscreen = true)
             }.onFailure { HikLog.e("$source 打开监控失败", it) }
         }

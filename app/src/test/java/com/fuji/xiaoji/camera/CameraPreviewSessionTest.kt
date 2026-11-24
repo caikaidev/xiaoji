@@ -23,6 +23,41 @@ class CameraPreviewSessionTest {
         assertTrue(s.state.visible)
     }
 
+    @Test fun rearAlarmReusesReverseChannelAcrossStartupAndFirstFrame() {
+        val session = CameraPreviewSession()
+        val rear = CameraMode.CH2
+        val alarmTarget = BsdAlarmPreview.target(6, 8, null, null)
+        val alarmMode = requireNotNull(CameraMode.fromWire(requireNotNull(alarmTarget)))
+        session.open(rear)
+        assertTrue(session.state.isCurrentMode(alarmMode))
+        session.attach(session.token)
+        assertTrue(session.state.isCurrentMode(alarmMode))
+        assertFalse(session.state.backgrounded)
+        session.update(session.token, visible = true)
+        assertFalse(session.state.frameReady)
+        assertTrue(session.state.isCurrentMode(alarmMode))
+        session.update(session.token, frameReady = true)
+        assertTrue(session.state.isCurrentMode(alarmMode))
+        assertFalse(session.state.isCurrentMode(CameraMode.CH3))
+        session.update(session.token, visible = false)
+        assertTrue(session.state.backgrounded)
+        assertTrue(session.state.isCurrentMode(alarmMode))
+    }
+
+    @Test fun failedClosingAndClosedPreviewsDoNotSuppressSameChannel() {
+        val session = CameraPreviewSession()
+        val rear = CameraMode.CH2
+        session.open(rear)
+        session.attach(session.token)
+        session.update(session.token, visible = true, error = "取流失败")
+        assertFalse(session.state.isCurrentMode(rear))
+        session.update(session.token, error = null)
+        session.close()
+        assertFalse(session.state.isCurrentMode(rear))
+        session.detach(session.token)
+        assertFalse(session.state.isCurrentMode(rear))
+    }
+
     @Test fun closeDuringLaunchRejectsLatePage() {
         val s = CameraPreviewSession(); s.open(CameraMode.CH1); val token = s.token
         s.close(); assertFalse(s.attach(token)); s.detach(token)

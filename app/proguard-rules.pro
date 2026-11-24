@@ -29,6 +29,11 @@
 -keep class com.hikvision.** { *; }
 -dontwarn com.hikauto.**
 -dontwarn com.hikvision.**
+# 海康内嵌 simple-xml 的可选 StAX 解析器，Android 走 XmlPullParser。
+-dontwarn javax.xml.stream.**
+# 海康系统服务使用车机 ROM 提供的隐藏接口。
+-dontwarn android.os.SystemProperties
+-dontwarn android.os.ServiceManager
 
 
 # 本地首页通过固定名称调用此方法，release 混淆时保留 JS 接口。

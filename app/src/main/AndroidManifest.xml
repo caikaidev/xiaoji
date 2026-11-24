@@ -44,9 +44,6 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         tools:node="remove" />
 
-    <!-- 海康车载终端 SDK（hiksdk.aar）声明 minSdk 30；小集仍支持 26，低版本在进入摄像头页面时提示不支持 -->
-    <uses-sdk tools:overrideLibrary="com.hikauto.sdk" />
-
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

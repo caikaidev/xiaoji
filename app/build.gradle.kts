@@ -202,6 +202,8 @@ dependencies {
     implementation(files("libs/AIKit.aar"))
     // 海康车载终端 SDK（com.hikauto.sdk），摄像头取流走平板本机的 HDS 服务
     implementation(files("libs/hiksdk.aar"))
+    // 新版删掉了 HDS 测试页使用的 HikCameraManager，仅保留旧包中的该类及其回调。
+    implementation(files("libs/hik-hds-camera-compat.jar"))
     implementation(libs.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

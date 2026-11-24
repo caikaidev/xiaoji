@@ -1,5 +1,6 @@
 package com.fuji.xiaoji.camera
 
+import android.app.Application
 import android.content.Context
 import android.os.Build
 import com.hikauto.sdk.record.bean.RecordCameraStatusInfo
@@ -15,7 +16,7 @@ import java.time.LocalDateTime
 
 /** 只查询录像服务的通道状态，不修改预览、编码或录像配置。 */
 object HikCameraInventory {
-    private const val RECORD_PACKAGE = "com.hikauto.record"
+    internal const val RECORD_PACKAGE = "com.hikauto.record"
 
     suspend fun query(context: Context): String {
         val app = context.applicationContext
@@ -28,7 +29,10 @@ object HikCameraInventory {
                     "未找到录像服务 $RECORD_PACKAGE。摄像头数量未知；HDS 画面仍可单独测试。"
                 } else {
                     // SDK 构造时会创建 Handler，必须在主线程初始化；仅保存 Application。
-                    val manager = withContext(Dispatchers.Main.immediate) { HikRecordMediaManager.getInstance(app) }
+                    val manager = withContext(Dispatchers.Main.immediate) {
+                        HikRecordMediaManager.init(app as Application)
+                        HikRecordMediaManager.getInstance()
+                    }
                     "录像服务版本：${installed.versionName}\n${readStatus(manager)}"
                 }
             }

@@ -20,10 +20,14 @@ object CameraPreviewController {
     var commandSource = "本机预览"
         private set
 
-    fun open(context: Context, mode: CameraMode, source: String = "本机预览") {
+    var fullscreen = false
+        private set
+
+    fun open(context: Context, mode: CameraMode, source: String = "本机预览", fullscreen: Boolean = false) {
         checkMain()
         val launch = session.open(mode)
         commandSource = source
+        this.fullscreen = fullscreen
         publish()
         if (!launch) {
             val owner = activity.get() ?: return

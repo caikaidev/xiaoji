@@ -85,7 +85,7 @@ class HikCameraActivity : PermissionGuardActivity() {
 
         cameraView.enableTexturePreview(true)
         cameraView.previewSurfaceChanged = ::syncSurface
-        selectMode(requestedMode)
+        applyRequestedMode(requestedMode)
     }
 
     private fun syncSurface() {
@@ -219,7 +219,10 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     fun applyRequestedMode(mode: CameraMode) {
         if (!ownsCamera || isFinishing) return
-        if (Camera2Source.lastError != "-") reconnect()
+        val fullscreen = CameraPreviewController.fullscreen
+        findViewById<View>(R.id.camera_control_bar).visibility = if (fullscreen) View.GONE else View.VISIBLE
+        if (fullscreen) logScroll.visibility = View.GONE
+        if (foreground && Camera2Source.lastError != "-") reconnect()
         selectMode(mode)
     }
 
@@ -309,6 +312,7 @@ class HikCameraActivity : PermissionGuardActivity() {
             ready -> cameraView.mode.label
             else -> "等待摄像头新画面"
         }
+        status.visibility = if (CameraPreviewController.fullscreen && ready && error == null) View.GONE else View.VISIBLE
         status.setTextColor(if (ready) Color.WHITE else Color.YELLOW)
     }
 

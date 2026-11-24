@@ -15,7 +15,7 @@
 | behind / ch2 | 右上 | 后视 CH6 |
 | left / ch3 | 左下 | 左视 CH7 |
 | ch4 | 右下 | CH3 |
-| right | 依车上标定或构建配置 | 右下镜头的物理方向尚待确认 |
+| right | 右下（可重新标定） | 右下镜头的物理方向尚待确认 |
 
 现场标定优先于方向默认值。直接指定 ch1～ch4 始终选择固定象限。业务 WS 明文示例（按连接配置编码后发送，把 equipCode 换为真机设备码）：
 
@@ -24,6 +24,10 @@
 ```
 
 在同一页面再发送 open/left 即切换到左下，发送 operateType=close 即关闭预览。H5 调用示例见 [JSBridge](jsbridge.md)。
+
+## 海康主机档位联动
+
+小集常驻服务在装有 `com.hikauto.record` 的车机上订阅 `onGearChange`，启动及服务重连时通过 `queryGearState` 恢复当前状态。0～15 关闭正在打开或已打开的业务预览，16 全屏后视、17 全屏左视、18 全屏右视。方向沿用上表及本机标定；未配置的方向会关闭上一画面并提示标定。实车可在驻车条件下核对各方向，再测试方向间直接切换及恢复前进档。
 
 ## 现场对照测试
 
@@ -42,4 +46,4 @@
 
 ## 兼容性
 
-SDK 声明 minSdk 30，小集保持 minSdk 26（manifest 里 `tools:overrideLibrary`），HDS 对照测试要求 Android 11+；业务预览要求车机暴露 Camera2 设备 100。
+SDK 与小集的 minSdk 均为 26。新版 AAR 不含旧版 HDS 测试页所用的 `HikCameraManager`，兼容 JAR 仅保留旧 AAR 中的该类和其内部回调；HDS 对照测试仍要求 Android 11+，业务预览要求车机暴露 Camera2 设备 100。

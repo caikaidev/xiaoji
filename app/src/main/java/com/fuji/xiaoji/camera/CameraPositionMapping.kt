@@ -11,7 +11,7 @@ internal object CameraPositionMapping {
         val fallback = when (position) {
             "front" -> "ch1"
             "left" -> BuildConfig.CAMERA_LEFT.ifBlank { "ch3" }
-            "right" -> BuildConfig.CAMERA_RIGHT
+            "right" -> BuildConfig.CAMERA_RIGHT.ifBlank { "ch4" }
             "behind" -> BuildConfig.CAMERA_BEHIND.ifBlank { "ch2" }
             else -> return position
         }

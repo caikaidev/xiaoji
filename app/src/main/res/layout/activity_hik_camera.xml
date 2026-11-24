@@ -43,6 +43,7 @@
     </ScrollView>
 
     <HorizontalScrollView
+        android:id="@+id/camera_control_bar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"

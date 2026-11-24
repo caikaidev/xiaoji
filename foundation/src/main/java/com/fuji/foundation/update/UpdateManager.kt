@@ -1,7 +1,9 @@
 package com.fuji.foundation.update
 
 import android.content.Context
+import android.view.View
 import android.widget.EditText
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.activity.ComponentActivity
@@ -9,10 +11,14 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.R
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import timber.log.Timber
 
 /**
@@ -27,7 +33,8 @@ import timber.log.Timber
  */
 object UpdateManager {
     private var promptJob: Job? = null
-    private var updateDialog: AlertDialog? = null
+    private data class UpdatePrompt(val dialog: AlertDialog, val result: UpdateResult.UpdateAvailable)
+    private var updatePrompt: UpdatePrompt? = null
     private var apkDownloads: ApkDownloadManager? = null
 
     private fun downloads(context: Context): ApkDownloadManager =
@@ -73,31 +80,42 @@ object UpdateManager {
         config: UpdateConfig? = Foundation.updateConfig,
     ) {
         config ?: return
-        if (downloads(activity).resumeAfterPermission()) return
+        if (activity.isFinishing || activity.isDestroyed || promptJob?.isActive == true) return
+        val manager = downloads(activity)
+        if (manager.resumeAfterPermission()) return
+        val displayed = updatePrompt?.takeIf { it.dialog.isShowing }
+        if (displayed?.result?.force == false) return
         val required = RequiredUpdate.restore(activity)
-        if (required != null && updateDialog?.isShowing != true) {
-            showUpdateDialog(activity, config, required)
+        if (manager.isDownloading()) {
+            // 已开始下载时继续展示这次任务的进度，避免切换为另一份更新。
+            required?.let { showUpdateDialog(activity, config, it) }
             return
         }
-        if (activity.isFinishing || activity.isDestroyed || promptJob?.isActive == true ||
-            updateDialog?.isShowing == true || downloads(activity).isDownloading()) return
         promptJob = activity.lifecycleScope.launch {
-            val result = check(activity, config)
+            val result = resolveUpdatePrompt(required) { check(activity, config) }
             // 后台返回结果不弹窗，释放本次检查；下次前台重新检测，也不阻塞其他页面手动检查。
             if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
-                activity.isFinishing || activity.isDestroyed || downloads(activity).isDownloading() ||
-                updateDialog?.isShowing == true) return@launch
+                activity.isFinishing || activity.isDestroyed || manager.isDownloading()) return@launch
+            val current = updatePrompt?.takeIf { it.dialog.isShowing }
+            if (current != null && current !== displayed) return@launch
             when (result) {
-                is UpdateResult.UpdateAvailable -> showUpdateDialog(activity, config, result)
-                is UpdateResult.NoUpdate -> if (!silent) {
-                    Toast.makeText(activity, R.string.foundation_update_no_update, Toast.LENGTH_SHORT).show()
+                is UpdateResult.UpdateAvailable -> if (current?.result != result) {
+                    current?.dialog?.dismiss()
+                    showUpdateDialog(activity, config, result)
                 }
-                is UpdateResult.Error -> if (!silent) {
-                    Toast.makeText(
-                        activity,
-                        activity.getString(R.string.foundation_update_check_failed, result.message),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                is UpdateResult.NoUpdate -> {
+                    current?.dialog?.dismiss()
+                    if (!silent) Toast.makeText(activity, R.string.foundation_update_no_update, Toast.LENGTH_SHORT).show()
+                }
+                is UpdateResult.Error -> {
+                    current?.dialog?.dismiss()
+                    if (!silent) {
+                        Toast.makeText(
+                            activity,
+                            activity.getString(R.string.foundation_update_check_failed, result.message),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
         }
@@ -135,20 +153,17 @@ object UpdateManager {
         config: UpdateConfig,
         result: UpdateResult.UpdateAvailable,
     ) {
-        if (activity.isFinishing || activity.isDestroyed || updateDialog?.isShowing == true ||
+        if (activity.isFinishing || activity.isDestroyed || updatePrompt?.dialog?.isShowing == true ||
             (downloads(activity).isDownloading() && !result.force)) return
         val info = result.info
+        val manager = downloads(activity)
         val alert = UpdateAlertPlayer(activity.applicationContext, config.alertSoundRes)
-        alert.start()
-        // 页面销毁时停止提示音，避免泄漏
-        val observer = object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                updateDialog?.dismiss()
-                alert.stop()
-            }
-        }
-        activity.lifecycle.addObserver(observer)
-
+        if (!manager.hasTrackedDownload) alert.start()
+        val content = activity.layoutInflater.inflate(R.layout.foundation_update_download_progress, null)
+        val progressBar = content.findViewById<LinearProgressIndicator>(R.id.foundation_update_progress_bar)
+        val statusText = content.findViewById<TextView>(R.id.foundation_update_progress_status)
+        progressBar.max = ApkDownloadProgress.SCALE
+        var progressJob: Job? = null
         var message = activity.getString(
             R.string.foundation_update_available_message,
             info.versionName.orEmpty(),
@@ -160,34 +175,68 @@ object UpdateManager {
         val builder = AlertDialog.Builder(activity)
             .setTitle(R.string.foundation_update_available_title)
             .setMessage(message)
+            .setView(content)
             .setCancelable(!result.force)
-            .setPositiveButton(R.string.foundation_update_download) { _, _ ->
-                alert.stop()
-                downloads(activity).startDownload(
-                    url = info.url.orEmpty(),
-                    title = activity.getString(R.string.foundation_update_download_title),
-                    description = activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty())
-                )
-            }
-            .setOnDismissListener {
-                updateDialog = null
-                alert.stop()
-                activity.lifecycle.removeObserver(observer)
-            }
+            .setPositiveButton(R.string.foundation_update_download, null)
         if (!result.force) {
             builder.setNegativeButton(R.string.foundation_update_later, null)
         }
-        val dialog = builder.show()
-        updateDialog = dialog
-        if (result.force) {
-            // 强制更新点击下载后保持门禁，下载失败、系统安装取消均允许再次点击重试。
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val dialog = builder.create()
+        val observer = object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) {
+                dialog.dismiss()
                 alert.stop()
-                downloads(activity).startDownload(info.url.orEmpty(),
-                    activity.getString(R.string.foundation_update_download_title),
-                    activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty()))
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "继续安装／重试下载"
             }
         }
+        dialog.setOnDismissListener {
+            progressJob?.cancel()
+            if (updatePrompt?.dialog === dialog) updatePrompt = null
+            alert.stop()
+            activity.lifecycle.removeObserver(observer)
+        }
+        activity.lifecycle.addObserver(observer)
+        dialog.show()
+        updatePrompt = UpdatePrompt(dialog, result)
+        val positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+
+        fun showDownloadProgress() {
+            content.visibility = View.VISIBLE
+            positive.visibility = View.GONE
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.visibility = View.GONE
+            progressBar.setProgressCompat(0, false)
+            statusText.text = activity.getString(R.string.foundation_update_progress_percent, 0)
+            progressJob = activity.lifecycleScope.launch {
+                activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (isActive) {
+                        val progress = manager.downloadProgress()
+                        if (progress == null) {
+                            // 下载结束后沿用系统安装流程或下载失败的 Toast。
+                            dialog.dismiss()
+                            return@repeatOnLifecycle
+                        }
+                        if (progress.bytes >= 0L) {
+                            val position = progress.position
+                            progressBar.setProgressCompat(position, true)
+                            statusText.text = activity.getString(
+                                R.string.foundation_update_progress_percent,
+                                position / (ApkDownloadProgress.SCALE / 100),
+                            )
+                        }
+                        delay(350L)
+                    }
+                }
+            }
+        }
+
+        positive.setOnClickListener {
+            alert.stop()
+            manager.startDownload(
+                url = info.url.orEmpty(),
+                title = activity.getString(R.string.foundation_update_download_title),
+                description = activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty()),
+            )
+            if (manager.hasTrackedDownload) showDownloadProgress() else dialog.dismiss()
+        }
+        if (manager.hasTrackedDownload) showDownloadProgress()
     }
 }

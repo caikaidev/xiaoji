@@ -17,8 +17,14 @@ class HomeSettingsActivity : AppHostActivity() {
     private lateinit var url: TextInputEditText
     private lateinit var urlLayout: TextInputLayout
 
+    override fun onResume() {
+        super.onResume()
+        DebugSettingsAccess.allowPage(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!DebugSettingsAccess.allowPage(this)) return
         if (permissionGateBlocked) return
         showSettingsPage(R.string.settings_home_title, R.layout.settings_home)
         url = findViewById(R.id.settings_home_url)

@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.FoundationConfig
+import com.fuji.foundation.update.ApkDownloadManager
 import com.fuji.foundation.update.UpdateConfig
 import com.fuji.foundation.update.DeviceIds
 import com.fuji.xiaoji.update.ServerVersionClient
@@ -34,6 +35,7 @@ class XiaojiApp : Application() {
                 ),
             )
         )
+        ApkDownloadManager.cleanupPreviousInstallation(this)
         com.fuji.foundation.update.RequiredUpdate.restore(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             com.fuji.xiaoji.camera.HikCameraSource.isHdsInstalled(this)) {

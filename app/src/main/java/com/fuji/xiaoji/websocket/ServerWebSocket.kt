@@ -82,16 +82,19 @@ object ServerWebSocket {
     private var ttsPlayer: ServerTtsPlayer? = null
     private var monitor: DefaultNetworkMonitor? = null
 
-    /** Prod 演示环境固定使用 JSON，其它构建类型允许选择 SM4。 */
+    private fun preferences(context: Context) = context.getSharedPreferences(
+        if (BuildConfig.PRODUCTION) "prod_server_websocket" else "server_websocket",
+        Context.MODE_PRIVATE,
+    )
+
     fun encryptionEnabled(context: Context): Boolean =
-        !BuildConfig.PRODUCTION &&
-            context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).getBoolean("sm4_enabled", false)
+        preferences(context).getBoolean("sm4_enabled", false)
 
     fun packetModeLabel(context: Context): String = if (encryptionEnabled(context)) "SM4 加密" else "明文 JSON"
 
     fun setEncryptionEnabled(context: Context, enabled: Boolean) {
-        if (BuildConfig.PRODUCTION || encryptionEnabled(context) == enabled) return
-        context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).edit()
+        if (encryptionEnabled(context) == enabled) return
+        preferences(context).edit()
             .putBoolean("sm4_enabled", enabled).apply()
         mutableRevision.value++
         VoiceController.cancelPanel()
@@ -100,13 +103,10 @@ object ServerWebSocket {
     }
 
     fun configuration(context: Context): WebSocketConfig {
-        if (BuildConfig.PRODUCTION) {
-            return WebSocketConfig(url = BuildConfig.WS_URL, enabled = true, allowInsecure = true)
-        }
-        val prefs = context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE)
+        val prefs = preferences(context)
         // 迁移上一版默认地址，避免设备已保存的旧配置覆盖新的服务器地址。
         val savedUrl = prefs.getString("url", BuildConfig.WS_URL).orEmpty()
-        val url = if (savedUrl.trimEnd('/', '?') in setOf(
+        val url = if (!BuildConfig.PRODUCTION && savedUrl.trimEnd('/', '?') in setOf(
                 "ws://2544109d.r7.cpolar.top/app-api/app/ws",
                 "ws://475431f.r7.cpolar.top/app-api/app/app",
                 "ws://475431f.r7.cpolar.top/app-api/app/ws",
@@ -124,7 +124,7 @@ object ServerWebSocket {
     fun save(context: Context, config: WebSocketConfig) {
         require(config.validationError() == null)
         val changed = !configuration(context).sameAs(config)
-        context.getSharedPreferences("server_websocket", Context.MODE_PRIVATE).edit()
+        preferences(context).edit()
             .putString("url", config.url).putBoolean("enabled", config.enabled)
             .putBoolean("allow_insecure", config.allowInsecure).apply()
         if (changed) {

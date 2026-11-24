@@ -12,7 +12,11 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.fuji.foundation.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 
@@ -22,17 +26,17 @@ import java.io.File
 class ApkDownloadManager(context: Context) {
 
     private val context = context.applicationContext
-    private val preferences = this.context.getSharedPreferences("foundation_update", Context.MODE_PRIVATE)
+    private val preferences = this.context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val pendingInstall = PendingApkInstall(
-        { preferences.getString("pending_install", "").orEmpty() },
-        { preferences.edit().putString("pending_install", it).apply() },
+        { preferences.getString(KEY_PENDING_INSTALL, "").orEmpty() },
+        { preferences.edit().putString(KEY_PENDING_INSTALL, it).apply() },
     )
 
-    /** 只在安装权限授权返回后自动续装；安装页取消后由用户点击重试。 */
+    /** 只在安装权限授权返回后自动续装；手动重试会重新下载。 */
     fun resumeAfterPermission(): Boolean {
-        if (!apkFile().exists()) { pendingInstall.clear(); return false }
+        val file = pendingApkFile() ?: return false
         if (!pendingInstall.resumeAfterPermission(context.packageManager.canRequestPackageInstalls())) return false
-        install()
+        install(file)
         return true
     }
 
@@ -58,6 +62,42 @@ class ApkDownloadManager(context: Context) {
         }
     }
 
+    internal val hasTrackedDownload: Boolean
+        get() = downloadId >= 0L
+
+    /** 只在弹窗可见时读取进度，系统仍负责后台下载和完成通知。 */
+    internal suspend fun downloadProgress(): ApkDownloadProgress? {
+        val id = downloadId
+        if (id < 0L) return null
+        val progress = try {
+            withContext(Dispatchers.IO) {
+                val cursor = downloadManager().query(DownloadManager.Query().setFilterById(id))
+                    ?: return@withContext ApkDownloadProgress()
+                cursor.use {
+                    if (!it.moveToFirst()) return@use null
+                    val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    if (status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED) {
+                        return@use null
+                    }
+                    ApkDownloadProgress(
+                        it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                        it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)),
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.d(e, "无法读取 APK 下载进度")
+            ApkDownloadProgress()
+        }
+        // 同一任务只处理一次。若系统广播延迟，查询到终态也能结束下载流程。
+        if (id != downloadId) return null
+        if (progress != null) return progress
+        handleComplete()
+        return if (id == downloadId) ApkDownloadProgress() else null
+    }
+
     fun isDownloading(): Boolean = try {
         tracker.isDownloading()
     } catch (e: Exception) {
@@ -66,16 +106,19 @@ class ApkDownloadManager(context: Context) {
     }
 
     fun startDownload(url: String, title: String, description: String) {
+        val previousDownloadId = downloadId
         if (isDownloading()) return
-        if (pendingInstall.pending && apkFile().exists() && preferences.getString("apk_url", null) == url) {
-            install()
-            return
-        }
         try {
+            // 同一 URL 可能已换包。手动升级开启新下载，旧任务的完成广播不得再拉起安装。
             pendingInstall.clear()
-            preferences.edit().putString("apk_url", url).apply()
-            apkFile().takeIf { it.exists() }?.delete()
+            if (previousDownloadId >= 0L) tracker.finished(previousDownloadId)
+            val oldApk = apkFile()
+            check(!oldApk.exists() || oldApk.delete()) { "无法清理上次下载的安装包" }
+            preferences.edit()
+                .putLong(KEY_DOWNLOAD_STARTED_FOR, installedPackageInfo().lastUpdateTime)
+                .apply()
             val request = DownloadManager.Request(Uri.parse(url))
+                .addRequestHeader("Cache-Control", "no-cache")
                 .setTitle(title)
                 .setDescription(description)
                 .setMimeType(APK_MIME)
@@ -134,13 +177,14 @@ class ApkDownloadManager(context: Context) {
                 if (!cursor.moveToFirst()) {
                     terminal = true
                     Timber.w("Download record not found: %d", downloadId)
+                    toast(context.getString(R.string.foundation_update_download_failed_generic))
                     return
                 }
                 val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
                     terminal = true
                     pendingInstall.downloaded()
-                    install()
+                    pendingApkFile()?.let(::install)
                 } else if (status == DownloadManager.STATUS_FAILED) {
                     terminal = true
                     val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
@@ -155,12 +199,23 @@ class ApkDownloadManager(context: Context) {
             if (terminal) {
                 tracker.finished(completedId)
                 unregisterReceiver()
+                cleanupPreviousInstallation(context)
             }
         }
     }
 
-    private fun install() {
+    private fun pendingApkFile(): File? {
+        if (!pendingInstall.pending) return null
         val file = apkFile()
+        val startedForInstalledAt = preferences.getLong(KEY_DOWNLOAD_STARTED_FOR, -1L).takeIf { it >= 0L }
+        return file.takeIf {
+            pendingInstall.canReuse(startedForInstalledAt, installedPackageInfo().lastUpdateTime, file.lastModified())
+        }
+    }
+
+    private fun installedPackageInfo() = context.packageManager.getPackageInfo(context.packageName, 0)
+
+    private fun install(file: File) {
         if (!file.exists()) {
             toast(context.getString(R.string.foundation_update_apk_not_found))
             return
@@ -168,17 +223,10 @@ class ApkDownloadManager(context: Context) {
         try {
             val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
             if (archive == null || archive.packageName != context.packageName) {
-                // 文件损坏或错误包名必须允许同地址重新下载；权限拒绝和安装取消则保留文件。
+                // 无效的包不能继续安装，删除后可重新下载。
                 pendingInstall.clear()
                 file.delete()
                 toast("下载文件无效或包名不匹配，请重新下载")
-                return
-            }
-            val current = context.packageManager.getPackageInfo(context.packageName, 0)
-            if (androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(archive) <=
-                androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(current)) {
-                pendingInstall.clear()
-                toast("下载的版本不高于当前版本，请重新检查更新")
                 return
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -197,7 +245,8 @@ class ApkDownloadManager(context: Context) {
             val intent = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, APK_MIME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            Timber.i("Installing APK: %s", file.absolutePath)
+            Timber.i("Installing APK: %s, apkVersionCode=%d",
+                file.absolutePath, PackageInfoCompat.getLongVersionCode(archive))
             context.startActivity(intent)
         } catch (e: Exception) {
             Timber.e(e, "Failed to install APK")
@@ -213,9 +262,37 @@ class ApkDownloadManager(context: Context) {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
-    private companion object {
-        const val KEY_DOWNLOAD_ID = "apk_download_id"
-        const val APK_FILE_NAME = "app_update.apk"
-        const val APK_MIME = "application/vnd.android.package-archive"
+    companion object {
+        private const val PREFS_NAME = "foundation_update"
+        private const val KEY_PENDING_INSTALL = "pending_install"
+        private const val KEY_DOWNLOAD_ID = "apk_download_id"
+        private const val KEY_DOWNLOAD_STARTED_FOR = "apk_download_started_for_install_time"
+        private const val APK_FILE_NAME = "app_update.apk"
+        private const val APK_MIME = "application/vnd.android.package-archive"
+
+        /** 安装成功切换进程后清理上一轮安装包；下载任务仍在跟踪时由任务结束后清理。 */
+        fun cleanupPreviousInstallation(context: Context) {
+            val app = context.applicationContext
+            try {
+                val preferences = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                if (preferences.getLong(KEY_DOWNLOAD_ID, -1L) >= 0L) return
+                val directory = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
+                val file = File(directory, APK_FILE_NAME)
+                val modifiedAt = file.lastModified()
+                if (modifiedAt <= 0L) return
+
+                val installedAt = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
+                val startedFor = preferences.getLong(KEY_DOWNLOAD_STARTED_FOR, -1L).takeIf { it >= 0L }
+                if (!belongsToPreviousInstallation(startedFor, installedAt, modifiedAt)) return
+                if (file.delete()) {
+                    preferences.edit().remove(KEY_PENDING_INSTALL).remove(KEY_DOWNLOAD_STARTED_FOR).apply()
+                    Timber.i("已清理上次安装下载的 APK")
+                } else {
+                    Timber.w("清理上次安装包失败，将在下次启动时重试")
+                }
+            } catch (e: Exception) {
+                Timber.w(e, "清理上次安装包失败")
+            }
+        }
     }
 }

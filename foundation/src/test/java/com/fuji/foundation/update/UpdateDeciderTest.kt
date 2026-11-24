@@ -21,8 +21,14 @@ class UpdateDeciderTest {
     }
 
     @Test
-    fun sameOrOlderVersion_noUpdate() {
-        assertTrue(UpdateDecider.decide(info(), 5, "D1") is UpdateResult.NoUpdate)
+    fun sameVersion_canBeReinstalledWithoutForcing() {
+        val offered = info(minSupport = 6, deviceList = listOf("D1"))
+        assertEquals(UpdateResult.UpdateAvailable(offered, force = false), UpdateDecider.decide(offered, 5, "D1"))
+        assertTrue(UpdateDecider.decide(offered, 5, "D2") is UpdateResult.NoUpdate)
+    }
+
+    @Test
+    fun olderVersion_noUpdate() {
         assertTrue(UpdateDecider.decide(info(), 6, "D1") is UpdateResult.NoUpdate)
     }
 

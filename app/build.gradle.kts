@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Properties
@@ -49,6 +50,15 @@ val productionHomeUrl = "http://116.148.230.176:9100"
 val productionHttpUrl = "http://116.148.230.176:9000/gateway"
 val productionWsUrl = "ws://116.148.230.176:9000/gateway/app-api/app/ws"
 
+// 将密码校验值写入 APK。构建可以通过本机配置或 CI 替换默认密码。
+val debugSettingsPasswordHash = buildValue("xiaoji.debugSettings.password")
+    .takeIf { it.isNotBlank() }
+    ?.let { password ->
+        MessageDigest.getInstance("SHA-256").digest(password.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+    ?: "4292415972bad06d14daa23061eeebf858f609f28f8538d5decb1247da15dbda"
+
 android {
     namespace = "com.fuji.xiaoji"
     compileSdk {
@@ -59,21 +69,22 @@ android {
         applicationId = "com.fuji.xiaoji"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.0.8"
+        versionCode = 11
+        versionName = "0.1.1"
 
         buildConfigField("String", "BUILD_TIME", "\"$buildTimeLabel\"")
         buildConfigField("String", "BUILD_ID", "\"$buildId\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
 
         buildConfigField("boolean", "PRODUCTION", "false")
+        buildConfigField("String", "DEBUG_SETTINGS_PASSWORD_HASH", "\"$debugSettingsPasswordHash\"")
 
         // 默认使用线上首页；设置中可切换到本地 Mock。远程页面不注入本地 Bridge。
         buildConfigField("String", "HOME_URL", quotedBuildValue("xiaoji.home.url", productionHomeUrl))
         buildConfigField("String", "HOME_ALLOWED_HOSTS", quotedBuildValue("xiaoji.home.allowedHosts"))
 
         // 业务服务器默认地址；WebSocket 地址可在设置页覆盖。
-        // HTTP 使用明文 JSON，WS 业务报文固定 SM4；密钥仅由本机或 CI 注入。
+        // HTTP 使用明文 JSON，WS 可在连接设置中切换 SM4；密钥由本机或 CI 注入。
         buildConfigField("String", "SM4_KEY", quotedBuildValue("xiaoji.sm4.key"))
         buildConfigField("boolean", "WS_REQUEST_CORRELATION", buildValue("xiaoji.ws.requestCorrelation", "false"))
         buildConfigField("boolean", "WS_COMMAND_ACK", buildValue("xiaoji.ws.commandAck", "false"))

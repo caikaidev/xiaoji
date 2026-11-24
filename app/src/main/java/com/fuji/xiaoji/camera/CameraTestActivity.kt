@@ -18,6 +18,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.settings.DebugSettingsAccess
 import com.fuji.xiaoji.diagnostics.WsCommandTestActivity
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -41,7 +42,7 @@ class CameraTestActivity : PermissionGuardActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (permissionGateBlocked) return
-        if (BuildConfig.PRODUCTION) { finish(); return }
+        if (!DebugSettingsAccess.allowPage(this)) return
         probe = CameraCommandProbe(applicationContext, lifecycleScope)
         CameraCommandProbe.active = probe
         title = "摄像头现场测试"
@@ -169,6 +170,7 @@ class CameraTestActivity : PermissionGuardActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!DebugSettingsAccess.allowPage(this)) return
         if (::survey.isInitialized) survey.resume()
     }
 

@@ -103,6 +103,7 @@
         <activity android:name=".permission.StartupPermissionActivity" android:exported="false" />
 
         <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".settings.DebugSettingsActivity" android:exported="false" />
 
         <activity android:name=".settings.HomeSettingsActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />

@@ -88,7 +88,13 @@ jobs:
           XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
           XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
           XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
+          HAS_DEBUG_SETTINGS_OVERRIDE: ${{ secrets.XIAOJI_DEBUG_SETTINGS_PASSWORD != '' }}
         run: |
+          if [ "$HAS_DEBUG_SETTINGS_OVERRIDE" = true ]; then
+            echo "- 调试密码：使用仓库配置" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- 调试密码：使用内置校验值" >> "$GITHUB_STEP_SUMMARY"
+          fi
           for name in XIAOJI_IFLYTEK_APPID XIAOJI_IFLYTEK_APIKEY XIAOJI_IFLYTEK_APISECRET; do
             if [ -n "${!name}" ]; then state="已配置"; else state="未配置（语音功能不会启用）"; fi
             echo "$name: $state"
@@ -110,6 +116,7 @@ jobs:
           # 仓库变量仍为旧默认地址时，让 Gradle 使用新版默认值。
           XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL != 'http://120.26.47.4:9611' && vars.XIAOJI_HTTP_URL || '' }}
           XIAOJI_SM4_KEY: ${{ secrets.XIAOJI_SM4_KEY }}
+          XIAOJI_DEBUGSETTINGS_PASSWORD: ${{ secrets.XIAOJI_DEBUG_SETTINGS_PASSWORD }}
           # 留空沿用普通合成；超拟人填写已开通的 vcn，例如 x6_lingxiaoxuan_pro。
           XIAOJI_VOICE_SMARTTTSVOICE: ${{ vars.XIAOJI_VOICE_SMARTTTSVOICE }}
           # 讯飞 AIKit 密钥：仓库 Settings → Secrets and variables → Actions，Secrets 或 Variables 均可（优先 Secrets）；

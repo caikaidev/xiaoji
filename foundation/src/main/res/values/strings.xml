@@ -30,6 +30,7 @@
     <string name="foundation_update_no_update">已是最新版本</string>
     <string name="foundation_update_check_failed">检查更新失败：%1$s</string>
     <string name="foundation_update_downloading">正在下载新版本…</string>
+    <string name="foundation_update_progress_percent">正在下载 · %1$d%%</string>
     <string name="foundation_update_download_title">应用更新</string>
     <string name="foundation_update_download_desc">正在下载 %1$s</string>
     <string name="foundation_update_download_failed">下载失败：%1$s</string>

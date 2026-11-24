@@ -110,6 +110,7 @@ jobs:
           # 仓库变量仍为旧默认地址时，让 Gradle 使用新版默认值。
           XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL != 'http://120.26.47.4:9611' && vars.XIAOJI_HTTP_URL || '' }}
           XIAOJI_SM4_KEY: ${{ secrets.XIAOJI_SM4_KEY }}
+          XIAOJI_DEBUGSETTINGS_PASSWORD: ${{ secrets.XIAOJI_DEBUG_SETTINGS_PASSWORD }}
           # 留空沿用普通合成；超拟人填写已开通的 vcn，例如 x6_lingxiaoxuan_pro。
           XIAOJI_VOICE_SMARTTTSVOICE: ${{ vars.XIAOJI_VOICE_SMARTTTSVOICE }}
           # 讯飞 AIKit 密钥：仓库 Settings → Secrets and variables → Actions，Secrets 或 Variables 均可（优先 Secrets）；

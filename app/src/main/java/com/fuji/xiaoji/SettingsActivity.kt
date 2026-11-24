@@ -3,6 +3,7 @@ package com.fuji.xiaoji
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -19,6 +20,7 @@ import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.settings.AboutSettingsActivity
 import com.fuji.xiaoji.settings.ConnectionSettingsActivity
+import com.fuji.xiaoji.settings.DebugSettingsAccess
 import com.fuji.xiaoji.settings.HomeSettingsActivity
 import com.fuji.xiaoji.settings.PermissionSettingsActivity
 import com.fuji.xiaoji.settings.SettingsAdapter
@@ -33,14 +35,22 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** H5 与原生入口共用设置首页；具体配置和操作由各子页面负责。 */
-class SettingsActivity : AppHostActivity() {
+open class SettingsActivity : AppHostActivity() {
+    protected open val debugSettingsOnly = false
+    private val showDebugSettings get() = debugSettingsOnly || !BuildConfig.PRODUCTION
+    private var debugUnlockDialog: AlertDialog? = null
     private var uploadingLogs = false
     private lateinit var settingsAdapter: SettingsAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (permissionGateBlocked) return
-        showSettingsPage(R.string.settings_title, R.layout.activity_settings)
+        if (debugSettingsOnly && !DebugSettingsAccess.ownsSession(this)) {
+            finish()
+            return
+        }
+        val settingsTitle = if (debugSettingsOnly) R.string.settings_debug_title else R.string.settings_title
+        showSettingsPage(settingsTitle, R.layout.activity_settings, if (debugSettingsOnly) null else ::unlockDebugSettings)
         settingsAdapter = SettingsAdapter(::open)
         findViewById<RecyclerView>(R.id.settings_list).apply {
             layoutManager = LinearLayoutManager(this@SettingsActivity)
@@ -48,7 +58,7 @@ class SettingsActivity : AppHostActivity() {
             itemAnimator = null
         }
         refresh()
-        if (!BuildConfig.PRODUCTION) {
+        if (showDebugSettings) {
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     combine(ServerWebSocket.state, ServerWebSocket.deviceTokenStatus, VoiceController.state) { _, _, _ ->
@@ -59,10 +69,25 @@ class SettingsActivity : AppHostActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (debugSettingsOnly && !DebugSettingsAccess.ownsSession(this)) finish()
+    }
+
+    override fun onDestroy() {
+        debugUnlockDialog?.dismiss()
+        if (debugSettingsOnly && isFinishing) DebugSettingsAccess.lock(this)
+        super.onDestroy()
+    }
+
+    private fun unlockDebugSettings() {
+        if (debugUnlockDialog?.isShowing != true) debugUnlockDialog = DebugSettingsAccess.prompt(this)
+    }
+
     override fun refresh() {
         if (!::settingsAdapter.isInitialized || permissionGateBlocked) return
         settingsAdapter.submitList(buildList {
-            if (!BuildConfig.PRODUCTION) {
+            if (showDebugSettings) {
                 add(SettingsRow.Header(R.string.settings_group_general))
                 val running = KeepAlive.isRunning(this@SettingsActivity, XiaojiService::class.java)
                 add(SettingsRow.Entry(SettingsDestination.HOME, R.string.settings_entry_home,
@@ -74,9 +99,11 @@ class SettingsActivity : AppHostActivity() {
                 add(SettingsRow.Entry(SettingsDestination.CONNECTION, R.string.settings_entry_connection,
                     ServerWebSocket.statusText(), R.drawable.ic_settings_connection))
             }
-            add(SettingsRow.Entry(SettingsDestination.PERMISSIONS, R.string.settings_permissions_title,
-                permissionSummary(), R.drawable.ic_settings_permissions))
-            if (!BuildConfig.PRODUCTION) {
+            if (!debugSettingsOnly) {
+                add(SettingsRow.Entry(SettingsDestination.PERMISSIONS, R.string.settings_permissions_title,
+                    permissionSummary(), R.drawable.ic_settings_permissions))
+            }
+            if (showDebugSettings) {
                 add(SettingsRow.Header(R.string.settings_group_support))
                 add(SettingsRow.Entry(SettingsDestination.CAMERA_PREVIEW, R.string.settings_camera_preview_title,
                     getString(R.string.settings_camera_preview_summary), R.drawable.ic_settings_camera))
@@ -85,12 +112,14 @@ class SettingsActivity : AppHostActivity() {
                 add(SettingsRow.Entry(SettingsDestination.DIAGNOSTICS, R.string.settings_diagnostics_title,
                     getString(R.string.settings_diagnostics_summary), R.drawable.ic_settings_diagnostics))
             }
-            add(SettingsRow.Entry(SettingsDestination.UPLOAD_LOGS, R.string.settings_upload_logs,
-                if (uploadingLogs) "正在打包并上传…" else if (BuildConfig.PRODUCTION) "上传当前日志，供售后排查"
-                else "上传当前日志到配置的 HTTP 服务器",
-                R.drawable.ic_settings_diagnostics))
-            add(SettingsRow.Entry(SettingsDestination.ABOUT, R.string.settings_about_title,
-                getString(R.string.settings_version_summary, BuildConfig.VERSION_NAME), R.drawable.ic_settings_about))
+            if (!debugSettingsOnly) {
+                add(SettingsRow.Entry(SettingsDestination.UPLOAD_LOGS, R.string.settings_upload_logs,
+                    if (uploadingLogs) "正在打包并上传…" else if (BuildConfig.PRODUCTION) "上传当前日志，供售后排查"
+                    else "上传当前日志到配置的 HTTP 服务器",
+                    R.drawable.ic_settings_diagnostics))
+                add(SettingsRow.Entry(SettingsDestination.ABOUT, R.string.settings_about_title,
+                    getString(R.string.settings_version_summary, BuildConfig.VERSION_NAME), R.drawable.ic_settings_about))
+            }
         })
     }
 

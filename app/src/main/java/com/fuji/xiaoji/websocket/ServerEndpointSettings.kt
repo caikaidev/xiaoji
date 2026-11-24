@@ -5,15 +5,19 @@ import com.fuji.xiaoji.BuildConfig
 import java.net.URI
 
 object ServerEndpointSettings {
-    private const val PREF = "server_endpoint_settings"
     private const val HTTP_URL = "http_url"
 
+    private fun preferences(context: Context) = context.getSharedPreferences(
+        if (BuildConfig.PRODUCTION) "prod_server_endpoint_settings" else "server_endpoint_settings",
+        Context.MODE_PRIVATE,
+    )
+
     fun httpUrl(context: Context): String {
-        if (BuildConfig.PRODUCTION) return BuildConfig.HTTP_URL
-        val savedUrl = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        val savedUrl = preferences(context)
             .getString(HTTP_URL, null)?.trimEnd('/')
         // 旧版设置页可能已将旧默认地址保存到设备。
-        return savedUrl?.takeUnless { it == "http://120.26.47.4:9611" } ?: BuildConfig.HTTP_URL.trimEnd('/')
+        return savedUrl?.takeUnless { !BuildConfig.PRODUCTION && it == "http://120.26.47.4:9611" }
+            ?: BuildConfig.HTTP_URL.trimEnd('/')
     }
 
     fun validateHttp(url: String): String? {
@@ -26,7 +30,7 @@ object ServerEndpointSettings {
 
     fun saveHttpUrl(context: Context, url: String) {
         require(validateHttp(url) == null)
-        check(context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+        check(preferences(context).edit()
             .putString(HTTP_URL, url.trimEnd('/')).commit()) { "配置保存失败" }
     }
 }

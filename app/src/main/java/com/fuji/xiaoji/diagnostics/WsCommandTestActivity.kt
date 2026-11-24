@@ -11,6 +11,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.fuji.foundation.update.RequiredUpdate
 import com.fuji.foundation.websocket.WebSocketStatus
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.settings.DebugSettingsAccess
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.permission.PermissionGuardActivity
 import com.fuji.xiaoji.settings.showSettingsPage
@@ -31,8 +32,14 @@ class WsCommandTestActivity : PermissionGuardActivity() {
     private lateinit var result: TextView
     private lateinit var device: String
 
+    override fun onResume() {
+        super.onResume()
+        DebugSettingsAccess.allowPage(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!DebugSettingsAccess.allowPage(this)) return
         if (permissionGateBlocked) return
         showSettingsPage(R.string.diagnostics_command_test_title, R.layout.activity_ws_command_test)
         device = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()

@@ -9,6 +9,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.fuji.xiaoji.permission.StartupPermissions
+import com.fuji.xiaoji.settings.DebugSettingsAccess
 import com.fuji.xiaoji.phone.CellularCallDiagnostics
 import com.fuji.xiaoji.phone.CellularCallSettings
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -30,6 +31,7 @@ class DiagnosticsActivity : AppCompatActivity() {
     private lateinit var status: TextView
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!DebugSettingsAccess.allowPage(this)) return
         showSettingsPage(R.string.diagnostics_page_title, R.layout.activity_diagnostics)
         status = findViewById(R.id.diagnostics_status)
         findViewById<SwitchMaterial>(R.id.diagnostics_call_auto_voice).apply {
@@ -79,6 +81,7 @@ class DiagnosticsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!DebugSettingsAccess.allowPage(this)) return
         refresh()
         val ready = StartupPermissions.ready(this)
         findViewById<MaterialButton>(R.id.open_web_test).isEnabled = ready

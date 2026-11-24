@@ -16,6 +16,7 @@ import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.diagnostics.WsCommandTestActivity
 import com.fuji.xiaoji.service.XiaojiService
+import com.fuji.xiaoji.websocket.ServerPacketCodec
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.websocket.ServerEndpointSettings
 import com.google.android.material.button.MaterialButton
@@ -36,8 +37,14 @@ class ConnectionSettingsActivity : AppHostActivity() {
     private lateinit var enabled: SwitchMaterial
     private lateinit var allowInsecure: SwitchMaterial
 
+    override fun onResume() {
+        super.onResume()
+        DebugSettingsAccess.allowPage(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!DebugSettingsAccess.allowPage(this)) return
         if (permissionGateBlocked) return
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         showSettingsPage(R.string.settings_connection_title, R.layout.settings_connection)
@@ -60,8 +67,14 @@ class ConnectionSettingsActivity : AppHostActivity() {
             // 此开关即时持久化，恢复时以真实配置为准，不回放旧的控件状态。
             isSaveEnabled = false
             isChecked = ServerWebSocket.encryptionEnabled(this@ConnectionSettingsActivity)
-            setOnCheckedChangeListener { _, checked ->
-                ServerWebSocket.setEncryptionEnabled(this@ConnectionSettingsActivity, checked)
+            setOnCheckedChangeListener { button, checked ->
+                if (checked && !ServerPacketCodec.hasSm4Key()) {
+                    button.isChecked = false
+                    Toast.makeText(this@ConnectionSettingsActivity, R.string.settings_debug_sm4_key_missing,
+                        Toast.LENGTH_LONG).show()
+                } else {
+                    ServerWebSocket.setEncryptionEnabled(this@ConnectionSettingsActivity, checked)
+                }
             }
         }
         findViewById<MaterialButton>(R.id.settings_connection_reconnect).setOnClickListener {

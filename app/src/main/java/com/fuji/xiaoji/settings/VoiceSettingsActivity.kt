@@ -25,8 +25,14 @@ class VoiceSettingsActivity : AppHostActivity() {
     private lateinit var timeout: MaterialButton
     private val refreshService = Runnable { refresh() }
 
+    override fun onResume() {
+        super.onResume()
+        DebugSettingsAccess.allowPage(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!DebugSettingsAccess.allowPage(this)) return
         if (permissionGateBlocked) return
         showSettingsPage(R.string.settings_voice_title, R.layout.settings_voice)
         serviceStatus = findViewById(R.id.service_status)

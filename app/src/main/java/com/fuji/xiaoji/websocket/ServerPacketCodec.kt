@@ -10,7 +10,7 @@ import okhttp3.ResponseBody
 internal class ServerPacketCodec(private val mode: String, private val key: String) {
     private fun validate() {
         require(mode in setOf("json", "sm4")) { "业务协议模式无效" }
-        require(mode != "sm4" || key.matches(Regex("[0-9a-fA-F]{32}"))) { "SM4 密钥未配置或格式错误" }
+        require(mode != "sm4" || hasSm4Key(key)) { "SM4 密钥未配置或格式错误" }
     }
     fun encode(plain: String): String {
         validate()
@@ -32,6 +32,10 @@ internal class ServerPacketCodec(private val mode: String, private val key: Stri
     }
     companion object {
         const val MAX_WIRE_CHARS = 131_072
+        private val SM4_KEY_PATTERN = Regex("[0-9a-fA-F]{32}")
+
+        fun hasSm4Key(key: String = BuildConfig.SM4_KEY): Boolean = SM4_KEY_PATTERN.matches(key)
+
         fun http() = ServerPacketCodec("json", "")
         fun webSocket(key: String = BuildConfig.SM4_KEY, encrypted: Boolean = false) =
             ServerPacketCodec(if (encrypted) "sm4" else "json", key)

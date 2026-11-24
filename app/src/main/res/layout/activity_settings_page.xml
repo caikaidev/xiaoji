@@ -14,9 +14,18 @@
         android:background="?attr/colorSurface"
         app:navigationContentDescription="@string/settings_navigate_back"
         app:navigationIcon="@drawable/ic_settings_back"
-        app:navigationIconTint="?android:attr/textColorPrimary"
-        app:titleTextAppearance="@style/TextAppearance.MaterialComponents.Headline6"
-        app:titleTextColor="?android:attr/textColorPrimary" />
+        app:navigationIconTint="?android:attr/textColorPrimary">
+
+        <TextView
+            android:id="@+id/settings_toolbar_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start|center_vertical"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.MaterialComponents.Headline6"
+            android:textColor="?android:attr/textColorPrimary" />
+    </com.google.android.material.appbar.MaterialToolbar>
 
     <View
         android:layout_width="match_parent"

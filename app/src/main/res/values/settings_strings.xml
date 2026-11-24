@@ -26,4 +26,10 @@
     <string name="settings_timeout_value">%1$d 分钟 · 点击修改</string>
     <string name="settings_voice_status_title">语音状态</string>
     <string name="settings_voice_recent_title">最近一次交互</string>
+    <string name="settings_debug_title">调试设置</string>
+    <string name="settings_debug_unlock_title">输入调试密码</string>
+    <string name="settings_debug_password_hint">密码</string>
+    <string name="settings_debug_unlock">解锁</string>
+    <string name="settings_debug_password_error">密码不正确</string>
+    <string name="settings_debug_sm4_key_missing">此版本未配置有效的 SM4 密钥</string>
 </resources>

@@ -111,7 +111,8 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 - APK 命名为 `xiaoji-v{versionName}-{yyyyMMdd-HHmm}.apk`（如 `xiaoji-v0.0.1-20261018-1630.apk`，debug 包追加 `-debug`），AAB 同名，release 开启 R8 混淆与资源压缩。
 
 ## 发布（GitHub Actions + 1Password）
-- 工作流：`.github/workflows/android-release.yml`，向 main 提 PR、合入 main、推送 `v*` tag（如 `v0.0.1`）或在 Actions 页面手动运行时打包；未配置 Secret 时以 debug 签名产出，产物名为 `{APK 文件名}-apk` 与 `{APK 文件名}-aab`。
+- PR 合入 `main` 后自动打 Release 包。涉及 Prod 源码、App 构建脚本或 Android 打包工作流时，同时打 Prod 包。
+- 合入前需要测试时，在 Actions 里选择 `Build and Sign Android Release` 或 `Build and Sign Android Prod`，点击 `Run workflow` 并选择当前分支。Release 缺少签名配置时使用 debug 签名，产物名为 `{APK 文件名}-apk` 与 `{APK 文件名}-aab`。
 - 前置：仓库 Secret `OP_SERVICE_ACCOUNT_TOKEN`（1Password 服务账号 Token，`ops_...`）；1Password Vault `Android-Release-CI` 下的 Item `release-signing`，字段 `keystore_base64`、`store_password`、`key_alias`、`key_password`。
 
 

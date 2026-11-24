@@ -1,12 +1,9 @@
 name: Build and Sign Android Release
 
 on:
-  pull_request: # 提 PR / PR 有新提交时打包
+  pull_request:
     branches: [main]
-  push:
-    branches: [main] # 合入 main 后打包
-    tags:
-      - 'v*' # 推送类似 v0.0.1 的 tag 自动触发
+    types: [closed]
   workflow_dispatch: # 支持在 GitHub 控制台手动运行
   workflow_call:
     inputs:
@@ -19,6 +16,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     name: Build ${{ inputs.production && 'Prod' || 'Release' }} APK & AAB
     runs-on: ubuntu-latest
     env:
@@ -45,11 +43,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          # PR 不额外启动 Gradle 清理缓存；main 成功构建时清理，控制共享缓存增长。
           cache-cleanup: ${{ github.ref == 'refs/heads/main' && 'on-success' || 'never' }}
-          # main 与同仓 PR 可写；PR 缓存受 refs/pull/<n>/merge 作用域隔离，
-          # 连续提交可复用自己的缓存，main 不读取 PR 缓存。
-          cache-read-only: ${{ !(github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Grant Execute Permission for gradlew
         run: chmod +x gradlew

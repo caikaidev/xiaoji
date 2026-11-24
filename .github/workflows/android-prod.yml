@@ -3,13 +3,7 @@ name: Build and Sign Android Prod
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'app/src/prod/**'
-      - 'app/build.gradle.kts'
-      - '.github/workflows/android-prod.yml'
-      - '.github/workflows/android-release.yml'
-  push:
-    branches: [main]
+    types: [closed]
     paths:
       - 'app/src/prod/**'
       - 'app/build.gradle.kts'
@@ -22,7 +16,7 @@ permissions:
 
 jobs:
   prod:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     uses: ./.github/workflows/android-release.yml
     with:
       production: true

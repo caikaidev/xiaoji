@@ -1,13 +1,13 @@
 # AI Dev Hub spike: downloadable APK with build provenance
 
-The `Build and Sign Android Release` workflow (`.github/workflows/android-release.yml`)
+The `Build and Sign Android Prod` workflow (`.github/workflows/android-prod.yml`)
 now publishes, for every run:
 
 | Artifact | Form | Contents |
 | --- | --- | --- |
-| `xiaoji-v{version}-{time}-{sha7}-run{run_id}-attempt{n}.apk` | raw file (`archive: false`), 14 days | The release APK, byte-for-byte as Gradle produced it |
-| `xiaoji-v{version}-{time}-aab` | ZIP (unchanged) | The release AAB |
-| `build-info-{sha7}-run{run_id}-attempt{n}` | ZIP, 14 days | `build-info.json` |
+| `xiaoji-v{version}-{time}-prod-{sha7}-run{run_id}-attempt{n}.apk` | raw file (`archive: false`), 3 days | The Prod APK, byte-for-byte as Gradle produced it |
+| `xiaoji-v{version}-{time}-prod-aab` | ZIP (unchanged) | The Prod AAB |
+| `build-info-{sha7}-run{run_id}-attempt{n}` | ZIP, 3 days | `build-info.json` |
 
 `{sha7}` is the first 7 characters of the commit that was actually checked out
 (`git rev-parse HEAD`). On `pull_request` runs that is GitHub's merge commit, not the PR head.
@@ -63,21 +63,21 @@ jq '{event_name, pr_number, pr_head_sha, pr_base_sha, checkout_sha, github_sha}'
 
 ## 4. Repeat after another PR commit
 
-1. Push a new commit to the PR branch. The workflow runs again on `pull_request: synchronize`.
+1. Push a new commit to the PR branch, then manually run `Build and Sign Android Prod` on that branch. Merging the PR into `main` triggers the next automatic build.
 2. Open the new run. Its APK filename carries a new `{sha7}` and `run_id`; re-running the same
    run instead keeps `run_id` and increments `attempt`.
-3. Repeat steps 1–3 above and check that `pr_head_sha` equals the new PR head commit
-   and that the hash of the newly downloaded APK matches the new `build-info.json`.
+3. For the manual run, check that `checkout_sha` equals the branch commit you selected and that
+   the hash of the downloaded APK matches the new `build-info.json`.
 
 ## 5. Still requires manual verification
 
 Upload success does not prove the following. Each stays unverified until someone does it:
 
-- The real Android build on Actions produces exactly one release APK and the staged artifact
+- The real Android build on Actions produces exactly one Prod APK and the staged artifact
   appears as a raw `.apk` (first observed on this PR's own run).
 - Downloading the APK on a phone (browser signed in to GitHub, or another path) and installing it.
-- The signature in use: `apksigner verify --print-certs <apk>` shows the release certificate when
-  1Password credentials were available, or the debug certificate on fallback runs (e.g. forks).
+- Verify the Prod signing certificate with `apksigner verify --print-certs <apk>` and compare
+  its SHA-256 fingerprint with the expected release certificate.
 - The future AI Dev Hub / Worker download path, which needs its own authenticated download via the
   GitHub artifacts API. `apk_artifact_url` only works for signed-in GitHub users; no temporary signed
   URL is stored in `build-info.json`.

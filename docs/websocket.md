@@ -56,7 +56,7 @@
 
 `WsVoiceDiag` 的 `event=ensure_connection` 记录触发来源（`wake` / `request`）、恢复前后状态、连接代次和重试次数，可区分唤醒时尚未连接、正在握手和复用已有连接。语音提示区分无网络、鉴权拒绝、配置/证书异常和等待超时。
 
-自动化：`./gradlew test`，包含状态机假时钟测试及 MockWebServer 真实握手/文本收发/HTTP 分类测试；构建沿用 `assembleDebug` 和 Actions 的 Release APK/AAB。
+自动化：`./gradlew test`，包含状态机假时钟测试及 MockWebServer 真实握手/文本收发/HTTP 分类测试；构建沿用 `assembleDebug` 和 Actions 的 Prod APK/AAB。
 
 | 真机步骤 | 预期 |
 | --- | --- |

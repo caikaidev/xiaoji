@@ -4,20 +4,166 @@ on:
   pull_request:
     branches: [main]
     types: [closed]
-    paths:
-      - 'app/src/prod/**'
-      - 'app/build.gradle.kts'
-      - '.github/workflows/android-prod.yml'
-      - '.github/workflows/android-release.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  prod:
+  build:
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
-    uses: ./.github/workflows/android-release.yml
-    with:
-      production: true
-    secrets: inherit
+    name: Build Prod APK & AAB
+    runs-on: ubuntu-latest
+    env:
+      # APK 文件名中的时间戳按北京时间生成
+      TZ: Asia/Shanghai
+      HAS_OP_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Test H5 Bridge
+        run: node --test scripts/tests/bridge.test.cjs
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # 统一由 setup-gradle 缓存依赖、转换结果及 Gradle 本地任务输出缓存。
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-cleanup: ${{ github.ref == 'refs/heads/main' && 'on-success' || 'never' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Grant Execute Permission for gradlew
+        run: chmod +x gradlew
+
+      # 1. 动态加载 1Password 凭据
+      - name: Load Secrets from 1Password
+        if: env.HAS_OP_TOKEN == 'true'
+        uses: 1password/load-secrets-action@v2
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          KEYSTORE_BASE64: op://Android-Release-CI/release-signing/keystore_base64
+          SIGNING_KEYSTORE_PASSWORD: op://Android-Release-CI/release-signing/store_password
+          SIGNING_KEY_ALIAS: op://Android-Release-CI/release-signing/key_alias
+          SIGNING_KEY_PASSWORD: op://Android-Release-CI/release-signing/key_password
+
+      # 2. 将 Base64 还原为临时签名文件
+      - name: Prepare Keystore File
+        if: env.HAS_OP_TOKEN == 'true'
+        run: |
+          mkdir -p ~/.android/signing
+          echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/signing/release.jks
+
+      - name: Require Prod Signing
+        run: |
+          if [ ! -s "$HOME/.android/signing/release.jks" ]; then
+            echo "::error::Prod 构建需要正式签名，请检查 1Password CI 配置。"
+            exit 1
+          fi
+
+      # 讯飞密钥是否注入（只打印是否已配置，不打印值），结果写入 Actions Summary
+      - name: Check iFlytek Credentials
+        env:
+          XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
+          XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
+          XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
+          HAS_DEBUG_SETTINGS_OVERRIDE: ${{ secrets.XIAOJI_DEBUG_SETTINGS_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_DEBUG_SETTINGS_OVERRIDE" = true ]; then
+            echo "- 调试密码：使用仓库配置" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- 调试密码：使用内置校验值" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for name in XIAOJI_IFLYTEK_APPID XIAOJI_IFLYTEK_APIKEY XIAOJI_IFLYTEK_APISECRET; do
+            if [ -n "${!name}" ]; then state="已配置"; else state="未配置（语音功能不会启用）"; fi
+            echo "$name: $state"
+            echo "- $name: $state" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      # 3. 执行 Gradle 云端编译签名
+      - name: Build APK and AAB
+        run: |
+          ./gradlew :foundation:test :app:testProdUnitTest :app:assembleProd :app:bundleProd \
+            --no-daemon --stacktrace --console=plain
+        env:
+          SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
+          # 与本机 local.properties 对应；密钥只从 Secrets 注入。
+          # 仓库变量仍为旧默认地址时，让 Gradle 使用新版默认值。
+          XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL != 'http://120.26.47.4:9611' && vars.XIAOJI_HTTP_URL || '' }}
+          XIAOJI_SM4_KEY: ${{ secrets.XIAOJI_SM4_KEY }}
+          XIAOJI_DEBUGSETTINGS_PASSWORD: ${{ secrets.XIAOJI_DEBUG_SETTINGS_PASSWORD }}
+          # 留空沿用普通合成；超拟人填写已开通的 vcn，例如 x6_lingxiaoxuan_pro。
+          XIAOJI_VOICE_SMARTTTSVOICE: ${{ vars.XIAOJI_VOICE_SMARTTTSVOICE }}
+          # 讯飞 AIKit 密钥：仓库 Settings → Secrets and variables → Actions，Secrets 或 Variables 均可（优先 Secrets）；
+          # 未配置时 App 照常打包，语音功能不启用
+          XIAOJI_IFLYTEK_APPID: ${{ secrets.XIAOJI_IFLYTEK_APPID || vars.XIAOJI_IFLYTEK_APPID }}
+          XIAOJI_IFLYTEK_APIKEY: ${{ secrets.XIAOJI_IFLYTEK_APIKEY || vars.XIAOJI_IFLYTEK_APIKEY }}
+          XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
+          XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL != 'ws://120.26.47.4:9611/app-api/app/ws' && vars.XIAOJI_WS_URL || '' }}
+
+      # 4. 要求恰好一个 APK，原样复制到暂存目录，文件名追加 checkout 短 SHA / run ID / attempt
+      - name: Stage APK
+        id: stage_apk
+        run: >-
+          python3 .github/scripts/apk_provenance.py stage
+          --apk-dir "app/build/outputs/apk/prod"
+          --staging-dir "$RUNNER_TEMP/apk-staging"
+
+      # 5. AAB 与 APK 同名，并以此作为 GitHub 产物名
+      - name: Prepare Artifact Names
+        run: |
+          APK=$(ls "app/build/outputs/apk/prod/"*.apk | head -n 1)
+          BASE=$(basename "$APK" .apk)
+          BUNDLE_DIR="app/build/outputs/bundle/prod"
+          mv "$BUNDLE_DIR/"*.aab "$BUNDLE_DIR/${BASE}.aab"
+          echo "ARTIFACT_BASE=${BASE}" >> "$GITHUB_ENV"
+          ls -l "app/build/outputs/apk/prod/" "$BUNDLE_DIR/"
+
+      # 6. 直接上传单个原始 APK（不打 ZIP），artifact 名即暂存文件名
+      - name: Upload APK
+        id: upload_apk
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.stage_apk.outputs.apk_path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 3
+
+      # 7. 上传 Prod AAB (用于 Google Play 发布)
+      - name: Upload AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_BASE }}-aab
+          path: app/build/outputs/bundle/prod/*.aab
+          retention-days: 3
+
+      # 8. 生成构建溯源 build-info.json，并写入 Actions Summary
+      - name: Generate Build Provenance
+        id: provenance
+        env:
+          APK_PATH: ${{ steps.stage_apk.outputs.apk_path }}
+          APK_ARTIFACT_ID: ${{ steps.upload_apk.outputs.artifact-id }}
+          APK_ARTIFACT_URL: ${{ steps.upload_apk.outputs.artifact-url }}
+        run: |
+          python3 .github/scripts/apk_provenance.py build-info \
+            --apk "$APK_PATH" \
+            --artifact-id "$APK_ARTIFACT_ID" \
+            --artifact-url "$APK_ARTIFACT_URL" \
+            --output "$RUNNER_TEMP/build-info/build-info.json"
+
+      # 9. 单独上传溯源元数据（ZIP 包装），不与 APK 打包
+      - name: Upload Build Provenance
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.provenance.outputs.artifact_name }}
+          path: ${{ runner.temp }}/build-info/build-info.json
+          if-no-files-found: error
+          retention-days: 3

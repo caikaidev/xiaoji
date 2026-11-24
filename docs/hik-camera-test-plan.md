@@ -22,7 +22,7 @@
 
 ## 2. 发包前准备
 
-- 从成功的 Android Actions 下载完整 APK，记录 APK 文件名、版本号、构建时间、PR/commit SHA、run ID；不要只发 AAB。确认 `test assembleRelease bundleRelease` 完成。
+- 从成功的 Android Actions 下载完整 APK，记录 APK 文件名、版本号、构建时间、PR/commit SHA、run ID；不要只发 AAB。确认 `:foundation:test :app:testProdUnitTest :app:assembleProd :app:bundleProd` 完成。
 - 若设备已有版本，先验证覆盖安装；签名不匹配时记录原因，不要直接卸载丢失现场配置。
 - 记录车机完整型号/固件、Android 版本、HDS 版本、录像服务版本、物理镜头数量。先打开海康原厂预览，确认接线、供电和画面正常，然后退出原厂预览再测小集。
 - 完成小集权限引导。将首页 URL 留空使用本地 Mock，可直接测试 H5 摄像头按钮；也可从原生设置页进入摄像头预览。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CI 辅助脚本：暂存 release APK，并生成构建溯源信息 build-info.json。
+"""CI 辅助脚本：暂存 APK，并生成构建溯源信息 build-info.json。
 
 子命令：
   stage       在 APK 输出目录中要求恰好一个 *.apk，原样复制到暂存目录，
@@ -70,7 +70,7 @@ def cmd_stage(args: argparse.Namespace) -> None:
     apk_dir = Path(args.apk_dir)
     matches = sorted(p for p in apk_dir.glob("*.apk") if p.is_file())
     if len(matches) == 0:
-        fail(f"在 {apk_dir} 中没有找到 release APK")
+        fail(f"在 {apk_dir} 中没有找到 APK")
     if len(matches) > 1:
         names = ", ".join(p.name for p in matches)
         fail(f"在 {apk_dir} 中找到 {len(matches)} 个 APK（{names}），要求恰好一个")
@@ -206,7 +206,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    stage = sub.add_parser("stage", help="暂存唯一的 release APK")
+    stage = sub.add_parser("stage", help="暂存唯一的 APK")
     stage.add_argument("--apk-dir", required=True)
     stage.add_argument("--staging-dir", required=True)
     stage.set_defaults(func=cmd_stage)

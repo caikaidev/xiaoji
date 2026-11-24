@@ -17,4 +17,22 @@ class PendingApkInstallTest {
         state().clear()
         assertFalse(state().pending)
     }
+
+    @Test fun `同版本覆盖完成后不复用上次下载的 APK`() {
+        var saved = ""
+        fun state() = PendingApkInstall({ saved }, { saved = it })
+        state().downloaded()
+        assertTrue(state().canReuse(startedForInstalledAt = 100L, installedAt = 100L, apkModifiedAt = 200L))
+        assertFalse(state().canReuse(startedForInstalledAt = 100L, installedAt = 300L, apkModifiedAt = 200L))
+        assertFalse(state().pending)
+    }
+
+    @Test fun `旧下载记录仍可续装但已覆盖的 APK 会过期`() {
+        var saved = ""
+        val state = PendingApkInstall({ saved }, { saved = it })
+        state.downloaded()
+        assertTrue(state.canReuse(startedForInstalledAt = null, installedAt = 100L, apkModifiedAt = 200L))
+        assertFalse(state.canReuse(startedForInstalledAt = null, installedAt = 300L, apkModifiedAt = 200L))
+        assertFalse(state.pending)
+    }
 }

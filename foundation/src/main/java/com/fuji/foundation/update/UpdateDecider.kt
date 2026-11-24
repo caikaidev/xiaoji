@@ -11,13 +11,14 @@ object UpdateDecider {
         if (info.url.isNullOrBlank()) {
             return UpdateResult.Error("update.json 缺少 url")
         }
-        if (remote <= currentVersionCode) {
-            return UpdateResult.NoUpdate("already latest ($currentVersionCode >= $remote)")
+        if (remote < currentVersionCode) {
+            return UpdateResult.NoUpdate("already latest ($currentVersionCode > $remote)")
         }
         if (!isDeviceAllowed(info.deviceList, deviceId)) {
             return UpdateResult.NoUpdate("device '$deviceId' not in whitelist")
         }
-        val force = info.minSupport != null && currentVersionCode < info.minSupport
+        // 同版本覆盖无法提高版本号，因此只能作为可选更新。
+        val force = remote > currentVersionCode && info.minSupport != null && currentVersionCode < info.minSupport
         return UpdateResult.UpdateAvailable(info, force)
     }
 

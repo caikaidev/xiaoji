@@ -6,6 +6,15 @@ internal class PendingApkInstall(private val read: () -> String, private val wri
     fun downloaded() = write("ready")
     fun waitingForPermission() = write("permission")
     fun clear() = write("")
+
+    /** 设备完成覆盖安装后，之前的下载不再复用。旧记录用文件时间兼容。 */
+    fun canReuse(startedForInstalledAt: Long?, installedAt: Long, apkModifiedAt: Long): Boolean {
+        if (!pending) return false
+        val sameInstallation = startedForInstalledAt?.let { it == installedAt } ?: (apkModifiedAt > installedAt)
+        if (apkModifiedAt > 0L && sameInstallation) return true
+        clear()
+        return false
+    }
     fun resumeAfterPermission(allowed: Boolean): Boolean {
         if (read() != "permission" || !allowed) return false
         write("ready")

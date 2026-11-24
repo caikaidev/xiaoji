@@ -57,7 +57,7 @@ val debugSettingsPasswordHash = buildValue("xiaoji.debugSettings.password")
         MessageDigest.getInstance("SHA-256").digest(password.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
-    ?: "4e8d1be739f096dd01da69f7f161846ba09cd9cd9fd0465e49ab8de860210826"
+    ?: "4292415972bad06d14daa23061eeebf858f609f28f8538d5decb1247da15dbda"
 
 android {
     namespace = "com.fuji.xiaoji"

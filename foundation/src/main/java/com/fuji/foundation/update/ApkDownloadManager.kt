@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.fuji.foundation.R
 import timber.log.Timber
 import java.io.File
@@ -30,9 +31,9 @@ class ApkDownloadManager(context: Context) {
 
     /** 只在安装权限授权返回后自动续装；安装页取消后由用户点击重试。 */
     fun resumeAfterPermission(): Boolean {
-        if (!apkFile().exists()) { pendingInstall.clear(); return false }
+        val file = pendingApkFile() ?: return false
         if (!pendingInstall.resumeAfterPermission(context.packageManager.canRequestPackageInstalls())) return false
-        install()
+        install(file)
         return true
     }
 
@@ -67,13 +68,17 @@ class ApkDownloadManager(context: Context) {
 
     fun startDownload(url: String, title: String, description: String) {
         if (isDownloading()) return
-        if (pendingInstall.pending && apkFile().exists() && preferences.getString("apk_url", null) == url) {
-            install()
-            return
+        if (preferences.getString("apk_url", null) == url) {
+            pendingApkFile()?.let {
+                install(it)
+                return
+            }
         }
         try {
             pendingInstall.clear()
-            preferences.edit().putString("apk_url", url).apply()
+            preferences.edit().putString("apk_url", url)
+                .putLong(KEY_DOWNLOAD_STARTED_FOR, installedPackageInfo().lastUpdateTime)
+                .apply()
             apkFile().takeIf { it.exists() }?.delete()
             val request = DownloadManager.Request(Uri.parse(url))
                 .setTitle(title)
@@ -140,7 +145,7 @@ class ApkDownloadManager(context: Context) {
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
                     terminal = true
                     pendingInstall.downloaded()
-                    install()
+                    pendingApkFile()?.let(::install)
                 } else if (status == DownloadManager.STATUS_FAILED) {
                     terminal = true
                     val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
@@ -159,8 +164,18 @@ class ApkDownloadManager(context: Context) {
         }
     }
 
-    private fun install() {
+    private fun pendingApkFile(): File? {
+        if (!pendingInstall.pending) return null
         val file = apkFile()
+        val startedForInstalledAt = preferences.getLong(KEY_DOWNLOAD_STARTED_FOR, -1L).takeIf { it >= 0L }
+        return file.takeIf {
+            pendingInstall.canReuse(startedForInstalledAt, installedPackageInfo().lastUpdateTime, file.lastModified())
+        }
+    }
+
+    private fun installedPackageInfo() = context.packageManager.getPackageInfo(context.packageName, 0)
+
+    private fun install(file: File) {
         if (!file.exists()) {
             toast(context.getString(R.string.foundation_update_apk_not_found))
             return
@@ -174,11 +189,10 @@ class ApkDownloadManager(context: Context) {
                 toast("下载文件无效或包名不匹配，请重新下载")
                 return
             }
-            val current = context.packageManager.getPackageInfo(context.packageName, 0)
-            if (androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(archive) <=
-                androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(current)) {
+            if (PackageInfoCompat.getLongVersionCode(archive) <
+                PackageInfoCompat.getLongVersionCode(installedPackageInfo())) {
                 pendingInstall.clear()
-                toast("下载的版本不高于当前版本，请重新检查更新")
+                toast("下载的版本低于当前版本，请重新检查更新")
                 return
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -215,6 +229,7 @@ class ApkDownloadManager(context: Context) {
 
     private companion object {
         const val KEY_DOWNLOAD_ID = "apk_download_id"
+        const val KEY_DOWNLOAD_STARTED_FOR = "apk_download_started_for_install_time"
         const val APK_FILE_NAME = "app_update.apk"
         const val APK_MIME = "application/vnd.android.package-archive"
     }

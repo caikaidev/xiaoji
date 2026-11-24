@@ -17,7 +17,7 @@ import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.diagnostics.ServerLogUpload
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.R
-import com.fuji.xiaoji.camera.HikGearMonitor
+import com.fuji.xiaoji.camera.HikVehicleMonitor
 import com.fuji.xiaoji.phone.CellularCallDiagnostics
 import com.fuji.xiaoji.phone.CellularCallMonitor
 import com.fuji.xiaoji.phone.CellularCallSettings
@@ -52,7 +52,7 @@ class XiaojiService : KeepAliveService() {
     private var microphoneAllowed = false
     private var updateJob: kotlinx.coroutines.Job? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var gearMonitor: HikGearMonitor? = null
+    private var vehicleMonitor: HikVehicleMonitor? = null
     private var callMonitor: CellularCallMonitor? = null
     private lateinit var announcer: IncomingCallAnnouncer
     private lateinit var recognizer: IncomingCallRecognizer
@@ -140,7 +140,7 @@ class XiaojiService : KeepAliveService() {
         recoveryPrompt.onServiceStarted(source, micAllowed)
         ServerWebSocket.start(this)
         logUpload.start()
-        if (gearMonitor == null) gearMonitor = HikGearMonitor.start(application)
+        if (vehicleMonitor == null) vehicleMonitor = HikVehicleMonitor.start(application)
         if (updateJob?.isActive != true) updateJob = scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(10 * 60 * 1000L)
@@ -159,8 +159,8 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onKeepAliveStop() {
-        gearMonitor?.stop()
-        gearMonitor = null
+        vehicleMonitor?.stop()
+        vehicleMonitor = null
         businessStarted = false
         callGeneration++
         callState = TelephonyManager.CALL_STATE_IDLE
@@ -178,8 +178,8 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onDestroy() {
-        gearMonitor?.stop()
-        gearMonitor = null
+        vehicleMonitor?.stop()
+        vehicleMonitor = null
         businessStarted = false
         callGeneration++
         callState = TelephonyManager.CALL_STATE_IDLE

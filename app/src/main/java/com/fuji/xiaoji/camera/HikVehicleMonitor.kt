@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import com.hikauto.sdk.record.bean.BSDAlarmResponse
 import com.hikauto.sdk.record.manager.HikRecordEngineeringTruckManager
 import com.hikauto.sdk.record.manager.HikRecordNotificationManager
 import com.hikauto.sdk.record.observer.HikRecordEngineeringTruckObserver
@@ -19,7 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 随常驻服务订阅本机录像服务。所有页面操作及查询版本判定均在主线程执行。 */
-internal class HikGearMonitor private constructor(private val app: Application) {
+internal class HikVehicleMonitor private constructor(private val app: Application) {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var active = true
@@ -33,6 +34,21 @@ internal class HikGearMonitor private constructor(private val app: Application) 
                 if (active) {
                     revision++
                     applyGear(signal)
+                }
+            }
+        }
+
+        override fun onBSDAlarm(alarm: BSDAlarmResponse?) {
+            if (alarm == null) return
+            val channel = alarm.chanNo
+            val detail = alarm.detailType
+            val target = BsdAlarmPreview.target(channel, detail, alarm.picName, alarm.videoName) ?: return
+            main.post {
+                if (active) {
+                    revision++ // 已发出的档位查询不可覆盖刚到的报警。
+                    val source = "BSD 报警 chanNo=$channel detailType=$detail"
+                    HikLog.i("$source → $target")
+                    openPreview(target, source)
                 }
             }
         }
@@ -69,22 +85,29 @@ internal class HikGearMonitor private constructor(private val app: Application) 
     }
 
     private fun applyGear(signal: GearSignal) {
-        pendingOpen?.cancel()
-        val controller = CameraPreviewController
-        val state = controller.state.value
         val position = signal.position
         if (position == null) {
+            pendingOpen?.cancel()
+            val controller = CameraPreviewController
+            val state = controller.state.value
             if (state.phase == "opening" || state.phase == "open") {
                 HikLog.i("海康前进或退出档位，关闭监控")
                 controller.close()
             }
             return
         }
-        val mode = CameraPositionMapping.resolve(app, position)
+        openPreview(position, "海康档位 $position")
+    }
+
+    private fun openPreview(target: String, source: String) {
+        pendingOpen?.cancel()
+        val controller = CameraPreviewController
+        val state = controller.state.value
+        val mode = CameraPositionMapping.resolve(app, target)
         if (mode == null) {
             controller.close()
-            val message = "请标定${CameraPositionMapping.positions[position]}摄像头"
-            HikLog.w("海康档位 $position，$message")
+            val message = "请标定${CameraPositionMapping.positions[target] ?: target}摄像头"
+            HikLog.w("$source，$message")
             Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
             return
         }
@@ -92,12 +115,12 @@ internal class HikGearMonitor private constructor(private val app: Application) 
             (state.phase == "opening" || (state.phase == "open" && state.visible))) return
 
         pendingOpen = scope.launch {
-            // 快速回正再转向时等旧页退出，后续档位可取消正在等待的请求。
+            // 快速回正再转向时等旧页退出，后续档位或报警可替换正在等待的请求。
             controller.state.first { it.phase != "closing" }
             runCatching {
-                HikLog.i("海康档位打开 $position → ${mode.name}")
-                controller.open(app, mode, "海康档位 $position", fullscreen = true)
-            }.onFailure { HikLog.e("档位 $position 打开监控失败", it) }
+                HikLog.i("$source 打开 ${mode.name}")
+                controller.open(app, mode, source, fullscreen = true)
+            }.onFailure { HikLog.e("$source 打开监控失败", it) }
         }
     }
 
@@ -105,29 +128,29 @@ internal class HikGearMonitor private constructor(private val app: Application) 
         active = false
         scope.cancel()
         runCatching { HikRecordNotificationManager.getInstance().detachRecordNotificationObserver(listener) }
-            .onFailure { HikLog.w("注销海康档位监听失败", it) }
+            .onFailure { HikLog.w("注销海康档位和 BSD 报警监听失败", it) }
     }
 
     companion object {
-        fun start(app: Application): HikGearMonitor? {
+        fun start(app: Application): HikVehicleMonitor? {
             return try {
                 app.packageManager.getPackageInfo(HikCameraInventory.RECORD_PACKAGE, 0)
                 HikRecordNotificationManager.init(app)
                 HikRecordEngineeringTruckManager.init(app)
-                val monitor = HikGearMonitor(app)
+                val monitor = HikVehicleMonitor(app)
                 if (HikRecordNotificationManager.getInstance().attachRecordNotificationObserver(monitor.listener)) {
-                    HikLog.i("已注册海康档位监听")
+                    HikLog.i("已注册海康档位和 BSD 报警监听")
                     monitor.queryGear()
                     monitor
                 } else {
                     monitor.stop()
-                    HikLog.w("海康档位监听未注册")
+                    HikLog.w("海康档位和 BSD 报警监听未注册")
                     null
                 }
             } catch (_: PackageManager.NameNotFoundException) {
                 null
             } catch (e: Exception) {
-                HikLog.w("海康档位监听启动失败", e)
+                HikLog.w("海康档位和 BSD 报警监听启动失败", e)
                 null
             } catch (e: LinkageError) {
                 HikLog.w("海康档位 SDK 不兼容", e)

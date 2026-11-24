@@ -40,6 +40,9 @@ class HikCameraActivity : PermissionGuardActivity() {
     private var foreground = false
     private var activeSurface: Surface? = null
     private var modeStartFrames = 0L
+    private var streamId = "-"
+    private var frameWaitStart = 0L
+    private var waitReported = false
     private var inventoryReport = "尚未检测；实际摄像头数量未知。"
     private var inventoryRunning = false
 
@@ -62,7 +65,11 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (permissionGateBlocked) return
+        if (permissionGateBlocked) {
+            val token = intent.getLongExtra(CameraPreviewController.EXTRA_TOKEN, -1)
+            CameraPreviewController.pageLog(token, "page_blocked", "reason=permission_gate")
+            return
+        }
         commandToken = intent.getLongExtra(CameraPreviewController.EXTRA_TOKEN, -1)
         val requestedMode = CameraPreviewController.attach(this, commandToken)
         if (requestedMode == null) { finish(); return }
@@ -94,10 +101,17 @@ class HikCameraActivity : PermissionGuardActivity() {
         activeSurface = target
         modeStartFrames = cameraView.shownCount
         if (target == null) {
+            pageLog("surface_detached", "foreground=$foreground frames=${cameraView.shownCount}")
+            cameraView.onNextTextureFrame = null
             Camera2Source.stop()
+            streamId = "-"
         } else {
             Camera2Source.resetStats()
-            Camera2Source.start(this, Camera2Source.OVERVIEW_ID, 1280, 720, target)
+            val capture = CameraTrace()
+            streamId = capture.id
+            pageLog("surface_attached", "view=${cameraView.width}x${cameraView.height}")
+            Camera2Source.start(this, Camera2Source.OVERVIEW_ID, 1280, 720, target, capture)
+            observeNextFrame()
         }
         updateStatus()
     }
@@ -138,6 +152,7 @@ class HikCameraActivity : PermissionGuardActivity() {
             super.onDestroy()
             return
         }
+        cameraView.onNextTextureFrame = null
         cameraView.previewSurfaceChanged = null
         cameraView.release()
         CameraPreviewController.detach(this, commandToken)
@@ -236,6 +251,8 @@ class HikCameraActivity : PermissionGuardActivity() {
         modeStartFrames = cameraView.shownCount
         cameraView.mode = mode
         CameraPreviewController.selected(this, mode)
+        pageLog("mode_applied", "column=${mode.column} row=${mode.row} baseline=$modeStartFrames")
+        observeNextFrame()
         modeButtons.forEach { (m, button) ->
             button.alpha = if (m == mode) 1f else 0.55f
         }
@@ -306,11 +323,29 @@ class HikCameraActivity : PermissionGuardActivity() {
         appendLine("摄像头检测（手动查询快照）：\n$inventoryReport")
     }
 
+    private fun pageLog(stage: String, details: String) {
+        CameraPreviewController.pageLog(commandToken, stage, "mode=${cameraView.mode} streamId=$streamId $details")
+    }
+
+    private fun observeNextFrame() {
+        frameWaitStart = SystemClock.elapsedRealtime()
+        waitReported = false
+        if (activeSurface == null) return
+        cameraView.onNextTextureFrame = {
+            pageLog("first_frame", "frames=${cameraView.shownCount} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart}")
+        }
+    }
+
     private fun updateStatus() {
         val streaming = activeSurface != null && Camera2Source.streaming
         val ready = streaming && cameraView.shownCount > modeStartFrames &&
             SystemClock.elapsedRealtime() - cameraView.lastShownAt < 5_000
         val error = Camera2Source.lastError.takeIf { activeSurface != null && it != "-" }
+        if (foreground && !waitReported && !ready && SystemClock.elapsedRealtime() - frameWaitStart >= 5_000) {
+            waitReported = true
+            pageLog("frame_wait", "surface=${activeSurface != null} streaming=$streaming frames=${cameraView.shownCount} " +
+                "baseline=$modeStartFrames error=${error ?: "-"}")
+        }
         CameraPreviewController.previewStatus(this, ready, error)
         status.text = when {
             error != null -> error

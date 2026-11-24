@@ -126,6 +126,8 @@ class HikCameraView @JvmOverloads constructor(
         evidence.captureFrame(currentFrame, mode, "$id-callback")
     }
 
+    /** 只在请求观察的下一次纹理更新时回调一次。 */
+    internal var onNextTextureFrame: (() -> Unit)? = null
     var shownCount = 0L
         private set
     var lastShownAt = 0L
@@ -166,6 +168,10 @@ class HikCameraView @JvmOverloads constructor(
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                 shownCount++
                 lastShownAt = android.os.SystemClock.elapsedRealtime()
+                onNextTextureFrame?.let { callback ->
+                    onNextTextureFrame = null
+                    callback()
+                }
             }
         }
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {

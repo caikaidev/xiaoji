@@ -114,6 +114,11 @@ object Camera2Source {
      * 在同一相机线程串行关闭旧会话并启动新会话。迟到的旧回调只能关闭自己的设备。
      */
     fun start(context: Context, id: String, width: Int, height: Int, direct: Surface? = null) {
+        start(context, id, width, height, direct, CameraTrace())
+    }
+
+    internal fun start(context: Context, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace) {
+        capture.log("camera_start", "cameraId=$id size=${width}x$height direct=${direct != null}")
         ensureThread()
         val token = generation.incrementAndGet()
         streaming = false
@@ -123,14 +128,14 @@ object Camera2Source {
             closeInternal(true)
             if (token == generation.get()) {
                 resetStats()
-                open(app, token, id, width, height, direct)
-            }
+                open(app, token, id, width, height, direct, capture)
+            } else capture.log("camera_cancelled", "generation=$token")
         }
     }
 
-    private fun open(context: Context, token: Long, id: String, width: Int, height: Int, direct: Surface?): String {
+    private fun open(context: Context, token: Long, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace): String {
         val manager = runCatching { manager(context) }.getOrElse {
-            fail("CameraManager 不可用: ${it.message}")
+            fail(capture, "CameraManager 不可用: ${it.message}")
             return lastError
         }
         var list: List<String> = emptyList()
@@ -142,15 +147,15 @@ object Camera2Source {
             }
             val cause = result.exceptionOrNull()
             if (attempt == 2) {
-                return fail("读取相机列表失败: ${cause?.javaClass?.simpleName} ${cause?.message}")
+                return fail(capture, "读取相机列表失败: ${cause?.javaClass?.simpleName} ${cause?.message}")
             }
             runCatching { Thread.sleep(300) }
         }
-        if (id !in list) return fail("设备 $id 不在 Camera2 列表里（当前 ${list.size} 个: ${list.joinToString()}）")
-        val h = handler ?: return fail("相机线程启动失败")
+        if (id !in list) return fail(capture, "设备 $id 不在 Camera2 列表里（当前 ${list.size} 个: ${list.joinToString()}）")
+        val h = handler ?: return fail(capture, "相机线程启动失败")
 
         // 有可用 Surface 时走直显（零拷贝，最稳）；否则退回 ImageReader 取帧转 Bitmap
-        if (direct != null && !direct.isValid) return fail("预览 Surface 已销毁")
+        if (direct != null && !direct.isValid) return fail(capture, "预览 Surface 已销毁")
         if (direct == null) {
             var rdr: ImageReader? = null
             for (format in FORMAT_CANDIDATES) {
@@ -160,7 +165,7 @@ object Camera2Source {
                     break
                 }
             }
-            val target = rdr ?: return fail("ImageReader 创建失败（$width x $height 三种格式都不支持）")
+            val target = rdr ?: return fail(capture, "ImageReader 创建失败（$width x $height 三种格式都不支持）")
             reader = target
             target.setOnImageAvailableListener({ r -> onImageAvailable(r) }, h)
         }
@@ -168,18 +173,19 @@ object Camera2Source {
         val stateCallback = object : CameraDevice.StateCallback() {
             override fun onOpened(camera: CameraDevice) {
                 if (generation.get() != token) { camera.close(); return }
+                capture.log("device_opened", "cameraId=$id generation=$token")
                 device = camera
                 openedId = id
-                runCatching { openSession(camera, token, id, width, height, direct) }
+                runCatching { openSession(camera, token, id, width, height, direct, capture) }
                     .onFailure {
-                        fail("建立会话失败: ${it.message}")
+                        fail(capture, "建立会话失败: ${it.message}")
                         runCatching { camera.close() }
                     }
             }
 
             override fun onDisconnected(camera: CameraDevice) {
                 if (generation.get() != token) { camera.close(); return }
-                fail("相机被其它进程抢占（id=$id）")
+                fail(capture, "相机被其它进程抢占（id=$id）")
                 runCatching { camera.close() }
                 device = null
             }
@@ -194,21 +200,22 @@ object Camera2Source {
                     CameraDevice.StateCallback.ERROR_CAMERA_SERVICE -> "服务错误"
                     else -> "未知"
                 }
-                fail("相机打开失败 id=$id error=$error（$reason）")
+                fail(capture, "相机打开失败 id=$id error=$error（$reason）")
                 runCatching { camera.close() }
                 device = null
             }
         }
         return try {
+            capture.log("device_request", "cameraId=$id generation=$token")
             manager.openCamera(id, stateCallback, h)
             mode = "打开请求已发出 id=$id ${if (direct != null) "直显" else "fmt=${formatName(requestedFormat)}"}"
             ""
         } catch (t: Throwable) {
-            fail("openCamera 抛出异常: ${t.javaClass.simpleName} ${t.message}")
+            fail(capture, "openCamera 抛出异常: ${t.javaClass.simpleName} ${t.message}")
         }
     }
 
-    private fun openSession(camera: CameraDevice, token: Long, id: String, width: Int, height: Int, direct: Surface?) {
+    private fun openSession(camera: CameraDevice, token: Long, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace) {
         val targets = ArrayList<Surface>(2)
         val directOk = direct != null && direct.isValid
         if (direct != null && direct.isValid) {
@@ -216,7 +223,7 @@ object Camera2Source {
         } else {
             val surface = reader?.surface
             if (surface == null) {
-                fail("ImageReader surface 为空")
+                fail(capture, "ImageReader surface 为空")
                 return
             }
             targets.add(surface)
@@ -229,19 +236,21 @@ object Camera2Source {
         camera.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {
                 if (generation.get() != token || device !== camera) { s.close(); return }
+                capture.log("session_configured", "cameraId=$id generation=$token")
                 session = s
                 runCatching { s.setRepeatingRequest(request.build(), null, handler) }
                     .onSuccess {
+                        capture.log("stream_started", "cameraId=$id generation=$token")
                         streaming = true
                         val how = if (directOk) "直显" else "fmt=${formatName(requestedFormat)}"
                         mode = "推流中 id=$id ${width}x$height $how"
                     }
-                    .onFailure { fail("setRepeatingRequest 失败: ${it.message}") }
+                    .onFailure { fail(capture, "setRepeatingRequest 失败: ${it.message}") }
             }
 
             override fun onConfigureFailed(s: CameraCaptureSession) {
                 if (generation.get() != token || device !== camera) { s.close(); return }
-                fail("会话配置失败 id=$id")
+                fail(capture, "会话配置失败 id=$id")
             }
         }, handler)
     }
@@ -346,6 +355,11 @@ object Camera2Source {
         PixelFormat.RGBA_8888 -> "RGBA_8888"
         ImageFormat.YUV_420_888 -> "YUV_420_888"
         else -> format.toString()
+    }
+
+    private fun fail(capture: CameraTrace, reason: String): String {
+        capture.log("camera_error", "reason=$reason")
+        return fail(reason)
     }
 
     private fun fail(reason: String): String {

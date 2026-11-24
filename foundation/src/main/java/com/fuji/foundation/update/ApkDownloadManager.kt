@@ -26,10 +26,10 @@ import java.io.File
 class ApkDownloadManager(context: Context) {
 
     private val context = context.applicationContext
-    private val preferences = this.context.getSharedPreferences("foundation_update", Context.MODE_PRIVATE)
+    private val preferences = this.context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val pendingInstall = PendingApkInstall(
-        { preferences.getString("pending_install", "").orEmpty() },
-        { preferences.edit().putString("pending_install", it).apply() },
+        { preferences.getString(KEY_PENDING_INSTALL, "").orEmpty() },
+        { preferences.edit().putString(KEY_PENDING_INSTALL, it).apply() },
     )
 
     /** 只在安装权限授权返回后自动续装；手动重试会重新下载。 */
@@ -199,6 +199,7 @@ class ApkDownloadManager(context: Context) {
             if (terminal) {
                 tracker.finished(completedId)
                 unregisterReceiver()
+                cleanupPreviousInstallation(context)
             }
         }
     }
@@ -261,10 +262,37 @@ class ApkDownloadManager(context: Context) {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
-    private companion object {
-        const val KEY_DOWNLOAD_ID = "apk_download_id"
-        const val KEY_DOWNLOAD_STARTED_FOR = "apk_download_started_for_install_time"
-        const val APK_FILE_NAME = "app_update.apk"
-        const val APK_MIME = "application/vnd.android.package-archive"
+    companion object {
+        private const val PREFS_NAME = "foundation_update"
+        private const val KEY_PENDING_INSTALL = "pending_install"
+        private const val KEY_DOWNLOAD_ID = "apk_download_id"
+        private const val KEY_DOWNLOAD_STARTED_FOR = "apk_download_started_for_install_time"
+        private const val APK_FILE_NAME = "app_update.apk"
+        private const val APK_MIME = "application/vnd.android.package-archive"
+
+        /** 安装成功切换进程后清理上一轮安装包；下载任务仍在跟踪时由任务结束后清理。 */
+        fun cleanupPreviousInstallation(context: Context) {
+            val app = context.applicationContext
+            try {
+                val preferences = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                if (preferences.getLong(KEY_DOWNLOAD_ID, -1L) >= 0L) return
+                val directory = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
+                val file = File(directory, APK_FILE_NAME)
+                val modifiedAt = file.lastModified()
+                if (modifiedAt <= 0L) return
+
+                val installedAt = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
+                val startedFor = preferences.getLong(KEY_DOWNLOAD_STARTED_FOR, -1L).takeIf { it >= 0L }
+                if (!belongsToPreviousInstallation(startedFor, installedAt, modifiedAt)) return
+                if (file.delete()) {
+                    preferences.edit().remove(KEY_PENDING_INSTALL).remove(KEY_DOWNLOAD_STARTED_FOR).apply()
+                    Timber.i("已清理上次安装下载的 APK")
+                } else {
+                    Timber.w("清理上次安装包失败，将在下次启动时重试")
+                }
+            } catch (e: Exception) {
+                Timber.w(e, "清理上次安装包失败")
+            }
+        }
     }
 }

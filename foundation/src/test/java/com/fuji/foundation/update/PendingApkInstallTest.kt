@@ -27,6 +27,13 @@ class PendingApkInstallTest {
         assertFalse(state().pending)
     }
 
+    @Test fun `安装时间变化才清理这次下载的 APK`() {
+        assertFalse(belongsToPreviousInstallation(100L, 100L, 200L))
+        assertTrue(belongsToPreviousInstallation(100L, 300L, 200L))
+        assertFalse(belongsToPreviousInstallation(null, 100L, 200L))
+        assertTrue(belongsToPreviousInstallation(null, 300L, 200L))
+    }
+
     @Test fun `旧下载记录仍可续装但已覆盖的 APK 会过期`() {
         var saved = ""
         val state = PendingApkInstall({ saved }, { saved = it })

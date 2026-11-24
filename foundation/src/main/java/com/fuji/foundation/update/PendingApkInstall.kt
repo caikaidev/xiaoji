@@ -10,8 +10,9 @@ internal class PendingApkInstall(private val read: () -> String, private val wri
     /** 设备完成覆盖安装后，之前的下载不再复用。旧记录用文件时间兼容。 */
     fun canReuse(startedForInstalledAt: Long?, installedAt: Long, apkModifiedAt: Long): Boolean {
         if (!pending) return false
-        val sameInstallation = startedForInstalledAt?.let { it == installedAt } ?: (apkModifiedAt > installedAt)
-        if (apkModifiedAt > 0L && sameInstallation) return true
+        if (apkModifiedAt > 0L && !belongsToPreviousInstallation(startedForInstalledAt, installedAt, apkModifiedAt)) {
+            return true
+        }
         clear()
         return false
     }
@@ -21,3 +22,10 @@ internal class PendingApkInstall(private val read: () -> String, private val wri
         return true
     }
 }
+
+/** 安装时间变化也涵盖相同版本号的重新安装。旧记录按文件与安装时间判定。 */
+internal fun belongsToPreviousInstallation(
+    startedForInstalledAt: Long?,
+    installedAt: Long,
+    apkModifiedAt: Long,
+): Boolean = startedForInstalledAt?.let { it != installedAt } ?: (apkModifiedAt in 1L..installedAt)

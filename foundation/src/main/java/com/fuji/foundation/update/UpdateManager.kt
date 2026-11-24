@@ -203,12 +203,14 @@ object UpdateManager {
                             dialog.dismiss()
                             return@repeatOnLifecycle
                         }
-                        val position = progress.position
-                        progressBar.setProgressCompat(position, true)
-                        statusText.text = activity.getString(
-                            R.string.foundation_update_progress_percent,
-                            position / (ApkDownloadProgress.SCALE / 100),
-                        )
+                        if (progress.bytes >= 0L) {
+                            val position = progress.position
+                            progressBar.setProgressCompat(position, true)
+                            statusText.text = activity.getString(
+                                R.string.foundation_update_progress_percent,
+                                position / (ApkDownloadProgress.SCALE / 100),
+                            )
+                        }
                         delay(350L)
                     }
                 }

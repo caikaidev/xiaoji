@@ -229,12 +229,6 @@ class ApkDownloadManager(context: Context) {
                 toast("下载文件无效或包名不匹配，请重新下载")
                 return
             }
-            if (PackageInfoCompat.getLongVersionCode(archive) <
-                PackageInfoCompat.getLongVersionCode(installedPackageInfo())) {
-                pendingInstall.clear()
-                toast("下载的版本低于当前版本，请重新检查更新")
-                return
-            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 !context.packageManager.canRequestPackageInstalls()
             ) {
@@ -251,7 +245,8 @@ class ApkDownloadManager(context: Context) {
             val intent = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, APK_MIME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            Timber.i("Installing APK: %s", file.absolutePath)
+            Timber.i("Installing APK: %s, apkVersionCode=%d",
+                file.absolutePath, PackageInfoCompat.getLongVersionCode(archive))
             context.startActivity(intent)
         } catch (e: Exception) {
             Timber.e(e, "Failed to install APK")

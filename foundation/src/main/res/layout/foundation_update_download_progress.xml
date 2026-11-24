@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -9,14 +10,13 @@
     android:paddingBottom="4dp"
     android:visibility="gone">
 
-    <ProgressBar
+    <com.google.android.material.progressindicator.LinearProgressIndicator
         android:id="@+id/foundation_update_progress_bar"
-        style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="6dp"
-        android:indeterminateTint="?attr/colorPrimary"
-        android:maxHeight="6dp"
-        android:progressTint="?attr/colorPrimary" />
+        android:layout_height="wrap_content"
+        app:indicatorColor="?attr/colorPrimary"
+        app:trackCornerRadius="4dp"
+        app:trackThickness="8dp" />
 
     <TextView
         android:id="@+id/foundation_update_progress_status"

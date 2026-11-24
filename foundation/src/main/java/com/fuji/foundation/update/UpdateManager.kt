@@ -3,7 +3,6 @@ package com.fuji.foundation.update
 import android.content.Context
 import android.view.View
 import android.widget.EditText
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -15,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.R
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -148,7 +148,7 @@ object UpdateManager {
         val alert = UpdateAlertPlayer(activity.applicationContext, config.alertSoundRes)
         if (!manager.hasTrackedDownload) alert.start()
         val content = activity.layoutInflater.inflate(R.layout.foundation_update_download_progress, null)
-        val progressBar = content.findViewById<ProgressBar>(R.id.foundation_update_progress_bar)
+        val progressBar = content.findViewById<LinearProgressIndicator>(R.id.foundation_update_progress_bar)
         val statusText = content.findViewById<TextView>(R.id.foundation_update_progress_status)
         progressBar.max = ApkDownloadProgress.SCALE
         var progressJob: Job? = null
@@ -192,8 +192,8 @@ object UpdateManager {
             content.visibility = View.VISIBLE
             positive.visibility = View.GONE
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.visibility = View.GONE
-            progressBar.isIndeterminate = true
-            statusText.setText(R.string.foundation_update_downloading)
+            progressBar.setProgressCompat(0, false)
+            statusText.text = activity.getString(R.string.foundation_update_progress_percent, 0)
             progressJob = activity.lifecycleScope.launch {
                 activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (isActive) {
@@ -204,16 +204,11 @@ object UpdateManager {
                             return@repeatOnLifecycle
                         }
                         val position = progress.position
-                        progressBar.isIndeterminate = position == null
-                        if (position == null) {
-                            statusText.setText(R.string.foundation_update_downloading)
-                        } else {
-                            progressBar.setProgress(position, true)
-                            statusText.text = activity.getString(
-                                R.string.foundation_update_progress_percent,
-                                position / (ApkDownloadProgress.SCALE / 100),
-                            )
-                        }
+                        progressBar.setProgressCompat(position, true)
+                        statusText.text = activity.getString(
+                            R.string.foundation_update_progress_percent,
+                            position / (ApkDownloadProgress.SCALE / 100),
+                        )
                         delay(350L)
                     }
                 }

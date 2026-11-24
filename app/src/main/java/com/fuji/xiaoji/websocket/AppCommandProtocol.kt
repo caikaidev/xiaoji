@@ -1,5 +1,7 @@
 package com.fuji.xiaoji.websocket
 
+import com.fuji.xiaoji.camera.CameraMode
+import com.fuji.xiaoji.camera.CameraPositionMapping
 import org.json.JSONObject
 import java.net.URI
 import java.security.MessageDigest
@@ -39,7 +41,7 @@ internal object AppCommandProtocol {
                 operation = field("operateType", 8)
                 require(operation in setOf("open", "close")) { "摄像头操作无效" }
                 if (operation == "close") "all" else field("camera", 16).also {
-                    require(it in setOf("all", "left", "right", "behind", "ch1", "ch2", "ch3", "ch4")) { "摄像头方位无效" }
+                    require(it in CameraPositionMapping.positions || CameraMode.fromWire(it) != null) { "摄像头方位无效" }
                 }
             }
             "open_app" -> field("package", 200).also {

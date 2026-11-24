@@ -25,7 +25,16 @@ object CameraPreviewController {
         val launch = session.open(mode)
         commandSource = source
         publish()
-        if (!launch) { activity.get()?.applyRequestedMode(mode); return }
+        if (!launch) {
+            val owner = activity.get() ?: return
+            owner.applyRequestedMode(mode)
+            if (!session.state.visible) {
+                context.startActivity(Intent(context, HikCameraActivity::class.java)
+                    .putExtra(EXTRA_TOKEN, session.token)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+            return
+        }
         val token = session.token
         try {
             context.startActivity(Intent(context, HikCameraActivity::class.java)
@@ -58,6 +67,12 @@ object CameraPreviewController {
     fun update(owner: HikCameraActivity, visible: Boolean? = null, frameReady: Boolean? = null, error: String? = null) {
         if (activity.get() !== owner) return
         session.update(session.token, visible ?: session.state.visible, frameReady ?: session.state.frameReady, error ?: session.state.error)
+        publish()
+    }
+
+    fun previewStatus(owner: HikCameraActivity, ready: Boolean, error: String?) {
+        if (activity.get() !== owner) return
+        session.update(session.token, frameReady = ready, error = error)
         publish()
     }
 

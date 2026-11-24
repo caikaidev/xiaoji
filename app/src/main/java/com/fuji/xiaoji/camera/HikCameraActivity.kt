@@ -1,9 +1,9 @@
 package com.fuji.xiaoji.camera
 
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
@@ -37,17 +37,9 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private var ownsCamera = false
     private var commandToken = 0L
-    private var supported = false
-    private var startedAt = 0L
-    private var noFrameWarned = 0
+    private var foreground = false
+    private var activeSurface: Surface? = null
     private var modeStartFrames = 0L
-    private var lastSampleAt = 0L
-    private var lastHealth = ""
-    private var lastStatsAt = 0L
-    private var lastStatsCallbacks = 0L
-    private var lastStatsDelivered = 0L
-    private var callbackFps = 0f
-    private var displayFps = 0f
     private var inventoryReport = "尚未检测；实际摄像头数量未知。"
     private var inventoryRunning = false
 
@@ -89,31 +81,44 @@ class HikCameraActivity : PermissionGuardActivity() {
 
         HikLog.i("===== 打开海康摄像头页面 v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) =====")
         HikCameraSource.environment(this).lines().forEach { HikLog.i(it) }
+        Camera2Source.ids(this).let { HikLog.i("Camera2 设备: ${it.joinToString()}") }
 
-        HikCameraSource.sink = cameraView
-        supported = HikCameraSource.start(this)
-        startedAt = SystemClock.elapsedRealtime()
-        if (!supported) {
-            Toast.makeText(this, "当前设备不支持海康摄像头（需要 Android 11+ 的海康车载终端）", Toast.LENGTH_LONG).show()
-        }
+        cameraView.enableTexturePreview(true)
+        cameraView.previewSurfaceChanged = ::syncSurface
         selectMode(requestedMode)
-        if (!supported) CameraPreviewController.update(this, error = "UNSUPPORTED_DEVICE")
+    }
+
+    private fun syncSurface() {
+        val target = cameraView.previewSurface?.takeIf { foreground && it.isValid }
+        if (target === activeSurface) return
+        activeSurface = target
+        modeStartFrames = cameraView.shownCount
+        if (target == null) {
+            Camera2Source.stop()
+        } else {
+            Camera2Source.resetStats()
+            Camera2Source.start(this, Camera2Source.OVERVIEW_ID, 1280, 720, target)
+        }
+        updateStatus()
     }
 
     override fun onStart() {
         super.onStart()
         if (!ownsCamera) return
-        HikLog.i("业务预览 onStart")
+        foreground = true
         if (!BuildConfig.PRODUCTION) HikLog.addListener(logListener)
+        syncSurface()
         status.post(ticker)
     }
 
     override fun onStop() {
+        if (ownsCamera) {
+            foreground = false
+            status.removeCallbacks(ticker)
+            HikLog.removeListener(logListener)
+            syncSurface()
+        }
         super.onStop()
-        if (!ownsCamera) return
-        HikLog.i("业务预览 onStop | UI更新=${cameraView.shownCount}")
-        if (!BuildConfig.PRODUCTION) HikLog.removeListener(logListener)
-        status.removeCallbacks(ticker)
     }
 
     override fun onResume() {
@@ -133,42 +138,66 @@ class HikCameraActivity : PermissionGuardActivity() {
             super.onDestroy()
             return
         }
-        HikLog.i("关闭海康摄像头页面: ${HikCameraSource.statsLine()}")
-        if (HikCameraSource.sink === cameraView) HikCameraSource.sink = null
-        HikCameraSource.stop()
+        cameraView.previewSurfaceChanged = null
         cameraView.release()
         CameraPreviewController.detach(this, commandToken)
         super.onDestroy()
     }
 
     private fun setupControls(container: LinearLayout) {
-        CameraCommandProbe.active?.let { probe ->
-            addButton(container, "模拟指令") {
-                val actions = CameraCommandProbe.actions
-                MaterialAlertDialogBuilder(this).setTitle("模拟 operate_camera")
-                    .setItems(actions.map { it.label }.toTypedArray()) { _, index -> probe.submit(actions[index]) }
-                    .show()
-            }
-            lateinit var layer: MaterialButton
-            layer = addButton(container, "看底层直显") {
-                cameraView.inspectSurface(!cameraView.inspectingSurface)
-                layer.text = if (cameraView.inspectingSurface) "返回业务画面" else "看底层直显"
-            }
-            addButton(container, "保存当前画面") {
-                cameraView.captureObservation(probe.evidence)
-                HikLog.i("[${CameraPreviewController.commandSource}] 保存图像 模式=${cameraView.mode} UI更新=${cameraView.shownCount}")
-            }
-        }
         CameraMode.entries.forEach { mode ->
             modeButtons[mode] = addButton(container, mode.label) { selectMode(mode) }
         }
-        addButton(container, "重连") { HikCameraSource.reconnect() }
         if (!BuildConfig.PRODUCTION) {
-            addButton(container, "摄像头检测") { inspectCameras() }
-            addButton(container, "日志") { toggleLog() }
-            addButton(container, "导出") { export() }
+            addButton(container, "⋯") { showDebugMenu() }
         }
-        addButton(container, "退出") { finish() }
+    }
+
+    /** 调试入口收进一个菜单，底部保持 总览 / 摄像头1~4 五个按钮。 */
+    private fun showDebugMenu() {
+        // 注意：不要枚举 0~5 号相机。这台车机上未接入的通道会让 v4l2 STREAMON 死循环并拖垮 cameraserver，
+        // 只能使用 100 号（车机自带预览也用这一路）。
+        val probe = CameraCommandProbe.active
+        val items = mutableListOf("重连", "Camera2 通道检测", "摄像头通道检测", "日志面板", "导出日志")
+        if (probe != null) items.addAll(listOf("模拟指令", "保存当前画面"))
+        MaterialAlertDialogBuilder(this)
+            .setTitle("调试")
+            .setItems(items.toTypedArray()) { _, index ->
+                when (index) {
+                    0 -> reconnect()
+                    1 -> showCamera2Report()
+                    2 -> inspectCameras()
+                    3 -> toggleLog()
+                    4 -> export()
+                    5 -> MaterialAlertDialogBuilder(this).setTitle("模拟 operate_camera")
+                        .setItems(CameraCommandProbe.actions.map { it.label }.toTypedArray()) { _, i ->
+                            probe?.submit(CameraCommandProbe.actions[i])
+                        }.show()
+                    6 -> probe?.let { cameraView.captureObservation(it.evidence) }
+                }
+            }
+            .show()
+    }
+
+    private fun reconnect() {
+        activeSurface = null
+        syncSurface()
+    }
+
+    private fun showCamera2Report() {
+        val report = Camera2Source.describe(this)
+        HikLog.i("Camera2 通道检测: $report")
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Camera2 通道检测")
+            .setView(ScrollView(this).apply {
+                addView(TextView(this@HikCameraActivity).apply {
+                    text = report
+                    setTextIsSelectable(true)
+                    setPadding(dp(20), dp(12), dp(20), dp(12))
+                })
+            })
+            .setPositiveButton("知道了", null)
+            .show()
     }
 
     private fun addButton(container: LinearLayout, label: String, onClick: () -> Unit): MaterialButton =
@@ -189,7 +218,9 @@ class HikCameraActivity : PermissionGuardActivity() {
         }
 
     fun applyRequestedMode(mode: CameraMode) {
-        if (ownsCamera && !isFinishing) selectMode(mode)
+        if (!ownsCamera || isFinishing) return
+        if (Camera2Source.lastError != "-") reconnect()
+        selectMode(mode)
     }
 
     private fun selectMode(mode: CameraMode) {
@@ -221,7 +252,7 @@ class HikCameraActivity : PermissionGuardActivity() {
                 inventoryReport = HikCameraInventory.query(applicationContext)
                 if (!isFinishing && !isDestroyed) {
                     val reportView = TextView(this@HikCameraActivity).apply {
-                        text = "$inventoryReport\n\n当前预览：Camera01 合成帧；视频 1～4 为象限裁剪。\n检测结果已加入日志，可点「导出」。"
+                        text = "$inventoryReport\n\n业务预览：Camera2 设备 100，四个象限共用合成帧。\n检测结果已加入日志，可点「导出」。"
                         setTextIsSelectable(true)
                         setPadding(dp(20), dp(12), dp(20), dp(12))
                     }
@@ -239,10 +270,8 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private fun export() {
         Toast.makeText(this, "正在收集日志…", Toast.LENGTH_SHORT).show()
-        HikLog.i("导出日志: ${HikCameraSource.statsLine()} | ${HikCameraSource.sdkState()}")
         val statusText = buildStatusReport()
-        // 拷贝一份软件位图再交给后台线程，当前帧随时会被新帧替换回收
-        val frame = cameraView.currentFrame?.takeIf { !it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false)
+        val frame = cameraView.previewBitmap()
         lifecycleScope.launch {
             val files = withContext(Dispatchers.IO) {
                 try {
@@ -262,89 +291,25 @@ class HikCameraActivity : PermissionGuardActivity() {
     private fun buildStatusReport(): String = buildString {
         appendLine("App: ${BuildConfig.APPLICATION_ID} v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) debug=${BuildConfig.DEBUG}")
         appendLine(HikCameraSource.environment(this@HikCameraActivity))
-        appendLine("支持: $supported 模式: ${cameraView.mode.label}")
-        appendLine("视图: ${cameraView.width}x${cameraView.height}")
-        appendLine("SDK: ${HikCameraSource.sdkState()}")
-        appendLine("摄像头状态: ${HikCameraSource.stateName(HikCameraSource.lastCameraState)}")
-        appendLine("帧: ${HikCameraSource.statsLine()} UI更新=${cameraView.shownCount} 状态=$lastHealth")
-        appendLine("摄像头检测（手动查询快照，非实时状态）：\n$inventoryReport")
-        append("帧率: 回调 %.1f / 显示 %.1f fps，已运行 %ds".format(callbackFps, displayFps, (SystemClock.elapsedRealtime() - startedAt) / 1000))
+        appendLine("模式: ${cameraView.mode.label} 视图: ${cameraView.width}x${cameraView.height}")
+        appendLine("Camera2: ${Camera2Source.statsLine()} UI更新=${cameraView.shownCount}")
+        appendLine("Camera2 设备: ${Camera2Source.ids(this@HikCameraActivity).joinToString()}")
+        appendLine("摄像头检测（手动查询快照）：\n$inventoryReport")
     }
 
     private fun updateStatus() {
-        val now = SystemClock.elapsedRealtime()
-        val callbacks = HikCameraSource.callbacks.get()
-        val delivered = cameraView.shownCount
-        val ready = delivered > modeStartFrames && now - cameraView.lastShownAt < 5_000
-        CameraPreviewController.update(this, frameReady = ready)
-        sampleHealth(now)
-        if (BuildConfig.PRODUCTION) {
-            status.text = when {
-                !supported -> "当前设备不支持摄像头预览"
-                !ready -> "等待摄像头新画面"
-                else -> cameraView.mode.label
-            }
-            checkNoFrame(now, callbacks)
-            return
+        val streaming = activeSurface != null && Camera2Source.streaming
+        val ready = streaming && cameraView.shownCount > modeStartFrames &&
+            SystemClock.elapsedRealtime() - cameraView.lastShownAt < 5_000
+        val error = Camera2Source.lastError.takeIf { activeSurface != null && it != "-" }
+        CameraPreviewController.previewStatus(this, ready, error)
+        status.text = when {
+            error != null -> error
+            !BuildConfig.PRODUCTION -> "${cameraView.mode.label} | ${Camera2Source.statsLine()} | UI更新=${cameraView.shownCount}"
+            ready -> cameraView.mode.label
+            else -> "等待摄像头新画面"
         }
-        if (lastStatsAt != 0L && now > lastStatsAt) {
-            val seconds = (now - lastStatsAt) / 1000f
-            callbackFps = (callbacks - lastStatsCallbacks) / seconds
-            displayFps = (delivered - lastStatsDelivered) / seconds
-        }
-        lastStatsAt = now
-        lastStatsCallbacks = callbacks
-        lastStatsDelivered = delivered
-
-        val sinceFrame = HikCameraSource.lastFrameAt.let { if (it == 0L) "无" else "${(now - it) / 1000}s 前" }
-        status.text = buildString {
-            appendLine("${cameraView.mode.label} | 回调 %.1f fps 显示 %.1f fps".format(callbackFps, displayFps))
-            CameraCommandProbe.active?.let { appendLine("画面来源 ${CameraPreviewController.commandSource} · ${if (cameraView.inspectingSurface) "底层直显" else "业务裁剪"}")
-                if (it.trace == CameraPreviewController.commandSource || it.result.value.contains("失败")) appendLine(it.result.value) }
-            appendLine("帧 ${callbacks} UI更新 ${delivered} 失败 ${HikCameraSource.failed.get()} | 最近帧 $sinceFrame")
-            appendLine("摄像头状态: ${HikCameraSource.stateName(HikCameraSource.lastCameraState)}")
-            append("SDK ${HikCameraSource.sdkState()}")
-        }
-        status.setTextColor(if (!ready && now - startedAt > 5000) Color.YELLOW else Color.WHITE)
-        checkNoFrame(now, callbacks)
-    }
-
-    /** 前台按时间采样，即使不再产生回调，也能记录最后一帧的年龄。 */
-    private fun sampleHealth(now: Long) {
-        if (!supported) return
-        val frameAt = HikCameraSource.lastFrameAt
-        val shownAt = cameraView.lastShownAt
-        val health = when {
-            frameAt == 0L -> "等待首个有效回调"
-            now - frameAt >= 5_000 -> "有效帧回调已中断"
-            shownAt == 0L || now - shownAt >= 5_000 -> "回调有帧，等待UI更新"
-            else -> "回调和UI均在更新"
-        }
-        if (health == lastHealth && now - lastSampleAt < 5_000) return
-        lastSampleAt = now
-        lastHealth = health
-        fun age(time: Long) = if (time == 0L) "无" else "${now - time}ms"
-        HikLog.i("[${CameraPreviewController.commandSource}] 业务采样 ${cameraView.mode} $health | ${HikCameraSource.statsLine()} " +
-            "UI更新=${cameraView.shownCount} 最近有效回调=${age(frameAt)} 最近UI更新=${age(shownAt)} | ${HikCameraSource.sdkState()}")
-    }
-
-    /** 迟迟没有帧时把排查线索打到日志里。 */
-    private fun checkNoFrame(now: Long, callbacks: Long) {
-        if (!supported || callbacks > 0) return
-        val elapsed = now - startedAt
-        val threshold = when (noFrameWarned) {
-            0 -> 5_000L
-            1 -> 15_000L
-            2 -> 60_000L
-            else -> return
-        }
-        if (elapsed < threshold) return
-        noFrameWarned++
-        HikLog.w(
-            "${elapsed / 1000}s 内没有收到帧 | ${HikCameraSource.sdkState()} | " +
-                "bind=false 说明 HDS 服务没绑上（检查 com.hikauto.device.server 是否运行）；" +
-                "bind=true 但 session=false 说明 Surface 还没交给 HDS；都为 true 仍无帧可点“重连”或导出日志"
-        )
+        status.setTextColor(if (ready) Color.WHITE else Color.YELLOW)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

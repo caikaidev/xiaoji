@@ -4,22 +4,30 @@
 
 交付 APK 前按 [海康摄像头现场测试流程](hik-camera-test-plan.md) 执行，记录通道查询、真实画面、位置映射和生命周期恢复结果。
 
-## 取流链路
+## 业务预览与指令
 
-画面来自平板本机预装的海康服务 `com.hikauto.device.server`（HDS），SDK（`app/libs/hiksdk.aar`，包名 `com.hikauto.sdk`）内部 bindService，**不走网络、不走 RTSP**，所以只能在海康车载终端（AE-AC4204 等）上出画面。
+目标车机提供 Camera2 设备 100，输出 2×2 合成画面。小集把 TextureView 的 Surface 直接交给相机，通过矩阵切换象限。打开和切换均等到预览可见、当前模式收到新的纹理更新后，业务 WS 才报告画面已就绪。
 
+| WS 的 camera 或 H5 的 mode | 默认画面 | 硬件叠字 |
+| --- | --- | --- |
+| all / overview | 完整合成帧 | 四宫格 |
+| front / ch1 | 左上 | 前视 CH5 |
+| behind / ch2 | 右上 | 后视 CH6 |
+| left / ch3 | 左下 | 左视 CH7 |
+| ch4 | 右下 | CH3 |
+| right | 依车上标定或构建配置 | 右下镜头的物理方向尚待确认 |
+
+现场标定优先于方向默认值。直接指定 ch1～ch4 始终选择固定象限。业务 WS 明文示例（按连接配置编码后发送，把 equipCode 换为真机设备码）：
+
+```json
+{"code":0,"data":{"type":"app","equipCode":"设备码","cmdType":"operate_camera","operateType":"open","camera":"behind"}}
 ```
-HikCameraManager.init(appContext)           // 进程内只绑定一次
-registerCameraListener(listener)            // 帧回调：HardwareBuffer / Bitmap
-selectCamera("Camera01")                    // 只有 Camera01 有数据
-SurfaceView.surfaceChanged -> setSurface()  // 业务预览在每个 Surface 首次有效尺寸时提交
-```
 
-SDK 在绑定成功前收到的调用会缓存，绑定成功后统一下发。
+在同一页面再发送 open/left 即切换到左下，发送 operateType=close 即关闭预览。H5 调用示例见 [JSBridge](jsbridge.md)。
 
-## 显示
+## 现场对照测试
 
-原适配样机输出 960×480，11/23 车机回调为 1280×720。业务预览按 2×2 合成帧处理：总览显示整帧，视频1~4 用 ImageView 的 Matrix 放大对应象限（左上 / 右上 / 左下 / 右下），见 `CameraMode`。
+设置中的摄像头测试页保留 HDS / uni-app 对照流程，使用 Camera01、SurfaceView 和 SDK 回调。业务预览可从联调包「帮助与维护 → 摄像头测试预览」直接进入，调试菜单提供重连、通道检测、日志和当前画面导出。
 
 ## 来自 uniapp 版的踩坑结论
 
@@ -30,15 +38,8 @@ SDK 在绑定成功前收到的调用会缓存，绑定成功后统一下发。
 - 不调 `setCameraParams`：缺字段会把 HDS 进程搞崩；
 - 帧回调节流到约 15fps，否则 UI 卡死。
 
-## 真机排查（没有 adb）
-
-- 左上角实时显示帧率、帧数、摄像头状态和 SDK 内部状态（`bind` 服务是否绑定，`session` Surface 是否交给 HDS）；
-- 「日志」展开页面日志面板；超过 5s / 15s / 60s 没有帧会自动打出排查提示；
-- 「摄像头检测」调用当前 AAR 的 `HikRecordMediaManager.queryAllCameraStatus()`，展示 SDK 返回记录数、不同通道号数量、名称和原始连接/录像状态；查询快照包含在导出中。该查询依赖独立的 `com.hikauto.record` 服务，不代表 HDS 预览成功，也不能直接等同物理在线数量；
-- 「导出」通过系统分享发出：本进程 Logcat（含 SDK 自己的日志）、状态快照、当前画面截图、当天文件日志。
-
 上述 Camera01、960x480、四宫格以及 Camera02~04/RTSP 不可用的结论来自项目已有适配经验，不是所有海康设备或固件的通用规格。当前 AAR 还包含 `queryRtspInfo()`、`setPreviewChannel()` 等接口，但未验证目标车机是否支持，交付测试不自动调用或切换它们。
 
 ## 兼容性
 
-SDK 声明 minSdk 30，小集保持 minSdk 26（manifest 里 `tools:overrideLibrary`），低于 Android 11 进入页面时提示不支持。
+SDK 声明 minSdk 30，小集保持 minSdk 26（manifest 里 `tools:overrideLibrary`），HDS 对照测试要求 Android 11+；业务预览要求车机暴露 Camera2 设备 100。

@@ -2,6 +2,7 @@ package com.fuji.xiaoji
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -10,6 +11,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.fuji.foundation.permission.checklist.ChecklistState
 import com.fuji.foundation.permission.checklist.PermissionChecklist
 import com.fuji.foundation.service.KeepAlive
+import com.fuji.xiaoji.camera.CameraMode
+import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.camera.CameraTestActivity
 import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
 import com.fuji.xiaoji.permission.StartupPermissions
@@ -75,6 +78,8 @@ class SettingsActivity : AppHostActivity() {
                 permissionSummary(), R.drawable.ic_settings_permissions))
             if (!BuildConfig.PRODUCTION) {
                 add(SettingsRow.Header(R.string.settings_group_support))
+                add(SettingsRow.Entry(SettingsDestination.CAMERA_PREVIEW, R.string.settings_camera_preview_title,
+                    getString(R.string.settings_camera_preview_summary), R.drawable.ic_settings_camera))
                 add(SettingsRow.Entry(SettingsDestination.CAMERA, R.string.settings_camera_title,
                     getString(R.string.settings_camera_summary), R.drawable.ic_settings_camera))
                 add(SettingsRow.Entry(SettingsDestination.DIAGNOSTICS, R.string.settings_diagnostics_title,
@@ -133,7 +138,17 @@ class SettingsActivity : AppHostActivity() {
             SettingsDestination.ABOUT -> AboutSettingsActivity::class.java
             SettingsDestination.UPLOAD_LOGS -> { uploadLogs(); return }
             SettingsDestination.CAMERA -> CameraTestActivity::class.java
+            SettingsDestination.CAMERA_PREVIEW -> { openCameraPreview(); return }
         }
         startActivity(Intent(this, target))
+    }
+
+    /** 走业务预览通道，与语音指令、H5 打开的是同一个海康取流页面。 */
+    private fun openCameraPreview() {
+        try {
+            CameraPreviewController.open(this, CameraMode.OVERVIEW, "设置页入口")
+        } catch (e: IllegalStateException) {
+            Toast.makeText(this, R.string.settings_camera_unavailable, Toast.LENGTH_SHORT).show()
+        }
     }
 }

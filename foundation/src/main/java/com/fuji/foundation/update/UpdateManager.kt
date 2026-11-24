@@ -205,6 +205,7 @@ object UpdateManager {
             // 缓存进度避免每次轮询都重新触发布局或动画。
             if (progress == displayed && positive.isEnabled == !progress.isBusy) return
             displayed = progress
+            if (progress.phase != ApkDownloadPhase.IDLE) alert.stop()
             content.visibility = if (progress.phase == ApkDownloadPhase.IDLE) View.GONE else View.VISIBLE
             val position = progress.position
             progressBar.visibility = if (progress.phase == ApkDownloadPhase.FAILED) View.GONE else View.VISIBLE
@@ -226,7 +227,11 @@ object UpdateManager {
         positive.setOnClickListener {
             alert.stop()
             downloadOffer = result
-            render(ApkDownloadProgress(ApkDownloadPhase.QUEUED))
+            if (displayed?.position == ApkDownloadProgress.SCALE) {
+                positive.isEnabled = false
+            } else {
+                render(ApkDownloadProgress(ApkDownloadPhase.QUEUED))
+            }
             manager.startDownload(
                 url,
                 activity.getString(R.string.foundation_update_download_title),

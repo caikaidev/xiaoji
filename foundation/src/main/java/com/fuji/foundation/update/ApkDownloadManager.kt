@@ -200,11 +200,13 @@ class ApkDownloadManager(context: Context) {
             return
         }
 
+        val succeeded = snapshot?.status == DownloadManager.STATUS_SUCCESSFUL
+        // 先保留待安装记录，再清除下载任务号，进程恢复时仍能继续安装。
+        if (succeeded) pendingInstall.downloaded()
         tracker.finished(id)
         unregisterReceiver()
         progress = ApkDownloadProgress(ApkDownloadPhase.FAILED)
-        if (snapshot?.status == DownloadManager.STATUS_SUCCESSFUL) {
-            pendingInstall.downloaded()
+        if (succeeded) {
             val file = pendingApkFile()
             if (file != null) {
                 install(file)

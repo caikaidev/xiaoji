@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import com.hikauto.sdk.record.bean.BSDAlarmResponse
+import com.hikauto.sdk.record.constant.RecordErrorCode
 import com.hikauto.sdk.record.manager.HikRecordEngineeringTruckManager
 import com.hikauto.sdk.record.manager.HikRecordNotificationManager
 import com.hikauto.sdk.record.observer.HikRecordEngineeringTruckObserver
@@ -19,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** 随常驻服务订阅本机录像服务。所有页面操作及查询版本判定均在主线程执行。 */
 internal class HikVehicleMonitor private constructor(private val app: Application, private val registration: CameraTrace) {
@@ -33,7 +35,8 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             val trace = CameraTrace()
             val code = gear?.trim()?.toIntOrNull()
             val signal = GearSignal.fromCode(code)
-            trace.log("gear_received", "monitor=${registration.id} code=$code")
+            val raw = gear?.let { JSONObject.quote(it.take(128)) } ?: "null"
+            trace.log("gear_received", "monitor=${registration.id} code=$code rawLength=${gear?.length} raw=$raw")
             if (signal == null) {
                 trace.log("ignored", "reason=unknown_gear")
                 return
@@ -44,6 +47,14 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                     applyGear(signal, trace)
                 } else trace.log("ignored", "reason=monitor_stopped")
             }
+        }
+
+        override fun onIOStatus(type: Int, value: Int) {
+            CameraTrace().log("io_received", "monitor=${registration.id} type=$type value=$value")
+        }
+
+        override fun onPreviewChange(channel: Int) {
+            CameraTrace().log("sdk_preview_changed", "monitor=${registration.id} value=$channel")
         }
 
         override fun onBSDAlarm(alarm: BSDAlarmResponse?) {
@@ -100,7 +111,8 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             }
 
             override fun onFailure(code: Int) {
-                trace.log("query_failed", "errorCode=$code")
+                val reason = if (code == RecordErrorCode.AE_PROT_INVALID_OPERATION) "unsupported_command" else "sdk_error"
+                trace.log("query_failed", "errorCode=$code reason=$reason")
             }
         }
         scope.launch {

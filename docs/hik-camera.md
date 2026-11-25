@@ -44,14 +44,14 @@
 | 文件里看到的阶段 | 可以判断什么 |
 | --- | --- |
 | 左右转无反应且档位码无法解析 | 查看 `gear_received` 的 `raw` 和 `rawLength`，并对照同一时刻的 `io_received`（主机线束编号及电平）和 `sdk_preview_changed`（SDK 原始值）。`query_failed errorCode=305` 表示主机不支持该查询命令。 |
-| 没有回调 | 查常驻服务启动记录、`monitor_attached accepted=true`、`sdk_connected`、`sdk_disconnected`。缺少录像服务会有 `monitor_unavailable`。启动查询和实时推送分别记为 `gear_reply` 和 `gear_received`。 |
+| 没有回调 | 查常驻服务启动记录、`monitor_attached accepted=true`、`sdk_connected`、`sdk_disconnected`。缺少录像服务会有 `monitor_unavailable`。启动查询和实时推送分别记为 `gear_reply` 和 `gear_received`。SDK 的主机连接通知另记为 `sdk_host_connected`、`sdk_host_disconnected`，通知错误记为 `sdk_notification_failed`。 |
 | 回调到了但画面不对 | 核对档位 `code` 或 BSD 的 `chanNo/detailType`，再看 `mapping` 的目标、实际模式、列和行（从 0 开始）。 |
 | 告警到达但没切屏 | `reuse` 是同画面复用，沿 `activeId` 查已在显示的那一次；`ignored` 的 `reason` 区分附件补报、无效值或过期查询。 |
 | 请求开页后未出现 | 查 `launch`、`attached`、`visibility`；`launch_timeout` 表示 5 秒内页面未接入，`page_blocked` 表示权限引导拦截。 |
 | 页面已打开但没有画面 | 顺着 `surface_attached → device_opened → session_configured → stream_started` 查，再看页面的 `first_frame` 和 `preview_state ready=true`。约 5 秒仍未就绪会记录 `frame_wait`；Camera2 异常写入 `camera_error`。首帧只证明纹理已更新，镜头内容和方向仍需现场核对。 |
 | 预览意外消失 | 查 `close` 的输入事件，以及同页的 `visibility`、`surface_detached`、`detached`。 |
 
-车上排查时分开操作左转灯、右转灯、倒车及各自退出，并记录时间。导出日志后可逐段对应原始档位字符串、线束电平和预览通知。线路编号与电平含义按车型及接线实测确认。
+车上排查时分开操作左转灯、右转灯、倒车及各自退出，并记录时间。导出日志后可逐段对应原始档位字符串、线束电平和预览通知。也可按同一时间查 `sdk_record_mcu`、`sdk_vehicle_control`、`sdk_preview_started`、`sdk_preview_stopped`，确认主机有没有发送其他通知。线路编号、电平和其他通知的含义按车型及接线实测确认。
 
 ## 现场对照测试
 

@@ -57,6 +57,34 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             CameraTrace().log("sdk_preview_changed", "monitor=${registration.id} value=$channel")
         }
 
+        override fun onRecordMcu(value: Int) {
+            registration.log("sdk_record_mcu", "value=$value")
+        }
+
+        override fun onVehicleControlStatus(type: Int, value: Int) {
+            registration.log("sdk_vehicle_control", "type=$type value=$value")
+        }
+
+        override fun onStartPreview(channel: Int) {
+            registration.log("sdk_preview_started", "channel=$channel")
+        }
+
+        override fun onStopPreview(channel: Int) {
+            registration.log("sdk_preview_stopped", "channel=$channel")
+        }
+
+        override fun onConnectSuccess() {
+            registration.log("sdk_host_connected", "observer=record")
+        }
+
+        override fun onDisConnect() {
+            registration.log("sdk_host_disconnected", "observer=record")
+        }
+
+        override fun onFailed(code: Int) {
+            registration.log("sdk_notification_failed", "errorCode=$code")
+        }
+
         override fun onBSDAlarm(alarm: BSDAlarmResponse?) {
             val trace = CameraTrace()
             if (alarm == null) {

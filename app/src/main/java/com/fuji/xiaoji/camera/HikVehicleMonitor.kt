@@ -33,7 +33,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     private val listener = object : HikRecordNotificationObserver() {
         override fun onGearChange(gear: String?) {
             val trace = CameraTrace()
-            val code = gear?.trim()?.toIntOrNull()
+            val code = GearSignal.parseCallbackCode(gear)
             val signal = GearSignal.fromCode(code)
             val raw = gear?.let { JSONObject.quote(it.take(128)) } ?: "null"
             trace.log("gear_received", "monitor=${registration.id} code=$code rawLength=${gear?.length} raw=$raw")

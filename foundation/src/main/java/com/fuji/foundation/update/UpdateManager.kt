@@ -67,7 +67,13 @@ object UpdateManager {
     /** 仅检测，不弹 UI。未配置 [UpdateConfig] 时返回 NoUpdate。 */
     suspend fun check(context: Context, config: UpdateConfig? = Foundation.updateConfig): UpdateResult {
         config ?: return UpdateResult.NoUpdate("update not configured")
-        return UpdateChecker(context.applicationContext, config).check().also { RequiredUpdate.remember(context, it) }
+        val result = UpdateChecker(context.applicationContext, config).check()
+        RequiredUpdate.remember(context, result)
+        if (result is UpdateResult.UpdateAvailable) {
+            runCatching { config.onUpdateAvailable?.invoke(result) }
+                .onFailure { Timber.w(it, "升级检测回调失败") }
+        }
+        return result
     }
 
     /**

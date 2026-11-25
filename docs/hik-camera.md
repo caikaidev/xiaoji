@@ -15,7 +15,7 @@
 | behind / ch2 | 右上 | 后视 CH6 |
 | left / ch3 | 左下 | 左视 CH7 |
 | ch4 | 右下 | CH3 |
-| right | 依车上标定或构建配置 | 右下镜头的物理方向尚待确认 |
+| right | 右下（可重新标定） | 右下镜头的物理方向尚待确认 |
 
 现场标定优先于方向默认值。直接指定 ch1～ch4 始终选择固定象限。业务 WS 明文示例（按连接配置编码后发送，把 equipCode 换为真机设备码）：
 
@@ -24,6 +24,31 @@
 ```
 
 在同一页面再发送 open/left 即切换到左下，发送 operateType=close 即关闭预览。H5 调用示例见 [JSBridge](jsbridge.md)。
+
+## 海康主机档位联动
+
+小集常驻服务在装有 `com.hikauto.record` 的车机上订阅 `onGearChange`，启动及服务重连时通过 `queryGearState` 恢复当前状态。0～15 关闭正在打开或已打开的业务预览，16 全屏后视、17 全屏左视、18 全屏右视。方向沿用上表及本机标定；未配置的方向会关闭上一画面并提示标定。实车可在驻车条件下核对各方向，再测试方向间直接切换及恢复前进档。
+
+## BSD 盲区报警
+
+同一个主机通知监听器接收 `onBSDAlarm`，实时报警直接切换全屏预览。按目标车机合成画面的硬件叠字，`chanNo` 5、6、7、3 分别对应左上、右上、左下、右下。文档未规定所有车机采用这套编号，实车可用日志中的 `chanNo`、`detailType` 和画面叠字核对。
+
+通道未知时按 `detailType` 选取本机标定的方向：0/2 左，1/3 右，5 前，8 后。4 是全区域，显示总览。接口文档第 36 页将 6/7 定义为二级前侧/一级后侧，当前 AAR 的常量分别为 `AFTER_LEVEL1` 和 `BEFOR_LEVEL2`；通道未知时这两种以及未识别类型都显示总览。
+
+按文档，图片、录像附件生成后主机会补报同一报警；带附件名的补报不触发切屏。档位和报警最终选中同一象限时沿用当前画面（包括首帧尚未到达时）；不同象限才切换，0～15 档位仍可关闭监控。
+
+## 拿到实车日志后如何定位
+
+测试结束后在设置页点「上传日志」，或从摄像头现场测试页导出本轮诊断。打开对应日期的 `xiaoji-YYYY-MM-DD.log`，搜 `CameraTrace`。先按测试时间找 `stage=gear_received` 或 `stage=bsd_received`，再跟同一 `id`。同一预览页内切换画面时 `page` 不变；`surface_attached` 或 `mode_applied` 中的 `streamId` 对应 Camera2 取流日志的 `id`。各 `elapsedMs` 从各自事件或取流开始计算。
+
+| 文件里看到的阶段 | 可以判断什么 |
+| --- | --- |
+| 没有回调 | 查常驻服务启动记录、`monitor_attached accepted=true`、`sdk_connected`、`sdk_disconnected`。缺少录像服务会有 `monitor_unavailable`。启动查询和实时推送分别记为 `gear_reply` 和 `gear_received`。 |
+| 回调到了但画面不对 | 核对档位 `code` 或 BSD 的 `chanNo/detailType`，再看 `mapping` 的目标、实际模式、列和行（从 0 开始）。 |
+| 告警到达但没切屏 | `reuse` 是同画面复用，沿 `activeId` 查已在显示的那一次；`ignored` 的 `reason` 区分附件补报、无效值或过期查询。 |
+| 请求开页后未出现 | 查 `launch`、`attached`、`visibility`；`launch_timeout` 表示 5 秒内页面未接入，`page_blocked` 表示权限引导拦截。 |
+| 页面已打开但没有画面 | 顺着 `surface_attached → device_opened → session_configured → stream_started` 查，再看页面的 `first_frame` 和 `preview_state ready=true`。约 5 秒仍未就绪会记录 `frame_wait`；Camera2 异常写入 `camera_error`。首帧只证明纹理已更新，镜头内容和方向仍需现场核对。 |
+| 预览意外消失 | 查 `close` 的输入事件，以及同页的 `visibility`、`surface_detached`、`detached`。 |
 
 ## 现场对照测试
 
@@ -42,4 +67,4 @@
 
 ## 兼容性
 
-SDK 声明 minSdk 30，小集保持 minSdk 26（manifest 里 `tools:overrideLibrary`），HDS 对照测试要求 Android 11+；业务预览要求车机暴露 Camera2 设备 100。
+SDK 与小集的 minSdk 均为 26。新版 AAR 不含旧版 HDS 测试页所用的 `HikCameraManager`，兼容 JAR 仅保留旧 AAR 中的该类和其内部回调；HDS 对照测试仍要求 Android 11+，业务预览要求车机暴露 Camera2 设备 100。

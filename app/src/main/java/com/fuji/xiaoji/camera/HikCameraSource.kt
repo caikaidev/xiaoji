@@ -33,7 +33,7 @@ object HikCameraSource {
     const val HDS_ACTION = "com.hikauto.sdk.camera.bindCamera"
     /** 只有 Camera01（/dev/video0）有合成帧。 */
     const val CAMERA_ID = "Camera01"
-    /** SDK 要求 Android 11+。 */
+    /** 原有 HDS 取流适配和测试范围为 Android 11+。 */
     const val MIN_SDK = Build.VERSION_CODES.R
 
     private const val MIN_FRAME_INTERVAL_MS = 66L

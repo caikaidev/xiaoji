@@ -18,6 +18,7 @@ import androidx.annotation.RawRes
  * @param alertSoundRes 发现新版本时循环播放的提示音（raw 资源），0 表示不播放
  * @param infoProvider 宿主自定义获取协议，在 IO 线程执行；参数为生效地址，返回 null 表示暂无升级。
  * 未配置时沿用 GET 静态 JSON。
+ * @param onUpdateAvailable 每次检测确认有升级时调用，用于通知宿主。
  */
 data class UpdateConfig(
     val defaultUrl: String = "",
@@ -26,6 +27,7 @@ data class UpdateConfig(
     val deviceIdProvider: (Context) -> String = DeviceIds::androidId,
     @RawRes val alertSoundRes: Int = 0,
     val infoProvider: (suspend (String) -> UpdateInfo?)? = null,
+    val onUpdateAvailable: ((UpdateResult.UpdateAvailable) -> Unit)? = null,
 )
 
 object DeviceIds {

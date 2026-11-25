@@ -43,7 +43,7 @@ object VoiceController {
             kotlinx.coroutines.withTimeout(20_000) {
                 while (true) {
                     val acquired = kotlinx.coroutines.CompletableDeferred<Boolean>()
-                    handler.post {
+                    playbackHandler.post {
                         if (!acquired.isActive) return@post
                         val ok = playbackGate.acquire(token, machine.state)
                         if (ok) engine?.stopWake()
@@ -56,7 +56,7 @@ object VoiceController {
             }
             block()
         } finally {
-            handler.post {
+            playbackHandler.post {
                 if (playbackGate.release(token)) {
                     val session = resumeAfterPlayback
                     resumeAfterPlayback = null
@@ -125,6 +125,8 @@ object VoiceController {
     private val handler: Handler by lazy {
         Handler(HandlerThread("xiaoji-voice").apply { start() }.looper)
     }
+    // 强制升级会停止唤醒和听写，清理语音回调时仍要保留播放权请求。
+    private val playbackHandler: Handler by lazy { Handler(handler.looper) }
 
     private val config = VoiceConfig.fromBuild()
     private val machine = VoiceStateMachine()

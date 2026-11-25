@@ -8,14 +8,35 @@ import com.fuji.foundation.update.ApkDownloadManager
 import com.fuji.foundation.update.UpdateConfig
 import com.fuji.foundation.update.DeviceIds
 import com.fuji.xiaoji.update.ServerVersionClient
+import com.fuji.xiaoji.update.UpdateAnnouncer
 import com.fuji.xiaoji.websocket.ServerVoiceHandler
 import com.fuji.xiaoji.websocket.NetworkOutageDialog
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
+import com.fuji.xiaoji.voice.StreamingTtsPlayback
+import com.fuji.xiaoji.voice.VoiceConfig
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceRecognitionEvents
+import com.fuji.xiaoji.voice.XfTtsClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import okhttp3.OkHttpClient
 import timber.log.Timber
 
 class XiaojiApp : Application() {
+    private val updateAnnouncer by lazy {
+        val config = VoiceConfig.fromBuild()
+        val tts = XfTtsClient(OkHttpClient(), config)
+        UpdateAnnouncer(CoroutineScope(SupervisorJob() + Dispatchers.Default)) { text ->
+            check(config.isConfigured) { "尚未配置讯飞密钥" }
+            VoiceController.withServerPlayback {
+                StreamingTtsPlayback.play(this, tts, text) {
+                    Timber.tag("UpdateTts").i("开始升级语音提示")
+                }
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         val versionClient = ServerVersionClient()
@@ -32,6 +53,7 @@ class XiaojiApp : Application() {
                         versionClient.check(com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this).trimEnd('/') + "/app-api/app/version", DeviceIds.androidId(this), BuildConfig.VERSION_NAME,
                             BuildConfig.VERSION_CODE.toLong())
                     },
+                    onUpdateAvailable = { updateAnnouncer.announce() },
                 ),
             )
         )

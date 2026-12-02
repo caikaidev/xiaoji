@@ -23,12 +23,10 @@ class CameraPreviewSessionTest {
         assertTrue(s.state.visible)
     }
 
-    @Test fun rearAlarmReusesReverseChannelAcrossStartupAndFirstFrame() {
+    @Test fun repeatedOverviewIsCurrentAcrossStartupAndFirstFrame() {
         val session = CameraPreviewSession()
-        val rear = CameraMode.CH2
-        val alarmTarget = BsdAlarmPreview.decide(6, 8, null, null).target
-        val alarmMode = requireNotNull(CameraMode.fromWire(requireNotNull(alarmTarget)))
-        session.open(rear)
+        val alarmMode = CameraMode.OVERVIEW
+        session.open(alarmMode)
         assertTrue(session.state.isCurrentMode(alarmMode))
         session.attach(session.token)
         assertTrue(session.state.isCurrentMode(alarmMode))

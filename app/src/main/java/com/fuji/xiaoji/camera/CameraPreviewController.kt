@@ -15,6 +15,12 @@ object CameraPreviewController {
     const val EXTRA_TOKEN = "camera.commandToken"
     private val session = CameraPreviewSession()
     private val main = Handler(Looper.getMainLooper())
+    private val bsdCountdown = BsdAlarmCountdown(
+        schedule = { task, delay -> main.postDelayed(task, delay) },
+        unschedule = { task -> main.removeCallbacks(task) },
+    )
+    private data class BsdSignal(val trace: CameraTrace, val deadline: Long, var page: Long? = null)
+    private var lastBsd: BsdSignal? = null
     private var activity = WeakReference<HikCameraActivity>(null)
     private var activeTrace: CameraTrace? = null
     private var foregroundRetryAt = 0L
@@ -41,19 +47,67 @@ object CameraPreviewController {
 
     internal fun diagnosticModeFor(token: Long) = CameraPreviewDiagnosticTrial.modeFor(token)
 
+    /** 以 SDK 回调到达为起点，等待旧页面退出的时间也计入无信号超时。 */
+    internal fun beginBsdSignal(trace: CameraTrace, receivedAt: Long): Boolean {
+        checkMain()
+        val deadline = receivedAt + BsdAlarmCountdown.TIMEOUT_MS
+        val remaining = deadline - SystemClock.elapsedRealtime()
+        if (remaining <= 0 || (lastBsd?.deadline ?: 0L) > deadline) {
+            trace.log("ignored", "reason=stale_bsd_callback remainingMs=$remaining")
+            return false
+        }
+        val previous = lastBsd
+        val signal = BsdSignal(trace, deadline)
+        lastBsd = signal
+        trace.log(if (previous == null) "bsd_timer_started" else "bsd_timer_renewed",
+            "previousId=${previous?.trace?.id} gapMs=${previous?.let { deadline - it.deadline }} " +
+                "timeoutMs=${BsdAlarmCountdown.TIMEOUT_MS} remainingMs=$remaining")
+        // 物理返回刚执行 finish 时，onDestroy 尚未解绑。让新报警等待旧相机释放。
+        if (activity.get()?.isFinishing == true && session.state.phase == "open") {
+            session.close()
+            publish()
+        }
+        bsdCountdown.renew((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)) {
+            val owned = signal.page == session.token && session.state.phase in setOf("opening", "open")
+            trace.log("bsd_timeout", "page=${signal.page} silenceMs=${SystemClock.elapsedRealtime() - receivedAt} close=$owned")
+            lastBsd = null
+            if (owned) close(trace)
+        }
+        return true
+    }
+
+    internal fun isBsdSignalActive(): Boolean =
+        lastBsd?.let { SystemClock.elapsedRealtime() < it.deadline } == true
+
+    internal fun cancelBsdSignal(reason: String) {
+        val signal = lastBsd ?: return
+        lastBsd = null
+        bsdCountdown.cancel()
+        signal.trace.log("bsd_timer_cancelled", "reason=$reason page=${signal.page}")
+    }
+
     internal fun open(
         context: Context,
         mode: CameraMode,
         source: String,
         fullscreen: Boolean,
         trace: CameraTrace,
+        bsdSignal: Boolean = false,
         trialForNewPage: ((Long) -> CameraPreviewDiagnosticTrial.Mode?)? = null,
     ) {
         checkMain()
+        // 等待上一页退出期间，新的指令或到期的定时器都能撤销这次报警开页。
+        if (bsdSignal) {
+            if (lastBsd?.trace !== trace || !isBsdSignalActive()) {
+                trace.log("ignored", "reason=stale_bsd_open")
+                return
+            }
+        }
         val owner = activity.get()
         val before = session.state
         // 按最终画面去重，档位、报警类型和来源字符串都不参与判断。
         if (fullscreen && session.state.isCurrentMode(mode)) {
+            claimPreview(bsdSignal)
             trace.log("reuse", "page=${session.token} activeId=${activeTrace?.id} mode=$mode " +
                 "phase=${before.phase} ready=${before.frameReady} visible=${before.visible} fullscreen=${this.fullscreen}")
             if (!this.fullscreen) {
@@ -67,6 +121,7 @@ object CameraPreviewController {
             return
         }
         val launch = session.open(mode)
+        claimPreview(bsdSignal)
         activeTrace = trace
         trace.log(if (launch) "launch" else "switch", "page=${session.token} source=$source mode=$mode " +
             "previous=${before.mode} phase=${before.phase} owner=${owner != null} fullscreen=$fullscreen")
@@ -87,6 +142,7 @@ object CameraPreviewController {
             main.postDelayed({
                 if (activity.get() == null && session.token == token && session.state.phase in setOf("opening", "closing")) {
                     pageLog(token, "launch_timeout", "launchId=${trace.id} phase=${session.state.phase}")
+                    if (lastBsd?.page == token) cancelBsdSignal("launch_timeout")
                     CameraPreviewDiagnosticTrial.finish(token)
                     session.launchTimeout(token)
                     publish()
@@ -94,11 +150,16 @@ object CameraPreviewController {
             }, LAUNCH_TIMEOUT_MS)
         } catch (e: Exception) {
             trace.log("launch_failed", "page=$token error=${e.javaClass.simpleName}")
+            if (lastBsd?.page == token) cancelBsdSignal("launch_failed")
             CameraPreviewDiagnosticTrial.finish(token)
             session.launchTimeout(token)
             publish()
             throw e
         }
+    }
+
+    private fun claimPreview(bsdSignal: Boolean) {
+        if (bsdSignal) lastBsd?.page = session.token else cancelBsdSignal("other_open")
     }
 
     private fun bringToFront(context: Context, trace: CameraTrace) {
@@ -113,6 +174,7 @@ object CameraPreviewController {
 
     internal fun close(trace: CameraTrace) {
         checkMain()
+        cancelBsdSignal("close")
         trace.log("close", "page=${session.token} activeId=${activeTrace?.id} phase=${session.state.phase} mode=${session.state.mode}")
         CameraPreviewDiagnosticTrial.finish(session.token)
         session.close()
@@ -157,6 +219,7 @@ object CameraPreviewController {
     fun detach(owner: HikCameraActivity, token: Long) {
         if (activity.get() != null && activity.get() !== owner) return
         if (activity.get() === owner) activity.clear()
+        if (lastBsd?.page == token) cancelBsdSignal("detached")
         CameraPreviewDiagnosticTrial.finish(token)
         pageLog(token, "detached", "phase=${session.state.phase}")
         session.detach(token)

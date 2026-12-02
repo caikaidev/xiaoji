@@ -26,7 +26,7 @@ class CameraPreviewSessionTest {
     @Test fun rearAlarmReusesReverseChannelAcrossStartupAndFirstFrame() {
         val session = CameraPreviewSession()
         val rear = CameraMode.CH2
-        val alarmTarget = BsdAlarmPreview.target(6, 8, null, null)
+        val alarmTarget = BsdAlarmPreview.decide(6, 8, null, null).target
         val alarmMode = requireNotNull(CameraMode.fromWire(requireNotNull(alarmTarget)))
         session.open(rear)
         assertTrue(session.state.isCurrentMode(alarmMode))

@@ -332,7 +332,8 @@ class HikCameraActivity : PermissionGuardActivity() {
         waitReported = false
         if (activeSurface == null) return
         cameraView.onNextTextureFrame = {
-            pageLog("first_frame", "frames=${cameraView.shownCount} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart}")
+            pageLog("first_texture_update", "frames=${cameraView.shownCount} " +
+                "streaming=${Camera2Source.streaming} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart}")
         }
     }
 

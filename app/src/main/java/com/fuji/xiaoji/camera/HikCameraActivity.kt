@@ -46,6 +46,11 @@ class HikCameraActivity : PermissionGuardActivity() {
     private var streamId = "-"
     private var sampleRevision = 0L
     private var frameSampler: CameraPreviewFrameSampler? = null
+    private var autoRetryScheduled = false
+    private val retryAutoSample = Runnable {
+        autoRetryScheduled = false
+        sampleCurrentMode(manualBound = false)
+    }
     private var frameWaitStart = 0L
     private var waitReported = false
     private var inventoryReport = "尚未检测；实际摄像头数量未知。"
@@ -201,7 +206,10 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private fun setupControls(container: LinearLayout) {
         CameraMode.entries.forEach { mode ->
-            modeButtons[mode] = addButton(container, mode.label) { selectMode(mode) }
+            modeButtons[mode] = addButton(container, mode.label) {
+                CameraPreviewController.autoCapture.clear(commandToken)
+                selectMode(mode)
+            }
         }
         if (!BuildConfig.PRODUCTION) {
             addButton(container, "⋯") { showDebugMenu() }
@@ -368,13 +376,12 @@ class HikCameraActivity : PermissionGuardActivity() {
     }
 
     private fun observeNextFrame(newStream: Boolean = false) {
-        stopFrameSampler("mode_or_stream_replaced")
+        if (frameSampler?.isForCurrentPreview() == false) stopFrameSampler("mode_or_stream_replaced")
         frameWaitStart = SystemClock.elapsedRealtime()
         waitReported = false
         streamingFrameSeen = false
         val surface = activeSurface ?: return
-        val trial = activeDiagnosticMode()
-        val sampler = trial?.let { armFrameSampler(surface, it) }
+        val sampler = armFrameSampler(surface, manualBound = true)
         if (newStream) sampler?.scheduleOpening()
         cameraView.onNextTextureFrame = {
             val producer = if (activeDiagnosticMode() != null) " producerTransform=${cameraView.producerTransform()}" else ""
@@ -385,18 +392,16 @@ class HikCameraActivity : PermissionGuardActivity() {
     }
 
     /** 对已经显示的同一画面采下一帧，保留在途的首帧就绪回调和报警计时。 */
-    internal fun sampleCurrentMode() {
+    internal fun sampleCurrentMode(manualBound: Boolean) {
         val surface = activeSurface ?: return
-        val trial = activeDiagnosticMode() ?: return
-        stopFrameSampler("diagnostic_rearmed")
-        armFrameSampler(surface, trial)
+        if (armFrameSampler(surface, manualBound) == null) return
         if (cameraView.onNextTextureFrame == null) cameraView.onNextTextureFrame = ::confirmStreamingFrame
     }
 
     private fun confirmStreamingFrame() {
         if (activeSurface == null) return
         if (Camera2Source.streaming) {
-            if (activeDiagnosticMode() != null) frameSampler?.onFirstTextureUpdate()
+            frameSampler?.onFirstTextureUpdate()
             if (!streamingFrameSeen) {
                 streamingFrameSeen = true
                 updateStatus()
@@ -407,25 +412,49 @@ class HikCameraActivity : PermissionGuardActivity() {
         }
     }
 
-    private fun armFrameSampler(surface: Surface, trial: CameraPreviewDiagnosticTrial.Mode): CameraPreviewFrameSampler {
+    private fun armFrameSampler(surface: Surface, manualBound: Boolean): CameraPreviewFrameSampler? {
+        if (!foreground || isFinishing || !surface.isValid) return null
         val mode = cameraView.mode
+        val state = CameraPreviewController.state.value
+        val automatic = CameraPreviewController.autoCapture
+        val request = automatic.current?.takeIf {
+            it.picture.page == commandToken && it.picture.mode == state.mode && it.picture.renderMode == mode
+        }
+        val trial = activeDiagnosticMode()
+        if (trial == null) {
+            if (request == null || !automatic.acquire(request, streamId, SystemClock.elapsedRealtime(), ::retryAfterBurst)) return null
+        } else if (!manualBound) return null
+        stopFrameSampler("sampling_replaced")
         val revision = ++sampleRevision
         val event = "$streamId-$revision"
-        val details = "page=$commandToken streamId=$streamId mode=${CameraPreviewController.state.value.mode} renderMode=$mode trial=$trial revision=$revision " +
+        val kind = if (trial == null) "automatic" else "manual"
+        val details = "page=$commandToken streamId=$streamId mode=${state.mode} renderMode=$mode capture=$kind " +
+            "signal=${request?.picture?.signal ?: "-"} triggerId=${request?.traceId ?: "-"} triggerElapsedMs=${request?.triggerElapsedMs} " +
+            "trial=$trial revision=$revision " +
             "column=${mode.column} row=${mode.row} command=${CameraPreviewController.commandSource} " +
             "version=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) build=${BuildConfig.BUILD_COMMIT}"
-        val sampler = CameraPreviewFrameSampler(cameraView, window, surface, event, details) {
-            foreground && !isFinishing && activeDiagnosticMode() == trial && sampleRevision == revision && activeSurface === surface &&
+        val sampler = CameraPreviewFrameSampler(cameraView, window, surface, event, details, automatic = trial == null) {
+            val matches = if (trial == null) automatic.current?.picture == request?.picture else activeDiagnosticMode() == trial
+            foreground && !isFinishing && matches && sampleRevision == revision && activeSurface === surface &&
                 cameraView.previewSurface === surface && cameraView.mode == mode
         }
         frameSampler = sampler
-        pageLog("evidence_armed", "event=$event revision=$revision trial=$trial")
+        pageLog("evidence_armed", "event=$event capture=$kind trial=$trial signal=${request?.picture?.signal} triggerId=${request?.traceId}")
         return sampler
     }
 
     private fun stopFrameSampler(reason: String) {
+        if (autoRetryScheduled) {
+            cameraView.removeCallbacks(retryAutoSample)
+            autoRetryScheduled = false
+        }
         frameSampler?.stop(reason)
         frameSampler = null
+    }
+
+    private fun retryAfterBurst(delayMs: Long) {
+        // 额度恢复时只看仍在显示的最新画面，快速切换不会积压任务。
+        if (!autoRetryScheduled) autoRetryScheduled = cameraView.postDelayed(retryAutoSample, delayMs)
     }
 
     private fun updateStatus() {

@@ -22,7 +22,7 @@ import timber.log.Timber
 /** 主线程上的唯一业务执行适配器；等待可观察的设备结果，不把启动请求当成画面成功。 */
 internal class AppCommandExecutor(context: Context) {
     private val app = context.applicationContext
-    suspend fun execute(command: AppCommandProtocol.Command, source: String): String = withContext(Dispatchers.Main.immediate) {
+    suspend fun execute(command: AppCommandProtocol.Command, source: String, simulated: Boolean = false): String = withContext(Dispatchers.Main.immediate) {
         check(!com.fuji.foundation.update.RequiredUpdate.required.value) { "请先完成强制更新" }
         check(StartupPermissions.ready(app)) { "缺少启动权限" }
         when (command.type) {
@@ -69,7 +69,8 @@ internal class AppCommandExecutor(context: Context) {
                         "摄像头方位未标定：${command.value}"
                     }
                     HikLog.i("[$source] 执行 operate_camera open/${command.value} → ${mode.name}")
-                    CameraPreviewController.open(app, mode, source)
+                    if (simulated) CameraPreviewController.open(app, mode, source)
+                    else CameraPreviewController.openFromMessage(app, mode, source, "ws")
                     val result = withTimeout(12_000) {
                         CameraPreviewController.state.first { it.error != null || (it.visible && it.frameReady && it.mode == mode) }
                     }

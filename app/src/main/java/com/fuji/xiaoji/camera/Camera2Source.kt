@@ -282,7 +282,7 @@ object Camera2Source {
                 session = s
                 runCatching {
                     val previewRequest = request.build()
-                    if (diagnostics && directOk) logPreviewRequest(previewRequest, capture)
+                    if (directOk) logPreviewRequest(previewRequest, capture)
                     val resultCallback = if (diagnostics && directOk) diagnosticResults(token, capture) else null
                     s.setRepeatingRequest(previewRequest, resultCallback, handler)
                 }

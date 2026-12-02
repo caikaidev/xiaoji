@@ -77,7 +77,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
             val mode = (params.opt("mode") as? String)?.let { CameraPositionMapping.resolve(activity, it) }
                 ?: throw BridgeFailure("INVALID_PARAMS", "无法解析摄像头模式或方位未标定")
             if (CameraPreviewController.state.value.phase == "closing") throw BridgeFailure("BUSY", "摄像头正在关闭")
-            CameraPreviewController.open(activity, mode)
+            CameraPreviewController.openFromMessage(activity, mode, "H5", "h5")
             reply(BridgeReply(accepted().put("state", cameraState())))
         }
         session.register("camera.close") { _, reply ->

@@ -19,6 +19,7 @@ object CameraPreviewController {
     private const val LAUNCH_TIMEOUT_MS = 5_000L
     const val EXTRA_TOKEN = "camera.commandToken"
     private val session = CameraPreviewSession()
+    internal val autoCapture = CameraPreviewAutoCapture()
     private val main = Handler(Looper.getMainLooper())
     private val bsdCountdown = BsdAlarmCountdown(
         schedule = { task, delay -> main.postDelayed(task, delay) },
@@ -44,6 +45,10 @@ object CameraPreviewController {
 
     fun open(context: Context, mode: CameraMode, source: String = "本机预览", fullscreen: Boolean = false) {
         open(context, mode, source, fullscreen, CameraTrace())
+    }
+
+    internal fun openFromMessage(context: Context, mode: CameraMode, source: String, signal: String) {
+        open(context, mode, source, false, CameraTrace(), sampleSignal = signal)
     }
 
     /** 在测试页显式选择后，才将测试模式绑定到本次新建的业务页面。 */
@@ -149,6 +154,7 @@ object CameraPreviewController {
         wholeInput: Boolean = false,
         diagnosticSignal: String? = null,
         immediateTrial: CameraPreviewDiagnosticTrial.Mode? = null,
+        sampleSignal: String? = diagnosticSignal,
     ) {
         checkMain()
         val owner = activity.get()
@@ -157,6 +163,7 @@ object CameraPreviewController {
         val reuse = fullscreen && before.isCurrentMode(mode, wholeInput)
         val launch = !reuse && session.open(mode, wholeInput)
         val token = session.token
+        autoCapture.requested(token, sampleSignal, mode, session.state.renderMode, trace.id, trace.startedAt)
         claimPreview(bsdSignal, trace)
         commandSource = source
         if (!reuse || diagnosticSignal != null) CameraPreviewDiagnosticTrial.finishIfOtherSignal(token, diagnosticSignal)
@@ -174,7 +181,7 @@ object CameraPreviewController {
                 this.fullscreen = true
                 owner?.applyFullscreenControls()
             }
-            if (bound != null) owner?.sampleCurrentMode()
+            if (bound != null || sampleSignal != null) owner?.sampleCurrentMode(manualBound = bound != null)
             syncBsdTimer()
             val coveredAlarm = bsdSignal && before.visible && before.frameReady && owner?.hasWindowFocus() == false
             if ((before.backgrounded || coveredAlarm) && owner != null && SystemClock.uptimeMillis() >= foregroundRetryAt) {
@@ -242,6 +249,7 @@ object CameraPreviewController {
 
     internal fun close(trace: CameraTrace) {
         checkMain()
+        autoCapture.clear(session.token)
         cancelBsdSignal("close")
         trace.log("close", "page=${session.token} activeId=${activeTrace?.id} phase=${session.state.phase} mode=${session.state.mode}")
         CameraPreviewDiagnosticTrial.finish(session.token)
@@ -309,6 +317,7 @@ object CameraPreviewController {
 
     fun detach(owner: HikCameraActivity, token: Long) {
         if (activity.get() != null && activity.get() !== owner) return
+        autoCapture.clear(token)
         if (activity.get() === owner) activity.clear()
         if (lastBsd?.page == token) cancelBsdSignal("detached")
         CameraPreviewDiagnosticTrial.finish(token)

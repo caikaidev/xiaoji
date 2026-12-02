@@ -11,6 +11,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
@@ -182,15 +183,19 @@ object Camera2Source {
         }
         if (id !in list) return fail(capture, "设备 $id 不在 Camera2 列表里（当前 ${list.size} 个: ${list.joinToString()}）")
         val h = handler ?: return fail(capture, "相机线程启动失败")
-        if (diagnostics && direct != null) {
+        if (direct != null) {
             runCatching {
                 val info = manager.getCameraCharacteristics(id)
-                val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                    ?.getOutputSizes(SurfaceTexture::class.java)?.joinToString(limit = 24)
+                val facing = info.get(CameraCharacteristics.LENS_FACING)
                 val activeArray = info.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
                 val orientation = info.get(CameraCharacteristics.SENSOR_ORIENTATION)
-                capture.log("camera_geometry", "cameraId=$id sensorOrientation=$orientation " +
-                    "activeArray=${activeArray?.toShortString()} textureSizes=[$sizes]")
+                val textureSizes = if (diagnostics) {
+                    val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                        ?.getOutputSizes(SurfaceTexture::class.java)?.joinToString(limit = 24)
+                    " textureSizes=[$sizes]"
+                } else ""
+                capture.log("camera_geometry", "cameraId=$id lensFacing=$facing sensorOrientation=$orientation " +
+                    "activeArray=${activeArray?.toShortString()}$textureSizes")
             }.onFailure { capture.log("camera_geometry_unavailable", "error=${it.javaClass.simpleName}") }
         }
 
@@ -283,8 +288,14 @@ object Camera2Source {
                 runCatching {
                     val previewRequest = request.build()
                     if (directOk) logPreviewRequest(previewRequest, capture)
-                    val resultCallback = if (diagnostics && directOk) diagnosticResults(token, capture) else null
-                    s.setRepeatingRequest(previewRequest, resultCallback, handler)
+                    val results = if (directOk) previewResults(token, capture, diagnostics) else null
+                    if (results != null && !diagnostics) {
+                        // 首帧使用同一个预览请求和 Surface。常规连续取流无需逐帧接收元数据。
+                        runCatching { s.capture(previewRequest, results, handler) }.onFailure {
+                            capture.log("capture_result_unavailable", "sample=first submitError=${it.javaClass.simpleName}")
+                        }
+                    }
+                    s.setRepeatingRequest(previewRequest, if (diagnostics) results else null, handler)
                 }
                     .onSuccess {
                         capture.log("stream_started", "cameraId=$id generation=$token")
@@ -310,10 +321,16 @@ object Camera2Source {
     private fun isOutputError(error: Throwable): Boolean = error is IllegalArgumentException ||
         (error is CameraAccessException && error.reason == CameraAccessException.CAMERA_ERROR)
 
-    private fun diagnosticResults(token: Long, capture: CameraTrace): CameraCaptureSession.CaptureCallback =
+    private fun previewResults(token: Long, capture: CameraTrace, diagnostics: Boolean): CameraCaptureSession.CaptureCallback =
         object : CameraCaptureSession.CaptureCallback() {
             private var firstResultAt = -1L
             private var done = false
+
+            override fun onCaptureFailed(s: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) {
+                if (diagnostics || generation.get() != token || session !== s) return
+                capture.log("capture_result_unavailable", "sample=first frame=${failure.frameNumber} reason=${failure.reason}")
+            }
+
             override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
                 if (done || generation.get() != token || session !== s) return
                 val now = SystemClock.elapsedRealtime()

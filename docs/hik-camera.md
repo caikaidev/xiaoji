@@ -56,7 +56,7 @@
 按以下顺序读取 ZIP 中的证据。
 
 1. 在当天日志中找到 `gear_received` 或 `bsd_received`。右转默认应看到 `mode=CH4 renderMode=CH4`，使用右转整帧后应看到 `mode=CH4 renderMode=OVERVIEW`。如有自定义通道标定，`mode` 对应实际标定。普通日志中的 `变换` 会记录显示区域、缩放和平移。按 `page` 找 `evidence_armed`，用 `triggerId` 对应原始消息，`streamId` 对应本次取流。索引中的 `capture=automatic` 表示自动采样，`capture=manual` 表示手动诊断。
-2. 跟随 `streamId` 查看 `camera_geometry`、`capture_request`、`session_configured`、`stream_started` 和 `capture_result`。`surface_attached.buffer` 记录应用请求的尺寸或「系统协商」。`capture_request` 记录预览请求中的裁剪、缩放和旋转。从建流时就启用诊断的页面还会记录驱动在第一帧结果和约 800 毫秒后的结果中报告的 `resultCrop`、`resultZoom`、`resultRotateAndCrop` 和帧号。空值表示驱动未提供。`变换` 行记录小集设置的显示矩阵。
+2. 跟随 `streamId` 查看 `camera_geometry`、`capture_request`、`session_configured`、`stream_started` 和 `capture_result`。`surface_attached.buffer` 记录应用请求的尺寸或「系统协商」。`capture_request` 记录预览请求中的裁剪、缩放和旋转。普通直显建流时，`camera_geometry` 记录设备的 `lensFacing`、`sensorOrientation` 和 `activeArray`。在同一条流的 `capture_result sample=first` 中查看驱动报告的 `resultCrop`、`resultZoom`、`resultRotateAndCrop` 和帧号。空值表示当前 API 或驱动未提供该字段。首帧采样失败可查 `capture_result_unavailable`。建流时启用手动诊断还会记录约 800 毫秒后的结果。`变换` 行记录小集设置的显示矩阵。
 3. 打开 `camera-preview/<事件编号>/`。新建流开启后若仍在等待首个有效纹理更新（自动 250 毫秒、手动 100 毫秒），额外尝试在 `opening/` 留存小集窗口当时显示的画面。`first/` 和 `later/` 两组分别在本次取流已启动后的首个纹理更新、以及约 800 毫秒后请求。自动采样另有 `steady/`，对应约 3 秒后的画面。`source.jpg` 取自相机输出 Surface，保留小集选择象限前的内容。`display.jpg` 取自小集窗口内预览区域，包含本次裁剪、黑边及应用内控件。每路各取最新可用缓冲，`metadata.txt` 记录请求和完成时间，两张图可能相差若干帧。窗口截图不包含其他 App 的页面。
 4. 用道路标线、硬件叠字和画面边缘对照两组取景。如果相机输入已经是单路，窗口却只显示其中一个角落，结合象限矩阵可判断是否发生二次裁剪。如果输入包含四宫格，可核对选中的象限是否显示完整。输入缩略图的像素尺寸记录在 `sourceThumbnailSize`；`sourceActualSize=unknown` 表示实际流尺寸未测得。旧版协商模式的缩略图使用参考画幅，不能凭 JPEG 的宽高判断相机实际输出的比例。
 

@@ -15,6 +15,7 @@ import timber.log.Timber
  */
 class ReplyPlayer(context: Context, private val tts: XfTtsClient, private val voice: String) {
 
+    private val appContext = context.applicationContext
     private val cacheDir = File(context.filesDir, "voice_reply").apply { mkdirs() }
     private val playing = AtomicReference<Thread?>()
 
@@ -69,7 +70,7 @@ class ReplyPlayer(context: Context, private val tts: XfTtsClient, private val vo
     }
 
     private fun playPcm(pcm: ByteArray) {
-        val (track) = createSpeechAudioTrack(AudioTrack.MODE_STATIC, pcm.size)
+        val (track) = createSpeechAudioTrack(appContext, AudioTrack.MODE_STATIC, pcm.size)
         try {
             if (Thread.currentThread().isInterrupted) return
             check(track.write(pcm, 0, pcm.size) == pcm.size) { "唤醒回应音频写入失败" }

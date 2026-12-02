@@ -36,7 +36,7 @@ internal object StreamingTtsPlayback {
                 val bufferSize = maxOf(minimum, 16000) // 至少容纳 500ms，降低网络抖动影响。
                 val manager = context.getSystemService(AudioManager::class.java)
                 val focusLost = AtomicBoolean(false)
-                val (track, attributes) = createSpeechAudioTrack(AudioTrack.MODE_STREAM, bufferSize)
+                val (track, attributes) = createSpeechAudioTrack(context, AudioTrack.MODE_STREAM, bufferSize)
                 var heldFocus: AudioFocusRequest? = null
                 var total = 0L
                 var playing = false

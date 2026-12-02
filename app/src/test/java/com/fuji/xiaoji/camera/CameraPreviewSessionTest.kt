@@ -58,6 +58,18 @@ class CameraPreviewSessionTest {
         assertNull(session.currentBsdPage(ownedPage, finishing = false))
     }
 
+    @Test fun alarmNeedsVisibleFocusedOverviewWithAFrameAndNoError() {
+        val displayed = CameraPreviewSession.State(phase = "open", mode = CameraMode.OVERVIEW,
+            visible = true, frameReady = true)
+        assertTrue(displayed.showsOverviewPicture(windowFocused = true))
+        assertFalse(displayed.showsOverviewPicture(windowFocused = false))
+        assertFalse(displayed.copy(phase = "closing").showsOverviewPicture(true))
+        assertFalse(displayed.copy(visible = false).showsOverviewPicture(true))
+        assertFalse(displayed.copy(frameReady = false).showsOverviewPicture(true))
+        assertFalse(displayed.copy(mode = CameraMode.CH3).showsOverviewPicture(true))
+        assertFalse(displayed.copy(error = "相机断开").showsOverviewPicture(true))
+    }
+
     @Test fun failedClosingAndClosedPreviewsDoNotSuppressSameChannel() {
         val session = CameraPreviewSession()
         val rear = CameraMode.CH2

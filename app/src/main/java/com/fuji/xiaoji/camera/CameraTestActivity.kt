@@ -63,6 +63,15 @@ class CameraTestActivity : PermissionGuardActivity() {
         ViewCompat.requestApplyInsets(scroll)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         val diagnostic = button(page, "业务预览诊断") { choosePreviewDiagnostic() }
+        val simulateAlarm = button(page, "模拟收到 BSD 告警") {
+            if (probe.busy) {
+                Toast.makeText(this, "请等待当前测试完成", Toast.LENGTH_SHORT).show()
+                return@button
+            }
+            survey.pause()
+            stopDirect()
+            HikVehicleMonitor.simulateBsdAlarm(application)
+        }
         val exportPreview = button(page, "导出日志和业务预览快照") { export(includeBusinessPreview = true) }
         val tools = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "高级工具"
@@ -73,6 +82,7 @@ class CameraTestActivity : PermissionGuardActivity() {
         }
         survey = CameraSourceSurvey(this, probe.evidence, { running ->
             diagnostic.isEnabled = !running
+            simulateAlarm.isEnabled = !running
             exportPreview.isEnabled = !running
             if (running) {
                 stopDirect()

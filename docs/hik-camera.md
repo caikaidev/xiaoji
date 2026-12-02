@@ -31,13 +31,13 @@
 
 ## BSD 盲区报警
 
-每次收到海康 `onBSDAlarm` 回调，小集都打开全屏四画面，并从本次回调开始重新计时。连续 **5 秒**没有收到新回调，就自动关闭本次报警预览。再次收到报警可以重新开页。重复回调期间沿用已经打开或正在启动的四画面。
+每次收到海康 `onBSDAlarm` 都直接请求全屏四画面。所有通道、报警类型、补报和空载荷共用这条路径。相邻回调可以间隔很久，主机的 `alarmTime` 仅写日志。已有四画面时复用同一页；旧页正在退出时，退出完成后打开本轮四画面。
 
-所有通道和报警类型都使用同一规则，包括 `detailType=255`、带图片或录像的补报，以及没有携带报警对象的回调。通道、类型、报警时间和附件标记用于现场核查。倒计时采用小集收到回调的时间。
+四画面在前台获得窗口焦点、本次相机流已有新画面后，才开始计 **5 秒**。展示中再次来报，从本次来报重新计满 5 秒。失去焦点、退后台或预览未就绪会中断计时，恢复后重新计满 5 秒。报警页意外退后台时最多主动尝试恢复一次；用户返回、手动预览或 H5/WS 明确接管会结束本轮。同一轮等待 30 秒仍无可见画面时记录失败并释放报警页。间隔至少 5 秒再来报会给新一轮完整的等待时间；若之前的开页请求一直未收到页面确认，可在新回调上重试同一页。报警期间暂存最新档位，回正会清除待显示的方向，报警结束后执行仍有效的转向或倒车。
 
-回正档位不会提前关闭报警四画面。转向、倒车、H5 或手动预览接管页面后，本轮报警倒计时失效。用户主动关闭页面时，本轮倒计时也结束。下一条 BSD 回调仍可按上述规则打开四画面。
+在「摄像头现场测试」点「模拟收到 BSD 告警」可重放现场样本（通道 8、类型 255、速度 0、无附件），和 SDK 共用回调处理、预览、计时逻辑。在普通手机上可以验证页面跳转，四路视频仍需车机的 Camera2 设备 100。该按钮独立于「等待真实转向/报警」的一次性快照采集。
 
-查日志时，从每次 `bsd_received` 跟到同一事件的 `bsd_timer_started` 或 `bsd_timer_renewed`。`gapMs` 表示本轮两次回调之间的间隔。`bsd_timeout` 的 `silenceMs` 是从最后一条回调到超时处理的实际毫秒数，`close` 表示是否发起关页。若倒计时已被新指令或关页取消，可查 `bsd_timer_cancelled` 的原因。
+日志从 `bsd_received`（`origin=sdk` 或 `mock`）追到 `bsd_route`、`launch` / `switch` / `reuse`。同一页的 `window_focus`、`visibility` 和 `preview_state` 给出焦点、前后台和出帧状态。`bsd_display_timer` 的 `WAITING_FOR_PICTURE` 表示等待，`SHOWING_PICTURE` 才表示五秒展示计时开始。`bsd_timeout` 表示展示计时完成，`bsd_display_unavailable` 表示等待画面超时，两者都记录最后的窗口和帧状态以及本阶段的实际持续时间 `phaseMs`。
 
 ## 远程排查画面放大
 
@@ -66,7 +66,7 @@
 | 没有回调 | 查常驻服务启动记录、`monitor_attached accepted=true`、`sdk_connected`、`sdk_disconnected`。缺少录像服务会有 `monitor_unavailable`。启动查询和实时推送分别记为 `gear_reply` 和 `gear_received`。SDK 的主机连接通知另记为 `sdk_host_connected`、`sdk_host_disconnected`，通知错误记为 `sdk_notification_failed`。 |
 | 回调到了但画面不对 | 档位事件核对 `code` 和 `mapping` 的目标象限。BSD 事件从 `bsd_received` 往后查同次预览的 `launch`、`switch` 或 `reuse`，确认 `mode=OVERVIEW`。 |
 | 告警到达但没切屏 | `reuse` 是同画面复用，沿 `activeId` 查已在显示的那一次；`ignored` 的 `reason` 可核对过期回调和过期查询。 |
-| 请求开页后未出现 | 查 `launch`、`attached`、`visibility`；`launch_timeout` 表示 5 秒内页面未接入，`page_blocked` 表示权限引导拦截。 |
+| 请求开页后未出现 | 查 `launch`、`attached`、`visibility`；`launch_timeout` 表示普通预览 5 秒内页面未接入，报警等待画面超时查 `bsd_display_unavailable`，`page_blocked` 表示权限引导拦截。 |
 | 页面已打开但没有画面 | 顺着 `surface_attached → device_opened → session_configured → stream_started` 查，再看页面的 `first_texture_update` 和 `preview_state ready=true`。约 5 秒仍未就绪会记录 `frame_wait`；Camera2 异常写入 `camera_error`。`first_texture_update` 记录纹理首次更新的时刻和当时的 `streaming` 状态，镜头内容和方向仍需现场核对。 |
 | 预览意外消失 | 查 `close` 的输入事件，以及同页的 `visibility`、`surface_detached`、`detached`。 |
 

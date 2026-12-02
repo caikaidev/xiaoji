@@ -8,6 +8,9 @@ class CameraPreviewSession {
         val hasBeenVisible: Boolean = false,
     ) {
         val backgrounded: Boolean get() = hasBeenVisible && !visible
+        internal fun showsOverviewPicture(windowFocused: Boolean): Boolean =
+            phase == "open" && mode == CameraMode.OVERVIEW && visible && windowFocused && frameReady && error == null
+
         fun isCurrentMode(requested: CameraMode): Boolean =
             mode == requested && error == null && (phase == "opening" || phase == "open")
     }

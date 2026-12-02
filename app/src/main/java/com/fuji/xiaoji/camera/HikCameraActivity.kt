@@ -41,6 +41,7 @@ class HikCameraActivity : PermissionGuardActivity() {
     private var foreground = false
     private var activeSurface: Surface? = null
     private var modeStartFrames = 0L
+    private var streamingFrameSeen = false
     private var streamId = "-"
     private var sampleRevision = 0L
     private var frameSampler: CameraPreviewFrameSampler? = null
@@ -161,6 +162,7 @@ class HikCameraActivity : PermissionGuardActivity() {
             status.removeCallbacks(ticker)
             HikLog.removeListener(logListener)
             syncSurface()
+            CameraPreviewController.alarmPageStopped(this)
         }
         super.onStop()
     }
@@ -174,6 +176,11 @@ class HikCameraActivity : PermissionGuardActivity() {
     override fun onPause() {
         if (ownsCamera) CameraPreviewController.update(this, visible = false)
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (ownsCamera) CameraPreviewController.windowFocusChanged(this, hasFocus)
     }
 
     override fun onDestroy() {
@@ -363,6 +370,7 @@ class HikCameraActivity : PermissionGuardActivity() {
         stopFrameSampler("mode_or_stream_replaced")
         frameWaitStart = SystemClock.elapsedRealtime()
         waitReported = false
+        streamingFrameSeen = false
         val surface = activeSurface ?: return
         val trial = activeDiagnosticMode()
         val sampler = trial?.let { armFrameSampler(surface, it) }
@@ -374,6 +382,18 @@ class HikCameraActivity : PermissionGuardActivity() {
             } else ""
             pageLog("first_texture_update", "frames=${cameraView.shownCount} " +
                 "streaming=${Camera2Source.streaming} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart}$producer")
+            confirmStreamingFrame()
+        }
+    }
+
+    private fun confirmStreamingFrame() {
+        if (activeSurface == null) return
+        if (Camera2Source.streaming) {
+            streamingFrameSeen = true
+            updateStatus()
+        } else {
+            // 车机恢复前台时可能先更新上一条流的旧纹理，等本次建流后的纹理再报告就绪。
+            cameraView.onNextTextureFrame = ::confirmStreamingFrame
         }
     }
 
@@ -400,7 +420,7 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private fun updateStatus() {
         val streaming = activeSurface != null && Camera2Source.streaming
-        val ready = streaming && cameraView.shownCount > modeStartFrames &&
+        val ready = streaming && streamingFrameSeen && cameraView.shownCount > modeStartFrames &&
             SystemClock.elapsedRealtime() - cameraView.lastShownAt < 5_000
         val error = Camera2Source.lastError.takeIf { activeSurface != null && it != "-" }
         if (foreground && !waitReported && !ready && SystemClock.elapsedRealtime() - frameWaitStart >= 5_000) {

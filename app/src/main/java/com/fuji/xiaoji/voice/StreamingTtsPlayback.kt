@@ -1,7 +1,6 @@
 package com.fuji.xiaoji.voice
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -32,27 +31,15 @@ internal object StreamingTtsPlayback {
         }
         try {
             withContext(Dispatchers.IO) {
-                val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
                 val minimum = AudioTrack.getMinBufferSize(16000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 check(minimum > 0) { "流式播放器缓冲区配置失败：$minimum" }
                 val bufferSize = maxOf(minimum, 16000) // 至少容纳 500ms，降低网络抖动影响。
-                val track = AudioTrack.Builder().setAudioAttributes(attributes)
-                    .setAudioFormat(AudioFormat.Builder().setSampleRate(16000)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                    .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(bufferSize).build()
                 val manager = context.getSystemService(AudioManager::class.java)
                 val focusLost = AtomicBoolean(false)
-                val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                    .setAudioAttributes(attributes).setOnAudioFocusChangeListener({ change ->
-                        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                            focusLost.set(true)
-                            runCatching { track.pause() }
-                        }
-                    }, Handler(Looper.getMainLooper())).build()
+                val (track, attributes) = createSpeechAudioTrack(AudioTrack.MODE_STREAM, bufferSize)
+                var heldFocus: AudioFocusRequest? = null
                 var total = 0L
                 var playing = false
-                var focusRequested = false
                 suspend fun startPlayback() {
                     currentCoroutineContext().ensureActive()
                     check(!focusLost.get()) { "音频焦点已丢失" }
@@ -63,15 +50,22 @@ internal object StreamingTtsPlayback {
                 }
                 try {
                     check(track.state == AudioTrack.STATE_INITIALIZED) { "流式播放器初始化失败" }
+                    val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                        .setAudioAttributes(attributes).setOnAudioFocusChangeListener({ change ->
+                            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                                focusLost.set(true)
+                                runCatching { track.pause() }
+                            }
+                        }, Handler(Looper.getMainLooper())).build()
                     withTimeout(180_000) {
                         for (chunk in audio) {
                             var offset = 0
                             while (offset < chunk.size) {
                                 currentCoroutineContext().ensureActive()
                                 check(!focusLost.get()) { "音频焦点已丢失" }
-                                if (!focusRequested) {
+                                if (heldFocus == null) {
                                     check(manager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "未取得音频焦点" }
-                                    focusRequested = true
+                                    heldFocus = focus
                                 }
                                 val written = track.write(chunk, offset, chunk.size - offset, AudioTrack.WRITE_NON_BLOCKING)
                                 check(written >= 0) { "流式音频写入失败：code=$written" }
@@ -96,8 +90,11 @@ internal object StreamingTtsPlayback {
                     }
                 } finally {
                     runCatching { track.stop() }
-                    track.release()
-                    if (focusRequested) manager.abandonAudioFocusRequest(focus)
+                    try {
+                        track.release()
+                    } finally {
+                        heldFocus?.let { manager.abandonAudioFocusRequest(it) }
+                    }
                 }
             }
         } finally {

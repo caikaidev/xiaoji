@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.util.AttributeSet
+import android.util.Size
 import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -36,6 +37,8 @@ class HikCameraView @JvmOverloads constructor(
     /** Camera2 直显层：TextureView 支持矩阵变换，可按象限放大画面。 */
     private val textureView = TextureView(context)
     private var textureMode = false
+    internal var textureBufferSize: Size? = null
+        private set
     private val surfaceView = SurfaceView(context)
     private var sourceWidth = 1280
     private var sourceHeight = 720
@@ -54,7 +57,13 @@ class HikCameraView @JvmOverloads constructor(
         }
 
     /** 切换 Camera2 直显 / HDS 位图裁剪两套显示层。 */
-    fun enableTexturePreview(enable: Boolean) {
+    fun enableTexturePreview(enable: Boolean, bufferSize: Size? = null) {
+        textureBufferSize = bufferSize
+        if (enable) {
+            val reference = bufferSize ?: Camera2Source.preferredPreviewSize
+            sourceWidth = reference.width
+            sourceHeight = reference.height
+        }
         textureMode = enable
         textureView.visibility = if (enable) VISIBLE else GONE
         imageView.visibility = if (enable) GONE else VISIBLE
@@ -116,6 +125,15 @@ class HikCameraView @JvmOverloads constructor(
 
     /** 只在请求观察的下一次纹理更新时回调一次。 */
     internal var onNextTextureFrame: (() -> Unit)? = null
+
+    /** 生产端纹理坐标变换，不包含小集选择象限时设置的显示矩阵。 */
+    internal fun producerTransform(): String {
+        val texture = textureView.surfaceTexture ?: return "unavailable"
+        val m = FloatArray(16)
+        texture.getTransformMatrix(m)
+        return "u=[${m[0]},${m[4]},${m[12]}] v=[${m[1]},${m[5]},${m[13]}]"
+    }
+
     var shownCount = 0L
         private set
     var lastShownAt = 0L
@@ -138,13 +156,16 @@ class HikCameraView @JvmOverloads constructor(
         addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                HikLog.i("TextureView 就绪: ${w}x$h")
+                textureBufferSize?.let { st.setDefaultBufferSize(it.width, it.height) }
+                HikLog.i("TextureView 就绪: 视图 ${w}x$h 直显缓冲区=${textureBufferSize ?: "系统协商"}")
                 previewSurface = Surface(st)
                 previewSurfaceChanged?.invoke()
                 applyTextureTransform()
             }
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                // TextureView 尺寸变化时会先把默认缓冲区改成视图大小。
+                textureBufferSize?.let { st.setDefaultBufferSize(it.width, it.height) }
                 applyTextureTransform()
             }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.PixelFormat
+import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -18,6 +19,7 @@ import android.os.SystemClock
 import android.util.Size
 import android.view.Surface
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
  * 标准 Camera2 取流方案。
@@ -29,6 +31,7 @@ import java.util.concurrent.atomic.AtomicLong
 object Camera2Source {
     /** 车机自带预览使用的相机 id；总览画面从这里来。 */
     const val OVERVIEW_ID = "100"
+    internal val preferredPreviewSize = Size(1280, 720)
 
     private const val MIN_FRAME_INTERVAL_MS = 66L
 
@@ -69,6 +72,25 @@ object Camera2Source {
     fun ids(context: Context): List<String> = runCatching {
         manager(context).cameraIdList.toList()
     }.getOrElse { emptyList() }
+
+    /** 选择直显流的尺寸，不随车机窗口的方向或宽高变化。读取特性失败时沿用系统协商。 */
+    internal fun directPreviewSize(context: Context): Size? {
+        val sizes = runCatching {
+            manager(context).getCameraCharacteristics(OVERVIEW_ID)
+                .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(SurfaceTexture::class.java)
+        }.onFailure { HikLog.w("Camera2 读取直显尺寸失败", it) }.getOrNull().orEmpty()
+        val candidates = sizes.filter { it.width > 0 && it.height > 0 }
+        if (preferredPreviewSize in candidates) return preferredPreviewSize
+        // 优先采用预览级分辨率，再按画幅和像素数接近已验证的 720p 规格选择。
+        val previewSizes = candidates.filter { it.width <= 1920 && it.height <= 1080 }
+        val aspect = preferredPreviewSize.width.toDouble() / preferredPreviewSize.height
+        val area = preferredPreviewSize.width.toLong() * preferredPreviewSize.height
+        return previewSizes.ifEmpty { candidates }.minWithOrNull(
+            compareBy<Size> { abs(it.width.toDouble() / it.height - aspect) }
+                .thenBy { abs(it.width.toLong() * it.height - area) },
+        )
+    }
 
     /** 每个设备的朝向、硬件级别和可输出尺寸，用来判断 0~5 是不是单路摄像头。 */
     fun describe(context: Context): String {
@@ -118,7 +140,8 @@ object Camera2Source {
     }
 
     internal fun start(context: Context, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace) {
-        capture.log("camera_start", "cameraId=$id size=${width}x$height direct=${direct != null}")
+        val sizeField = if (direct == null) "size" else "referenceSize"
+        capture.log("camera_start", "cameraId=$id $sizeField=${width}x$height direct=${direct != null}")
         ensureThread()
         val token = generation.incrementAndGet()
         streaming = false
@@ -242,8 +265,9 @@ object Camera2Source {
                     .onSuccess {
                         capture.log("stream_started", "cameraId=$id generation=$token")
                         streaming = true
-                        val how = if (directOk) "直显" else "fmt=${formatName(requestedFormat)}"
-                        mode = "推流中 id=$id ${width}x$height $how"
+                        val how = if (directOk) "直显 参考尺寸=${width}x$height"
+                            else "${width}x$height fmt=${formatName(requestedFormat)}"
+                        mode = "推流中 id=$id $how"
                     }
                     .onFailure { fail(capture, "setRepeatingRequest 失败: ${it.message}") }
             }

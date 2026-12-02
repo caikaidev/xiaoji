@@ -90,9 +90,16 @@ class HikCameraActivity : PermissionGuardActivity() {
         HikCameraSource.environment(this).lines().forEach { HikLog.i(it) }
         Camera2Source.ids(this).let { HikLog.i("Camera2 设备: ${it.joinToString()}") }
 
-        cameraView.enableTexturePreview(true)
+        // 先选择相机支持的尺寸，再让 TextureView 创建 Surface，避免按横屏窗口尺寸建流。
+        cameraView.visibility = View.INVISIBLE
         cameraView.previewSurfaceChanged = ::syncSurface
         applyRequestedMode(requestedMode)
+        lifecycleScope.launch {
+            val size = withContext(Dispatchers.IO) { Camera2Source.directPreviewSize(applicationContext) }
+            if (isFinishing) return@launch
+            cameraView.enableTexturePreview(true, size)
+            cameraView.visibility = View.VISIBLE
+        }
     }
 
     private fun syncSurface() {
@@ -109,8 +116,10 @@ class HikCameraActivity : PermissionGuardActivity() {
             Camera2Source.resetStats()
             val capture = CameraTrace()
             streamId = capture.id
-            pageLog("surface_attached", "view=${cameraView.width}x${cameraView.height}")
-            Camera2Source.start(this, Camera2Source.OVERVIEW_ID, 1280, 720, target, capture)
+            val bufferSize = cameraView.textureBufferSize
+            val size = bufferSize ?: Camera2Source.preferredPreviewSize
+            pageLog("surface_attached", "view=${cameraView.width}x${cameraView.height} buffer=${bufferSize ?: "系统协商"}")
+            Camera2Source.start(this, Camera2Source.OVERVIEW_ID, size.width, size.height, target, capture)
             observeNextFrame()
         }
         updateStatus()
@@ -333,7 +342,8 @@ class HikCameraActivity : PermissionGuardActivity() {
         if (activeSurface == null) return
         cameraView.onNextTextureFrame = {
             pageLog("first_texture_update", "frames=${cameraView.shownCount} " +
-                "streaming=${Camera2Source.streaming} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart}")
+                "streaming=${Camera2Source.streaming} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart} " +
+                "producerTransform=${cameraView.producerTransform()}")
         }
     }
 
@@ -346,6 +356,9 @@ class HikCameraActivity : PermissionGuardActivity() {
             waitReported = true
             pageLog("frame_wait", "surface=${activeSurface != null} streaming=$streaming frames=${cameraView.shownCount} " +
                 "baseline=$modeStartFrames error=${error ?: "-"}")
+        }
+        if (ready && !CameraPreviewController.state.value.frameReady) {
+            pageLog("texture_ready", "producerTransform=${cameraView.producerTransform()}")
         }
         CameraPreviewController.previewStatus(this, ready, error)
         status.text = when {

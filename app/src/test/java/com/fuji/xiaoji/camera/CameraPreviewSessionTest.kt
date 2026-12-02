@@ -42,6 +42,22 @@ class CameraPreviewSessionTest {
         assertTrue(session.state.isCurrentMode(alarmMode))
     }
 
+    @Test fun bsdRenewalRetainsTheOwnedPageBeforeAnotherOpenAndDropsItOnExit() {
+        val session = CameraPreviewSession()
+        session.open(CameraMode.OVERVIEW)
+        val ownedPage = session.token
+        assertNull(session.currentBsdPage(null, finishing = false))
+        assertEquals(ownedPage, session.currentBsdPage(ownedPage, finishing = false))
+        session.attach(ownedPage)
+        assertEquals(ownedPage, session.currentBsdPage(ownedPage, finishing = false))
+        assertNull(session.currentBsdPage(ownedPage, finishing = true))
+        session.close()
+        assertNull(session.currentBsdPage(ownedPage, finishing = false))
+        session.detach(ownedPage)
+        session.open(CameraMode.CH4)
+        assertNull(session.currentBsdPage(ownedPage, finishing = false))
+    }
+
     @Test fun failedClosingAndClosedPreviewsDoNotSuppressSameChannel() {
         val session = CameraPreviewSession()
         val rear = CameraMode.CH2

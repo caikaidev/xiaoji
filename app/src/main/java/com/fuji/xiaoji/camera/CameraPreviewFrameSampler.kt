@@ -90,6 +90,8 @@ internal class CameraPreviewFrameSampler(
 
         val buffer = view.textureBufferSize
         val reference = buffer ?: Camera2Source.preferredPreviewSize
+        // PixelCopy 会把整个输入缩放到我们提供的位图。位图宽高不能代表车机实际输出。
+        val thumbnailBasis = if (buffer == null) "display_reference" else "requested_buffer"
         val pos = IntArray(2)
         view.getLocationInWindow(pos)
         val rect = Rect(pos[0], pos[1], pos[0] + view.width, pos[1] + view.height)
@@ -99,7 +101,9 @@ internal class CameraPreviewFrameSampler(
             "textureTimestampNs=${view.textureTimestampNs} producerTransform=${view.producerTransform()}"
         val metadata = "$eventDetails armedAtMs=$armedAt sampleAtMs=${SystemClock.elapsedRealtime()} " +
             "frame=${view.shownCount} lastUpdateMs=${view.lastShownAt} $textureInfo " +
-            "buffer=${buffer ?: "system"} sourceReference=$reference view=${view.width}x${view.height} " +
+            "requestedBufferSize=${buffer ?: "system"} sourceActualSize=unknown " +
+            "sourceReference=${reference.width}x${reference.height} sourceThumbnailBasis=$thumbnailBasis " +
+            "view=${view.width}x${view.height} " +
             "windowRect=${rect.toShortString()} windowIncludesOwnOverlays=true " +
             view.displayTransform()
 
@@ -112,7 +116,9 @@ internal class CameraPreviewFrameSampler(
             val b = display ?: return
             if (beforeFirst) openingPending = false else pendingPairs--
             val overlap = beforeFirst && b.status == "ok" && firstTextureAt in b.requestedAt..b.completedAt
-            val result = "$metadata source=${a.status} sourceRequestMs=${a.requestedAt} sourceDoneMs=${a.completedAt} " +
+            val sourceThumbnailSize = a.bitmap?.let { "${it.width}x${it.height}" } ?: "none"
+            val result = "$metadata source=${a.status} sourceThumbnailSize=$sourceThumbnailSize " +
+                "sourceRequestMs=${a.requestedAt} sourceDoneMs=${a.completedAt} " +
                 "display=${b.status} displayRequestMs=${b.requestedAt} displayDoneMs=${b.completedAt} " +
                 "firstTextureUpdateMs=$firstTextureAt openingOverlapsFirstTexture=$overlap"
             HikLog.i("CameraEvidence event=$eventId sample=$label $result")

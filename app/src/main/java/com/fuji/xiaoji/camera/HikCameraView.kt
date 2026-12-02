@@ -57,12 +57,20 @@ class HikCameraView @JvmOverloads constructor(
             HikLog.i("切换显示: ${value.label} | 视图 ${width}x$height 帧 ${shown?.let { "${it.width}x${it.height}" } ?: "无"}")
         }
 
+    /** 查询尺寸期间不创建 HDS Surface，也不提前把窗口尺寸交给 Camera2。 */
+    internal fun prepareForTexturePreview() {
+        textureView.visibility = GONE
+        imageView.visibility = GONE
+        surfaceView.visibility = GONE
+    }
+
     /** 切换 Camera2 直显 / HDS 位图裁剪两套显示层。 */
     fun enableTexturePreview(enable: Boolean, bufferSize: Size? = null) {
         textureBufferSize = bufferSize
-        if (enable && bufferSize != null) {
-            sourceWidth = bufferSize.width
-            sourceHeight = bufferSize.height
+        if (enable) {
+            val reference = bufferSize ?: Camera2Source.preferredPreviewSize
+            sourceWidth = reference.width
+            sourceHeight = reference.height
         }
         textureMode = enable
         textureView.visibility = if (enable) VISIBLE else GONE
@@ -70,6 +78,26 @@ class HikCameraView @JvmOverloads constructor(
         surfaceView.visibility = if (enable) GONE else VISIBLE
         if (enable) applyTextureTransform()
         HikLog.i("显示层: ${if (enable) "TextureView 直显" else "SurfaceView + 位图裁剪"}")
+    }
+
+    /** 销毁被拒绝的固定尺寸缓冲区。重新附着后 TextureView 用窗口尺寸创建全新的 SurfaceTexture。 */
+    internal fun retryWithNegotiatedBuffer() {
+        if (textureBufferSize == null) return
+        val index = indexOfChild(textureView)
+        removeView(textureView)
+        enableTexturePreview(true)
+        addView(textureView, index, textureView.layoutParams)
+    }
+
+    private fun applyFixedBuffer(texture: SurfaceTexture): Boolean {
+        val size = textureBufferSize ?: return true
+        return try {
+            texture.setDefaultBufferSize(size.width, size.height)
+            true
+        } catch (error: RuntimeException) {
+            HikLog.w("TextureView 固定缓冲区失败 requested=$size retry=system", error)
+            false
+        }
     }
 
     /** 在纹理内选取象限，再将整个视图等比居中显示。 */
@@ -170,7 +198,7 @@ class HikCameraView @JvmOverloads constructor(
         addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                textureBufferSize?.let { st.setDefaultBufferSize(it.width, it.height) }
+                if (!applyFixedBuffer(st)) enableTexturePreview(true)
                 val bufferInfo = if (diagnosticsEnabled?.invoke() == true) " 直显缓冲区=${textureBufferSize ?: "系统协商"}" else ""
                 HikLog.i("TextureView 就绪: ${w}x$h$bufferInfo")
                 previewSurface = Surface(st)
@@ -180,7 +208,12 @@ class HikCameraView @JvmOverloads constructor(
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
                 // TextureView 尺寸变化时会先把默认缓冲区改成视图大小。
-                textureBufferSize?.let { st.setDefaultBufferSize(it.width, it.height) }
+                if (!applyFixedBuffer(st)) {
+                    // 在布局回调返回后重建，迟到的任务不能替换已销毁或更新的纹理。
+                    post {
+                        if (!released && isAttachedToWindow && textureView.surfaceTexture === st) retryWithNegotiatedBuffer()
+                    }
+                }
                 applyTextureTransform()
             }
 

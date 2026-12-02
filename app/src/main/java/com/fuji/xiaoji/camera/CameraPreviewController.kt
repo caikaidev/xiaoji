@@ -9,6 +9,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.lang.ref.WeakReference
 
+/** 续期和超时只接手仍在启动或显示的同一个报警页。 */
+internal fun CameraPreviewSession.currentBsdPage(page: Long?, finishing: Boolean): Long? =
+    page?.takeIf { it == token && !finishing && (state.phase == "opening" || state.phase == "open") }
+
 /** H5/原生入口共用的设备执行器；未来 WS 适配器也调用这里，不另起一套摄像头生命周期。 */
 object CameraPreviewController {
     private const val LAUNCH_TIMEOUT_MS = 5_000L
@@ -57,18 +61,20 @@ object CameraPreviewController {
             return false
         }
         val previous = lastBsd
-        val signal = BsdSignal(trace, deadline)
+        val finishing = activity.get()?.isFinishing == true
+        // 开页检查也可能跨过截止时间，续期时就接手旧报警页的关闭责任。
+        val signal = BsdSignal(trace, deadline, session.currentBsdPage(previous?.page, finishing))
         lastBsd = signal
         trace.log(if (previous == null) "bsd_timer_started" else "bsd_timer_renewed",
             "previousId=${previous?.trace?.id} gapMs=${previous?.let { deadline - it.deadline }} " +
                 "timeoutMs=${BsdAlarmCountdown.TIMEOUT_MS} remainingMs=$remaining")
         // 物理返回刚执行 finish 时，onDestroy 尚未解绑。让新报警等待旧相机释放。
-        if (activity.get()?.isFinishing == true && session.state.phase == "open") {
+        if (finishing && session.state.phase == "open") {
             session.close()
             publish()
         }
         bsdCountdown.renew((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)) {
-            val owned = signal.page == session.token && session.state.phase in setOf("opening", "open")
+            val owned = session.currentBsdPage(signal.page, activity.get()?.isFinishing == true) != null
             trace.log("bsd_timeout", "page=${signal.page} silenceMs=${SystemClock.elapsedRealtime() - receivedAt} close=$owned")
             lastBsd = null
             if (owned) close(trace)

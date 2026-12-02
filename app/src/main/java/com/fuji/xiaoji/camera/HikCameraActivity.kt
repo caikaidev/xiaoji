@@ -95,14 +95,13 @@ class HikCameraActivity : PermissionGuardActivity() {
         Camera2Source.ids(this).let { HikLog.i("Camera2 设备: ${it.joinToString()}") }
 
         if (diagnosticMode != null) cameraView.diagnosticsEnabled = { activeDiagnosticMode() != null }
-        if (diagnosticMode == CameraPreviewDiagnosticTrial.Mode.FIXED) {
-            // 仅固定缓冲区试验等待相机尺寸；普通预览及现网对照立即打开。
-            cameraView.visibility = View.INVISIBLE
+        if (diagnosticMode != CameraPreviewDiagnosticTrial.Mode.LIVE) {
+            // 按相机支持的尺寸建流，避免横屏窗口的宽高影响取流。旧版协商仅用于现场对照。
+            cameraView.prepareForTexturePreview()
             lifecycleScope.launch {
                 val size = withContext(Dispatchers.IO) { Camera2Source.directPreviewSize(applicationContext) }
-                if (isFinishing) return@launch
+                if (isFinishing || isDestroyed) return@launch
                 cameraView.enableTexturePreview(true, size)
-                cameraView.visibility = View.VISIBLE
             }
         } else cameraView.enableTexturePreview(true)
         cameraView.previewSurfaceChanged = ::syncSurface
@@ -131,9 +130,17 @@ class HikCameraActivity : PermissionGuardActivity() {
             val bufferSize = cameraView.textureBufferSize
             val size = bufferSize ?: Camera2Source.preferredPreviewSize
             val diagnostics = activeDiagnosticMode() != null
-            val bufferInfo = if (diagnostics) " buffer=${bufferSize ?: "系统协商"}" else ""
-            pageLog("surface_attached", "view=${cameraView.width}x${cameraView.height}$bufferInfo")
-            Camera2Source.start(this, Camera2Source.OVERVIEW_ID, size.width, size.height, target, capture, diagnostics)
+            pageLog("surface_attached", "view=${cameraView.width}x${cameraView.height} buffer=${bufferSize ?: "系统协商"}")
+            val fallback: ((String) -> Unit)? = if (bufferSize == null) null else { reason ->
+                runOnUiThread {
+                    if (foreground && !isFinishing && !isDestroyed && activeSurface === target &&
+                        target.isValid && streamId == capture.id) {
+                        pageLog("buffer_fallback", "requested=$bufferSize reason=$reason retry=system")
+                        cameraView.retryWithNegotiatedBuffer()
+                    }
+                }
+            }
+            Camera2Source.start(this, Camera2Source.OVERVIEW_ID, size.width, size.height, target, capture, diagnostics, fallback)
             observeNextFrame(newStream = true)
         }
         updateStatus()

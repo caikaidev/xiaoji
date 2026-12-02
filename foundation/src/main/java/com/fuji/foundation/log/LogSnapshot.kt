@@ -12,9 +12,7 @@ class LogSnapshot private constructor(private val sources: List<Source>) : Close
     private class Source(val name: String, val input: RandomAccessFile, val length: Long)
 
     /** 仅读取捕获时的字节数，追加日志不会改变本次归档，也不需要将整个文件读入内存。 */
-    fun writeZip(target: File): File = writeZip(target) {}
-
-    fun writeZip(target: File, appendEntries: (ZipOutputStream) -> Unit): File {
+    fun writeZip(target: File): File {
         try {
             ZipOutputStream(target.outputStream().buffered()).use { zip ->
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -30,7 +28,6 @@ class LogSnapshot private constructor(private val sources: List<Source>) : Close
                     }
                     zip.closeEntry()
                 }
-                appendEntries(zip)
             }
             return target
         } catch (e: Exception) {

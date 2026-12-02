@@ -4,6 +4,7 @@ import android.os.SystemClock
 
 /** 只在现场测试页显式启用。所有入口都由主线程调用，进程退出时自动失效。 */
 internal object CameraPreviewDiagnosticTrial {
+    /** FIXED 使用业务预览的尺寸策略，LIVE 用旧版系统协商方式作对照。 */
     enum class Mode { LIVE, FIXED }
 
     private data class Trial(val mode: Mode, val pageToken: Long?, val expiresAt: Long)

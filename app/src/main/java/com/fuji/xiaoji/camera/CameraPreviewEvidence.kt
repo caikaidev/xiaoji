@@ -12,7 +12,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.math.roundToInt
 
-/** 预览快照留在应用缓存，只有设置中明确选择带快照的手动上传才会读取。 */
+/** 业务预览快照缓存在本机，供摄像头现场测试页导出和分享。 */
 internal object CameraPreviewEvidence {
     private const val MAX_EVENTS = 6
     private const val SAMPLES_PER_EVENT = 3
@@ -72,8 +72,8 @@ internal object CameraPreviewEvidence {
         }
     }
 
-    /** 上传线程调用。在采集队列中固定最新的文件内容，写 ZIP 时后续采集仍可进行。 */
-    fun appendToZip(context: Context, zip: ZipOutputStream): Int {
+    /** 测试页在后台归档。先固定最新样本，后续采集可与 ZIP 写入并行。 */
+    fun appendToZip(context: Context, zip: ZipOutputStream) {
         val root = File(context.cacheDir, "camera-preview-evidence")
         val files = worker.submit(Callable {
             prune(root).flatMap { event ->
@@ -97,7 +97,6 @@ internal object CameraPreviewEvidence {
             zip.write(bytes)
             zip.closeEntry()
         }
-        return files.count { it.first.endsWith(".jpg") }
     }
 
     private fun writeImage(bitmap: Bitmap?, file: File): String {

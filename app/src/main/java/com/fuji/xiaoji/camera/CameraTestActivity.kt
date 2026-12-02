@@ -123,11 +123,11 @@ class CameraTestActivity : PermissionGuardActivity() {
     }
 
     private fun choosePreviewDiagnostic() {
-        var mode = CameraPreviewDiagnosticTrial.Mode.LIVE
+        var mode = CameraPreviewDiagnosticTrial.Mode.FIXED
         MaterialAlertDialogBuilder(this)
             .setTitle("选择本次业务预览的取流方式")
-            .setSingleChoiceItems(arrayOf("现网取流（车机协商尺寸）", "验证固定尺寸（优先 1280×720）"), 0) { _, index ->
-                mode = if (index == 0) CameraPreviewDiagnosticTrial.Mode.LIVE else CameraPreviewDiagnosticTrial.Mode.FIXED
+            .setSingleChoiceItems(arrayOf("业务预览（固定取流尺寸，优先 1280×720）", "旧版对照（车机协商尺寸）"), 0) { _, index ->
+                mode = if (index == 0) CameraPreviewDiagnosticTrial.Mode.FIXED else CameraPreviewDiagnosticTrial.Mode.LIVE
             }
             .setPositiveButton("立即打开业务预览") { _, _ -> startPreviewDiagnostic(mode, waitForSignal = false) }
             .setNeutralButton("等待真实转向/报警") { _, _ -> startPreviewDiagnostic(mode, waitForSignal = true) }

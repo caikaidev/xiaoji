@@ -41,18 +41,18 @@
 
 ## 远程排查画面放大
 
-在 Prod 包的「设置」页长按标题并输入调试密码，进入「调试设置 → 帮助与维护 → 摄像头预览」。打开「摄像头现场测试」里的「业务预览诊断」。普通开页沿用现网取流和显示方式，快照只对显式启用的测试预览采集。
+在 Prod 包的「设置」页长按标题并输入调试密码，进入「调试设置 → 帮助与维护 → 摄像头预览」。打开「摄像头现场测试」里的「业务预览诊断」。业务预览通过 Camera2 设备 100 取流，固定相机缓冲区与显示矩阵使用同一参考尺寸。仅在测试页主动开启诊断时采集业务预览快照。
 
-- 默认「现网取流」按车机原有方式协商缓冲区。需要比较不同取流尺寸时，可单独开一轮「验证固定尺寸」，优先使用设备支持的 1280×720。
+- 默认选项「业务预览（固定取流尺寸，优先 1280×720）」使用和日常预览相同的取流与显示路径。若需对照横屏放大现象，可另开一轮「旧版对照（车机协商尺寸）」，保留相同的镜头、方向和窗口。相机未公布可用尺寸时按车机协商。若驱动拒绝固定缓冲区的会话，日志会记录 `buffer_fallback`，当前页用新 Surface 按协商方式重试一次。
 - 「立即打开业务预览」打开与业务相同的 Camera2 页面，可在总览和四个象限之间手动对照。「等待真实转向/报警」返回上一页，2 分钟内下一次实际转向、倒车或 BSD 回调新开的业务预览才会绑定。H5、WS、手动打开和启动档位查询均不会消耗这次等待。一次只绑定一个页面，采集窗口最多 20 秒，关页即结束。
-- 复现后可在现场测试页点「导出日志和业务预览快照」分享 ZIP，或在普通设置中选择「上传日志 → 日志和预览快照」。取用完整 ZIP。后台定时上传与「仅上传日志」只包含文本。
+- 复现后回到现场测试页，点「导出日志和业务预览快照」，选择系统分享目标。ZIP 内含日志、状态报告及本机最近的业务预览样本。厂家直显的历史图片由原厂家测试入口导出。普通设置的「上传日志」和后台定时上传均只发送文本日志。
 
 按以下顺序读取 ZIP 中的证据。
 
 1. 在当天日志中找到 `gear_received`、`bsd_received` 或打开预览的指令，再看 `mapping`、`launch/switch/reuse`。跟踪同一 `page`，从 `evidence_armed` 取事件编号和 `streamId`。重复指令复用画面时从 `activeId` 回查已有预览。
-2. 跟随 `streamId` 查看 `camera_geometry`、`capture_request`、`session_configured` 和 `stream_started`。`surface_attached` 中的 `buffer` 是 App 请求的尺寸，`capture_request` 中的缩放、裁剪、旋转值来自预览请求模板。空值表示未提供。`变换` 行记录 App 实际设置的纹理矩阵、视图缩放和显示区域。
+2. 跟随 `streamId` 查看 `camera_geometry`、`capture_request`、`session_configured`、`stream_started` 和 `capture_result`。`surface_attached.buffer` 记录应用请求的尺寸或「系统协商」。`capture_request` 记录预览请求中的裁剪、缩放和旋转。诊断模式还会记录驱动在第一帧结果和约 800 毫秒后的结果中报告的 `resultCrop`、`resultZoom`、`resultRotateAndCrop` 和帧号。空值表示驱动未提供。`变换` 行记录小集设置的显示矩阵。
 3. 打开 `camera-preview/<事件编号>/`。新建流约 100 毫秒后若仍在等待首个纹理更新，额外尝试在 `opening/` 留存小集窗口当时显示的画面。`first/` 和 `later/` 两组分别在首个纹理更新后、约 800 毫秒后请求。`source.jpg` 取自相机输出 Surface，保留小集选择象限前的内容。`display.jpg` 取自小集窗口内预览区域，包含本次裁剪、黑边及应用内控件。每路各取最新可用缓冲，`metadata.txt` 记录请求和完成时间，两张图可能相差若干帧。窗口截图不包含其他 App 的页面。
-4. 当 `source.jpg` 已是完整的单路画面，而 `display.jpg` 只有该路的一角，配合 `textureScale` 和象限列、行可以确认小集又裁了一次。如果输入是四宫格，对比目标格四周的叠字、标线等固定参照物即可验证显示范围。两组间只有输入内容变化时，可据此继续查海康输出。
+4. 用道路标线、硬件叠字和画面边缘对照两组取景。如果相机输入已经是单路，窗口却只显示其中一个角落，结合象限矩阵可判断是否发生二次裁剪。如果输入包含四宫格，可核对选中的象限是否显示完整。输入缩略图的像素尺寸记录在 `sourceThumbnailSize`；`sourceActualSize=unknown` 表示实际流尺寸未测得。旧版协商模式的缩略图使用参考画幅，不能凭 JPEG 的宽高判断相机实际输出的比例。
 
 如果回正、切换视角、Surface 销毁、像素复制失败或实际没有可读缓冲，查看 `CameraEvidence` 及对应目录的 `metadata.txt`。只读到一侧时仍保留该侧。缓存按事件保留最近 6 次，写入或打包时清理超过 24 小时的旧事件。
 
@@ -65,7 +65,7 @@
 | 左右转无反应且档位码无法解析 | 查看 `gear_received` 的 `raw` 和 `rawLength`，并对照同一时刻的 `io_received`（主机线束编号及电平）和 `sdk_preview_changed`（SDK 原始值）。`query_failed errorCode=305` 表示主机不支持该查询命令。 |
 | 没有回调 | 查常驻服务启动记录、`monitor_attached accepted=true`、`sdk_connected`、`sdk_disconnected`。缺少录像服务会有 `monitor_unavailable`。启动查询和实时推送分别记为 `gear_reply` 和 `gear_received`。SDK 的主机连接通知另记为 `sdk_host_connected`、`sdk_host_disconnected`，通知错误记为 `sdk_notification_failed`。 |
 | 回调到了但画面不对 | 档位事件核对 `code` 和 `mapping` 的目标象限。BSD 事件从 `bsd_received` 往后查同次预览的 `launch`、`switch` 或 `reuse`，确认 `mode=OVERVIEW`。 |
-| 告警到达但没切屏 | `reuse` 是同画面复用，沿 `activeId` 查已在显示的那一次；`ignored` 的 `reason` 区分附件补报、无效值或过期查询。 |
+| 告警到达但没切屏 | `reuse` 是同画面复用，沿 `activeId` 查已在显示的那一次；`ignored` 的 `reason` 可核对过期回调和过期查询。 |
 | 请求开页后未出现 | 查 `launch`、`attached`、`visibility`；`launch_timeout` 表示 5 秒内页面未接入，`page_blocked` 表示权限引导拦截。 |
 | 页面已打开但没有画面 | 顺着 `surface_attached → device_opened → session_configured → stream_started` 查，再看页面的 `first_texture_update` 和 `preview_state ready=true`。约 5 秒仍未就绪会记录 `frame_wait`；Camera2 异常写入 `camera_error`。`first_texture_update` 记录纹理首次更新的时刻和当时的 `streaming` 状态，镜头内容和方向仍需现场核对。 |
 | 预览意外消失 | 查 `close` 的输入事件，以及同页的 `visibility`、`surface_detached`、`detached`。 |

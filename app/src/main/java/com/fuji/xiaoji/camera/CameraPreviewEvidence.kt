@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 /** 预览快照留在应用缓存，只有设置中明确选择带快照的手动上传才会读取。 */
 internal object CameraPreviewEvidence {
     private const val MAX_EVENTS = 6
-    private const val SAMPLES_PER_EVENT = 2
+    private const val SAMPLES_PER_EVENT = 3
     private const val MAX_IMAGE_BYTES = 96 * 1024
     private const val MAX_METADATA_BYTES = 4 * 1024
     private const val IMAGE_EDGE = 640

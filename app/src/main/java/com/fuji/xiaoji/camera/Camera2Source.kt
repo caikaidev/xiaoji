@@ -140,8 +140,9 @@ object Camera2Source {
         start(context, id, width, height, direct, CameraTrace())
     }
 
-    internal fun start(context: Context, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace) {
-        val sizeField = if (direct == null) "size" else "referenceSize"
+    internal fun start(context: Context, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace,
+                       diagnostics: Boolean = false) {
+        val sizeField = if (diagnostics && direct != null) "referenceSize" else "size"
         capture.log("camera_start", "cameraId=$id $sizeField=${width}x$height direct=${direct != null}")
         ensureThread()
         val token = generation.incrementAndGet()
@@ -152,12 +153,13 @@ object Camera2Source {
             closeInternal(true)
             if (token == generation.get()) {
                 resetStats()
-                open(app, token, id, width, height, direct, capture)
+                open(app, token, id, width, height, direct, capture, diagnostics)
             } else capture.log("camera_cancelled", "generation=$token")
         }
     }
 
-    private fun open(context: Context, token: Long, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace): String {
+    private fun open(context: Context, token: Long, id: String, width: Int, height: Int, direct: Surface?,
+                     capture: CameraTrace, diagnostics: Boolean): String {
         val manager = runCatching { manager(context) }.getOrElse {
             fail(capture, "CameraManager 不可用: ${it.message}")
             return lastError
@@ -177,7 +179,7 @@ object Camera2Source {
         }
         if (id !in list) return fail(capture, "设备 $id 不在 Camera2 列表里（当前 ${list.size} 个: ${list.joinToString()}）")
         val h = handler ?: return fail(capture, "相机线程启动失败")
-        if (direct != null) {
+        if (diagnostics && direct != null) {
             runCatching {
                 val info = manager.getCameraCharacteristics(id)
                 val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
@@ -211,7 +213,7 @@ object Camera2Source {
                 capture.log("device_opened", "cameraId=$id generation=$token")
                 device = camera
                 openedId = id
-                runCatching { openSession(camera, token, id, width, height, direct, capture) }
+                runCatching { openSession(camera, token, id, width, height, direct, capture, diagnostics) }
                     .onFailure {
                         fail(capture, "建立会话失败: ${it.message}")
                         runCatching { camera.close() }
@@ -250,7 +252,8 @@ object Camera2Source {
         }
     }
 
-    private fun openSession(camera: CameraDevice, token: Long, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace) {
+    private fun openSession(camera: CameraDevice, token: Long, id: String, width: Int, height: Int, direct: Surface?,
+                            capture: CameraTrace, diagnostics: Boolean) {
         val targets = ArrayList<Surface>(2)
         val directOk = direct != null && direct.isValid
         if (direct != null && direct.isValid) {
@@ -267,29 +270,22 @@ object Camera2Source {
         targets.forEach { request.addTarget(it) }
         request.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
         request.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
-        val previewRequest = request.build()
-        if (directOk) {
-            runCatching {
-                val crop = previewRequest.get(CaptureRequest.SCALER_CROP_REGION)
-                val zoom = if (Build.VERSION.SDK_INT >= 30) previewRequest.get(CaptureRequest.CONTROL_ZOOM_RATIO) else null
-                val rotate = if (Build.VERSION.SDK_INT >= 31) previewRequest.get(CaptureRequest.SCALER_ROTATE_AND_CROP) else null
-                capture.log("capture_request", "template=PREVIEW requestCrop=${crop?.toShortString()} " +
-                    "requestZoom=$zoom requestRotateAndCrop=$rotate")
-            }.onFailure { capture.log("capture_request_unavailable", "error=${it.javaClass.simpleName}") }
-        }
 
         camera.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {
                 if (generation.get() != token || device !== camera) { s.close(); return }
                 capture.log("session_configured", "cameraId=$id generation=$token")
                 session = s
-                runCatching { s.setRepeatingRequest(previewRequest, null, handler) }
+                runCatching {
+                    val previewRequest = request.build()
+                    if (diagnostics && directOk) logPreviewRequest(previewRequest, capture)
+                    s.setRepeatingRequest(previewRequest, null, handler)
+                }
                     .onSuccess {
                         capture.log("stream_started", "cameraId=$id generation=$token")
                         streaming = true
-                        val how = if (directOk) "直显 参考尺寸=${width}x$height"
-                            else "${width}x$height fmt=${formatName(requestedFormat)}"
-                        mode = "推流中 id=$id $how"
+                        val how = if (directOk) "直显" else "fmt=${formatName(requestedFormat)}"
+                        mode = "推流中 id=$id ${width}x$height $how"
                     }
                     .onFailure { fail(capture, "setRepeatingRequest 失败: ${it.message}") }
             }
@@ -299,6 +295,16 @@ object Camera2Source {
                 fail(capture, "会话配置失败 id=$id")
             }
         }, handler)
+    }
+
+    private fun logPreviewRequest(request: CaptureRequest, capture: CameraTrace) {
+        runCatching {
+            val crop = request.get(CaptureRequest.SCALER_CROP_REGION)
+            val zoom = if (Build.VERSION.SDK_INT >= 30) request.get(CaptureRequest.CONTROL_ZOOM_RATIO) else null
+            val rotate = if (Build.VERSION.SDK_INT >= 31) request.get(CaptureRequest.SCALER_ROTATE_AND_CROP) else null
+            capture.log("capture_request", "template=PREVIEW requestCrop=${crop?.toShortString()} " +
+                "requestZoom=$zoom requestRotateAndCrop=$rotate")
+        }.onFailure { capture.log("capture_request_unavailable", "error=${it.javaClass.simpleName}") }
     }
 
     private fun onImageAvailable(r: ImageReader) {

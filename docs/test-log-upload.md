@@ -5,7 +5,7 @@
 - 地址来自 `BuildConfig.HTTP_URL`（`xiaoji.http.url`），与当前登录、定位接口一致。
 - `POST /app-api/app/checkUploadLog` 发送 JSON：`type="app"`、`equipCode=ANDROID_ID`、`timestamp=Unix 毫秒`、`version=VERSION_NAME`。HTTP 成功且 `code=0` 时读取 `data.upload`，仅字符串 `"1"` 触发上传，`"0"` 跳过，其他响应视为本轮失败。
 - `POST /app-api/app/uploadLog` 发送 multipart：`data` 为同结构的 JSON 字符串（上传时生成时间戳），`file` 为 `application/zip` 日志快照。必须同时 HTTP 成功、业务 `code=0` 才记为上传成功，`data=null` 合法。
-- 默认上传 foundation 当前保留的每日文本日志（最近三天），ZIP 保留各文件原文。设置中的「日志和预览快照」额外附带最近的摄像头诊断样本，路径为 `camera-preview/<事件编号>/<first 或 later>/`。每组包含取样信息，以及可用的输入画面、显示画面 JPEG。定时上传和「仅上传日志」沿用纯文本 ZIP。现场操作与判读步骤见[海康摄像头](hik-camera.md#远程排查画面放大)。
+- 默认上传 foundation 当前保留的每日文本日志（最近三天），ZIP 保留各文件原文。只有在摄像头现场测试页开启「业务预览诊断」才会采样。「日志和预览快照」附带最近的诊断样本，路径为 `camera-preview/<事件编号>/`，其中 `opening/`、`first/`、`later/` 按实际采集情况包含取样信息和 JPEG。定时上传和「仅上传日志」沿用纯文本 ZIP。现场操作与判读步骤见[海康摄像头](hik-camera.md#远程排查画面放大)。
 
 快照在日志写线程刷新缓冲后固定文件句柄和字节长度，再由上传线程读取固定范围生成 ZIP。后续追加继续写入原文件，跨天删除也不影响已打开的旧文件。ZIP 位于应用缓存 `server-log-upload/`，上传期间内容和长度固定；成功、失败或取消后删除临时 ZIP，原始日志只按原有保留策略清理。进程被强制杀死可能留下缓存文件，可通过清理应用缓存移除。
 

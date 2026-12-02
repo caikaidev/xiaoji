@@ -14,7 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** 一次模式切换的两组画面对照。不改变预览图层，也不创建第二个相机会话。 */
+/** 对照首帧和后续画面；新建流时另尝试读取首帧前的小集窗口。 */
 internal class CameraPreviewFrameSampler(
     private val view: HikCameraView,
     private val window: Window,
@@ -26,12 +26,32 @@ internal class CameraPreviewFrameSampler(
     private val app = view.context.applicationContext
     private val armedAt = SystemClock.elapsedRealtime()
     @Volatile private var active = true
+    @Volatile private var firstTextureAt = -1L
+    private var openingScheduled = false
     private var firstRequested = false
     private var laterRequested = false
     private val first = Runnable { sample("first") }
     private val later = Runnable { sample("later") }
+    private val opening = Runnable {
+        openingScheduled = false
+        sample("opening")
+    }
+
+    fun scheduleOpening() {
+        openingScheduled = true
+        view.postDelayed(opening, 100)
+    }
+
+    private fun cancelOpening(reason: String) {
+        if (!openingScheduled) return
+        openingScheduled = false
+        view.removeCallbacks(opening)
+        HikLog.i("CameraEvidence event=$eventId sample=opening skipped=$reason")
+    }
 
     fun onFirstTextureUpdate() {
+        firstTextureAt = SystemClock.elapsedRealtime()
+        cancelOpening("first_texture_arrived")
         // 在本次绘制提交后读取本窗口。两次取样独立排队，首组慢不会挡住后续组。
         view.postOnAnimation(first)
         view.postDelayed(later, 800)
@@ -40,6 +60,7 @@ internal class CameraPreviewFrameSampler(
     fun stop(reason: String) {
         if (!active) return
         active = false
+        cancelOpening(reason)
         view.removeCallbacks(first)
         view.removeCallbacks(later)
         if (!firstRequested) missing("first", reason)
@@ -54,12 +75,15 @@ internal class CameraPreviewFrameSampler(
 
     private fun sample(label: String) {
         if (!active) return
-        if (label == "first") firstRequested = true else laterRequested = true
+        val beforeFirst = label == "opening"
+        if (label == "first") firstRequested = true
+        if (label == "later") laterRequested = true
         if (!isCurrent() || !surface.isValid) {
             missing(label, "preview_changed")
             return
         }
-        if (pendingPairs >= 2) {
+        val busy = (beforeFirst && openingPending) || (!beforeFirst && pendingPairs >= 2)
+        if (busy) {
             missing(label, "copies_busy")
             return
         }
@@ -71,30 +95,35 @@ internal class CameraPreviewFrameSampler(
         val rect = Rect(pos[0], pos[1], pos[0] + view.width, pos[1] + view.height)
         val decor = window.decorView
         val visibleRect = rect.intersect(0, 0, decor.width, decor.height)
+        val textureInfo = if (beforeFirst) "producerTransform=awaiting_first_texture" else
+            "textureTimestampNs=${view.textureTimestampNs} producerTransform=${view.producerTransform()}"
         val metadata = "$eventDetails armedAtMs=$armedAt sampleAtMs=${SystemClock.elapsedRealtime()} " +
-            "frame=${view.shownCount} lastUpdateMs=${view.lastShownAt} textureTimestampNs=${view.textureTimestampNs} " +
+            "frame=${view.shownCount} lastUpdateMs=${view.lastShownAt} $textureInfo " +
             "buffer=${buffer ?: "system"} sourceReference=$reference view=${view.width}x${view.height} " +
             "windowRect=${rect.toShortString()} windowIncludesOwnOverlays=true " +
-            "producerTransform=${view.producerTransform()} ${view.displayTransform()}"
+            view.displayTransform()
 
-        pendingPairs++
-        var source: Copy? = null
+        if (beforeFirst) openingPending = true else pendingPairs++
+        // 纹理尚未更新时只读窗口，不以陈旧缓冲区代表新的相机输入。
+        var source: Copy? = if (beforeFirst) Copy(null, "awaiting_first_texture", -1, -1) else null
         var display: Copy? = null
         fun saveWhenReady() {
             val a = source ?: return
             val b = display ?: return
-            pendingPairs--
+            if (beforeFirst) openingPending = false else pendingPairs--
+            val overlap = beforeFirst && b.status == "ok" && firstTextureAt in b.requestedAt..b.completedAt
             val result = "$metadata source=${a.status} sourceRequestMs=${a.requestedAt} sourceDoneMs=${a.completedAt} " +
-                "display=${b.status} displayRequestMs=${b.requestedAt} displayDoneMs=${b.completedAt}"
+                "display=${b.status} displayRequestMs=${b.requestedAt} displayDoneMs=${b.completedAt} " +
+                "firstTextureUpdateMs=$firstTextureAt openingOverlapsFirstTexture=$overlap"
             HikLog.i("CameraEvidence event=$eventId sample=$label $result")
             CameraPreviewEvidence.save(app, eventId, label, result, a.bitmap, b.bitmap)
         }
 
         // 两个 Surface 各自取最新缓冲；请求时间和完成时间分开记录，不能当作逐像素同步帧。
-        copy(reference.width, reference.height, { bitmap, listener ->
+        if (!beforeFirst) copy(reference.width, reference.height, request = { bitmap, listener ->
             PixelCopy.request(surface, bitmap, listener, main)
         }) { source = it; saveWhenReady() }
-        copy(if (visibleRect) rect.width() else 0, rect.height(), { bitmap, listener ->
+        copy(if (visibleRect) rect.width() else 0, rect.height(), beforeFirst, { bitmap, listener ->
             PixelCopy.request(window, rect, bitmap, listener, main)
         }) { display = it; saveWhenReady() }
     }
@@ -103,6 +132,7 @@ internal class CameraPreviewFrameSampler(
 
     private fun copy(
         width: Int, height: Int,
+        beforeFirst: Boolean = false,
         request: (Bitmap, PixelCopy.OnPixelCopyFinishedListener) -> Unit,
         done: (Copy) -> Unit,
     ) {
@@ -131,6 +161,11 @@ internal class CameraPreviewFrameSampler(
                 return@launch
             }
             try {
+                if (beforeFirst && firstTextureAt >= 0) {
+                    bitmap.recycle()
+                    complete(null, "first_texture_arrived_before_request")
+                    return@launch
+                }
                 request(bitmap, PixelCopy.OnPixelCopyFinishedListener { code ->
                     if (code == PixelCopy.SUCCESS) complete(bitmap, "ok")
                     else {
@@ -156,5 +191,6 @@ internal class CameraPreviewFrameSampler(
         private val readbacks = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         // UI 线程维护并发上限，避免连续切页积压待回读的位图。
         private var pendingPairs = 0
+        private var openingPending = false
     }
 }

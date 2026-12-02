@@ -39,6 +39,7 @@ class HikCameraView @JvmOverloads constructor(
     private var textureMode = false
     internal var textureBufferSize: Size? = null
         private set
+    internal var diagnosticsEnabled: (() -> Boolean)? = null
     private val surfaceView = SurfaceView(context)
     private var sourceWidth = 1280
     private var sourceHeight = 720
@@ -59,10 +60,9 @@ class HikCameraView @JvmOverloads constructor(
     /** 切换 Camera2 直显 / HDS 位图裁剪两套显示层。 */
     fun enableTexturePreview(enable: Boolean, bufferSize: Size? = null) {
         textureBufferSize = bufferSize
-        if (enable) {
-            val reference = bufferSize ?: Camera2Source.preferredPreviewSize
-            sourceWidth = reference.width
-            sourceHeight = reference.height
+        if (enable && bufferSize != null) {
+            sourceWidth = bufferSize.width
+            sourceHeight = bufferSize.height
         }
         textureMode = enable
         textureView.visibility = if (enable) VISIBLE else GONE
@@ -88,11 +88,13 @@ class HikCameraView @JvmOverloads constructor(
         textureView.scaleY = layout.viewScaleY
         val displayWidth = (vw * layout.viewScaleX).roundToInt()
         val displayHeight = (vh * layout.viewScaleY).roundToInt()
+        val details = if (diagnosticsEnabled?.invoke() == true) {
+            " mode=$mode displayRotation=${display?.rotation} " +
+                "textureScale=${crop.scaleX},${crop.scaleY} textureTranslate=${crop.translateX},${crop.translateY} " +
+                "viewScale=${textureView.scaleX},${textureView.scaleY}"
+        } else ""
         HikLog.i("变换 ${mode.label}: 视图 ${vw}x$vh 参考帧 ${sourceWidth}x$sourceHeight " +
-            "显示 ${displayWidth}x$displayHeight 象限列=${mode.column} 行=${mode.row} " +
-            "mode=$mode displayRotation=${display?.rotation} " +
-            "textureScale=${crop.scaleX},${crop.scaleY} textureTranslate=${crop.translateX},${crop.translateY} " +
-            "viewScale=${textureView.scaleX},${textureView.scaleY}")
+            "显示 ${displayWidth}x$displayHeight 象限列=${mode.column} 行=${mode.row}$details")
     }
 
     // 以下只在主线程访问。上一帧多保留一轮再回收，避免 RenderThread 还在画它
@@ -169,7 +171,8 @@ class HikCameraView @JvmOverloads constructor(
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                 textureBufferSize?.let { st.setDefaultBufferSize(it.width, it.height) }
-                HikLog.i("TextureView 就绪: 视图 ${w}x$h 直显缓冲区=${textureBufferSize ?: "系统协商"}")
+                val bufferInfo = if (diagnosticsEnabled?.invoke() == true) " 直显缓冲区=${textureBufferSize ?: "系统协商"}" else ""
+                HikLog.i("TextureView 就绪: ${w}x$h$bufferInfo")
                 previewSurface = Surface(st)
                 previewSurfaceChanged?.invoke()
                 applyTextureTransform()

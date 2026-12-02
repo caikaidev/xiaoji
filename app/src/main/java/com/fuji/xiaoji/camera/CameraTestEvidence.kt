@@ -123,7 +123,7 @@ internal class CameraTestEvidence(private val app: Context, private val round: S
         withContext(io) { Unit }
     }
 
-    suspend fun archive(report: String): File {
+    suspend fun archive(report: String, includeBusinessPreview: Boolean = false): File {
         awaitCaptures()
         return withContext(io) {
             val exportDir = HikLogExporter.exportDir(app)
@@ -141,6 +141,7 @@ internal class CameraTestEvidence(private val app: Context, private val round: S
                         out.closeEntry()
                     }
                     logs.forEach { add(it, it.name) }
+                    if (includeBusinessPreview) CameraPreviewEvidence.appendToZip(app, out)
                     for (run in root.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }) {
                         run.listFiles().orEmpty().filter { it.isFile && it.extension in setOf("png", "txt") }
                             .forEach { add(it, "runs/${run.name}/${it.name}") }

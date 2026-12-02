@@ -44,7 +44,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             main.post {
                 if (active) {
                     revision++
-                    applyGear(signal, trace)
+                    applyGear(signal, trace, liveCallback = true)
                 } else trace.log("ignored", "reason=monitor_stopped")
             }
         }
@@ -108,7 +108,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                 if (active) {
                     trace.log("bsd_route", "target=$target reason=${decision.reason}")
                     revision++ // 已发出的档位查询不可覆盖刚到的报警。
-                    openPreview(target, "BSD 报警 chanNo=$channel detailType=$detail", trace)
+                    openPreview(target, "BSD 报警 chanNo=$channel detailType=$detail", trace, liveCallback = true)
                 } else trace.log("ignored", "reason=monitor_stopped")
             }
         }
@@ -136,7 +136,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                     when {
                         !active || request != revision -> trace.log("ignored", "reason=stale_query")
                         signal == null -> trace.log("ignored", "reason=unknown_gear")
-                        else -> applyGear(signal, trace)
+                        else -> applyGear(signal, trace, liveCallback = false)
                     }
                 }
             }
@@ -155,7 +155,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
         }
     }
 
-    private fun applyGear(signal: GearSignal, trace: CameraTrace) {
+    private fun applyGear(signal: GearSignal, trace: CameraTrace, liveCallback: Boolean) {
         val position = signal.position
         if (position == null) {
             pendingOpen?.cancel()
@@ -166,10 +166,10 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             } else trace.log("ignored", "reason=no_open_preview phase=${state.phase}")
             return
         }
-        openPreview(position, "海康档位 $position", trace)
+        openPreview(position, "海康档位 $position", trace, liveCallback)
     }
 
-    private fun openPreview(target: String, source: String, trace: CameraTrace) {
+    private fun openPreview(target: String, source: String, trace: CameraTrace, liveCallback: Boolean) {
         pendingOpen?.cancel()
         val controller = CameraPreviewController
         val mode = CameraPositionMapping.resolve(app, target)
@@ -188,7 +188,8 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                 controller.state.first { it.phase != "closing" }
             }
             runCatching {
-                controller.open(app, mode, source, fullscreen = true, trace = trace)
+                controller.open(app, mode, source, fullscreen = true, trace = trace,
+                    trialForNewPage = if (liveCallback) { token -> CameraPreviewDiagnosticTrial.bind(token) } else null)
             }.onFailure { HikLog.e("CameraTrace id=${trace.id} stage=open_failed $source", it) }
         }.also { job ->
             job.invokeOnCompletion { if (it is CancellationException) trace.log("cancelled", "target=$target") }

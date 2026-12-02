@@ -37,6 +37,7 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private var ownsCamera = false
     private var commandToken = 0L
+    private var diagnosticMode: CameraPreviewDiagnosticTrial.Mode? = null
     private var foreground = false
     private var activeSurface: Surface? = null
     private var modeStartFrames = 0L
@@ -75,6 +76,7 @@ class HikCameraActivity : PermissionGuardActivity() {
         commandToken = intent.getLongExtra(CameraPreviewController.EXTRA_TOKEN, -1)
         val requestedMode = CameraPreviewController.attach(this, commandToken)
         if (requestedMode == null) { finish(); return }
+        diagnosticMode = CameraPreviewController.diagnosticModeFor(commandToken)
         ownsCamera = true
         setContentView(R.layout.activity_hik_camera)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -92,17 +94,24 @@ class HikCameraActivity : PermissionGuardActivity() {
         HikCameraSource.environment(this).lines().forEach { HikLog.i(it) }
         Camera2Source.ids(this).let { HikLog.i("Camera2 设备: ${it.joinToString()}") }
 
-        // 先选择相机支持的尺寸，再让 TextureView 创建 Surface，避免按横屏窗口尺寸建流。
-        cameraView.visibility = View.INVISIBLE
+        if (diagnosticMode != null) cameraView.diagnosticsEnabled = { activeDiagnosticMode() != null }
+        if (diagnosticMode == CameraPreviewDiagnosticTrial.Mode.FIXED) {
+            // 仅固定缓冲区试验等待相机尺寸；普通预览及现网对照立即打开。
+            cameraView.visibility = View.INVISIBLE
+            lifecycleScope.launch {
+                val size = withContext(Dispatchers.IO) { Camera2Source.directPreviewSize(applicationContext) }
+                if (isFinishing) return@launch
+                cameraView.enableTexturePreview(true, size)
+                cameraView.visibility = View.VISIBLE
+            }
+        } else cameraView.enableTexturePreview(true)
         cameraView.previewSurfaceChanged = ::syncSurface
         applyRequestedMode(requestedMode)
-        lifecycleScope.launch {
-            val size = withContext(Dispatchers.IO) { Camera2Source.directPreviewSize(applicationContext) }
-            if (isFinishing) return@launch
-            cameraView.enableTexturePreview(true, size)
-            cameraView.visibility = View.VISIBLE
-        }
     }
+
+    /** 本页缓冲区选择保持不变，只有采集窗口内才追加诊断或读取纹理。 */
+    private fun activeDiagnosticMode(): CameraPreviewDiagnosticTrial.Mode? =
+        diagnosticMode?.takeIf { CameraPreviewController.diagnosticModeFor(commandToken) == it }
 
     private fun syncSurface() {
         val target = cameraView.previewSurface?.takeIf { foreground && it.isValid }
@@ -121,9 +130,11 @@ class HikCameraActivity : PermissionGuardActivity() {
             streamId = capture.id
             val bufferSize = cameraView.textureBufferSize
             val size = bufferSize ?: Camera2Source.preferredPreviewSize
-            pageLog("surface_attached", "view=${cameraView.width}x${cameraView.height} buffer=${bufferSize ?: "系统协商"}")
-            Camera2Source.start(this, Camera2Source.OVERVIEW_ID, size.width, size.height, target, capture)
-            observeNextFrame()
+            val diagnostics = activeDiagnosticMode() != null
+            val bufferInfo = if (diagnostics) " buffer=${bufferSize ?: "系统协商"}" else ""
+            pageLog("surface_attached", "view=${cameraView.width}x${cameraView.height}$bufferInfo")
+            Camera2Source.start(this, Camera2Source.OVERVIEW_ID, size.width, size.height, target, capture, diagnostics)
+            observeNextFrame(newStream = true)
         }
         updateStatus()
     }
@@ -167,6 +178,7 @@ class HikCameraActivity : PermissionGuardActivity() {
         cameraView.onNextTextureFrame = null
         stopFrameSampler("page_destroyed")
         cameraView.previewSurfaceChanged = null
+        cameraView.diagnosticsEnabled = null
         cameraView.release()
         CameraPreviewController.detach(this, commandToken)
         super.onDestroy()
@@ -340,29 +352,38 @@ class HikCameraActivity : PermissionGuardActivity() {
         CameraPreviewController.pageLog(commandToken, stage, "mode=${cameraView.mode} streamId=$streamId $details")
     }
 
-    private fun observeNextFrame() {
+    private fun observeNextFrame(newStream: Boolean = false) {
         stopFrameSampler("mode_or_stream_replaced")
         frameWaitStart = SystemClock.elapsedRealtime()
         waitReported = false
         val surface = activeSurface ?: return
+        val trial = activeDiagnosticMode()
+        val sampler = trial?.let { armFrameSampler(surface, it) }
+        if (newStream) sampler?.scheduleOpening()
+        cameraView.onNextTextureFrame = {
+            val producer = if (sampler != null && activeDiagnosticMode() == trial) {
+                sampler.onFirstTextureUpdate()
+                " producerTransform=${cameraView.producerTransform()}"
+            } else ""
+            pageLog("first_texture_update", "frames=${cameraView.shownCount} " +
+                "streaming=${Camera2Source.streaming} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart}$producer")
+        }
+    }
+
+    private fun armFrameSampler(surface: Surface, trial: CameraPreviewDiagnosticTrial.Mode): CameraPreviewFrameSampler {
         val mode = cameraView.mode
         val revision = ++sampleRevision
         val event = "$streamId-$revision"
-        val details = "page=$commandToken streamId=$streamId mode=$mode revision=$revision " +
+        val details = "page=$commandToken streamId=$streamId mode=$mode trial=$trial revision=$revision " +
             "column=${mode.column} row=${mode.row} command=${CameraPreviewController.commandSource} " +
             "version=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) build=${BuildConfig.BUILD_COMMIT}"
         val sampler = CameraPreviewFrameSampler(cameraView, window, surface, event, details) {
-            foreground && !isFinishing && sampleRevision == revision && activeSurface === surface &&
+            foreground && !isFinishing && activeDiagnosticMode() == trial && sampleRevision == revision && activeSurface === surface &&
                 cameraView.previewSurface === surface && cameraView.mode == mode
         }
         frameSampler = sampler
-        pageLog("evidence_armed", "event=$event revision=$revision")
-        cameraView.onNextTextureFrame = {
-            pageLog("first_texture_update", "frames=${cameraView.shownCount} " +
-                "streaming=${Camera2Source.streaming} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart} " +
-                "producerTransform=${cameraView.producerTransform()}")
-            sampler.onFirstTextureUpdate()
-        }
+        pageLog("evidence_armed", "event=$event revision=$revision trial=$trial")
+        return sampler
     }
 
     private fun stopFrameSampler(reason: String) {
@@ -380,7 +401,7 @@ class HikCameraActivity : PermissionGuardActivity() {
             pageLog("frame_wait", "surface=${activeSurface != null} streaming=$streaming frames=${cameraView.shownCount} " +
                 "baseline=$modeStartFrames error=${error ?: "-"}")
         }
-        if (ready && !CameraPreviewController.state.value.frameReady) {
+        if (ready && !CameraPreviewController.state.value.frameReady && activeDiagnosticMode() != null) {
             pageLog("texture_ready", "producerTransform=${cameraView.producerTransform()}")
         }
         CameraPreviewController.previewStatus(this, ready, error)

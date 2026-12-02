@@ -31,7 +31,24 @@ object CameraPreviewController {
         open(context, mode, source, fullscreen, CameraTrace())
     }
 
-    internal fun open(context: Context, mode: CameraMode, source: String, fullscreen: Boolean, trace: CameraTrace) {
+    /** 在测试页显式选择后，才将测试模式绑定到本次新建的业务页面。 */
+    internal fun openDiagnosticPreview(context: Context, mode: CameraPreviewDiagnosticTrial.Mode) {
+        open(context, CameraMode.OVERVIEW, "现场诊断", false, CameraTrace()) { token ->
+            CameraPreviewDiagnosticTrial.bindImmediate(token, mode)
+            mode
+        }
+    }
+
+    internal fun diagnosticModeFor(token: Long) = CameraPreviewDiagnosticTrial.modeFor(token)
+
+    internal fun open(
+        context: Context,
+        mode: CameraMode,
+        source: String,
+        fullscreen: Boolean,
+        trace: CameraTrace,
+        trialForNewPage: ((Long) -> CameraPreviewDiagnosticTrial.Mode?)? = null,
+    ) {
         checkMain()
         val owner = activity.get()
         val before = session.state
@@ -63,18 +80,21 @@ object CameraPreviewController {
             return
         }
         val token = session.token
+        trialForNewPage?.invoke(token)?.let { trace.log("diagnostic_bound", "page=$token trial=$it") }
         try {
             context.startActivity(Intent(context, HikCameraActivity::class.java)
                 .putExtra(EXTRA_TOKEN, token).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             main.postDelayed({
                 if (activity.get() == null && session.token == token && session.state.phase in setOf("opening", "closing")) {
                     pageLog(token, "launch_timeout", "launchId=${trace.id} phase=${session.state.phase}")
+                    CameraPreviewDiagnosticTrial.finish(token)
                     session.launchTimeout(token)
                     publish()
                 }
             }, LAUNCH_TIMEOUT_MS)
         } catch (e: Exception) {
             trace.log("launch_failed", "page=$token error=${e.javaClass.simpleName}")
+            CameraPreviewDiagnosticTrial.finish(token)
             session.launchTimeout(token)
             publish()
             throw e
@@ -94,6 +114,7 @@ object CameraPreviewController {
     internal fun close(trace: CameraTrace) {
         checkMain()
         trace.log("close", "page=${session.token} activeId=${activeTrace?.id} phase=${session.state.phase} mode=${session.state.mode}")
+        CameraPreviewDiagnosticTrial.finish(session.token)
         session.close()
         publish()
         activity.get()?.finish()
@@ -136,6 +157,7 @@ object CameraPreviewController {
     fun detach(owner: HikCameraActivity, token: Long) {
         if (activity.get() != null && activity.get() !== owner) return
         if (activity.get() === owner) activity.clear()
+        CameraPreviewDiagnosticTrial.finish(token)
         pageLog(token, "detached", "phase=${session.state.phase}")
         session.detach(token)
         publish()

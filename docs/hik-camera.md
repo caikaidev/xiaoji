@@ -39,6 +39,19 @@
 
 收到 BSD 时，`bsd_received` 记录原始告警时间、车速和附件是否存在。`bsd_route` 记录选画面的依据。通道无法识别且 `detailType=255` 时记录 `ignored reason=unmapped_detail_255`，保留当时的画面，等待主机确认这一类型的含义。
 
+## 远程排查画面放大
+
+现场复现后，进入「设置 → 上传日志 → 日志和预览快照」。上传成功后按设备和时间下载完整 ZIP。最近的开页或视角切换都会自动取样，共用同一镜头时也能区分每次模式切换。后台定时上传与「仅上传日志」只包含原有的文本日志。
+
+按以下顺序读取 ZIP 中的证据。
+
+1. 在当天日志中找到 `gear_received`、`bsd_received` 或打开预览的指令，再看 `mapping`、`launch/switch/reuse`。跟踪同一 `page`，从 `evidence_armed` 取事件编号和 `streamId`。重复指令复用画面时从 `activeId` 回查已有预览。
+2. 跟随 `streamId` 查看 `camera_geometry`、`capture_request`、`session_configured` 和 `stream_started`。`surface_attached` 中的 `buffer` 是 App 请求的尺寸，`capture_request` 中的缩放、裁剪、旋转值来自预览请求模板。空值表示未提供。`变换` 行记录 App 实际设置的纹理矩阵、视图缩放和显示区域。
+3. 打开 `camera-preview/<事件编号>/first/` 和 `later/`。首组在首个纹理更新后请求，后组约 800 毫秒后请求。`source.jpg` 取自相机输出 Surface，保留小集选择象限前的内容；`display.jpg` 取自小集窗口内预览区域，能看到本次裁剪、黑边及遮盖预览的应用内控件。两张图片各取最新可用缓冲，`metadata.txt` 保留各自的请求和完成时间。它们可能相差若干帧。窗口截图不含其他 App 的页面。
+4. 当 `source.jpg` 已是完整的单路画面，而 `display.jpg` 只有该路的一角，配合 `textureScale` 和象限列、行可以确认小集又裁了一次。如果输入是四宫格，对比目标格四周的叠字、标线等固定参照物即可验证显示范围。两组间只有输入内容变化时，可据此继续查海康输出。
+
+如果回正、切换视角、Surface 销毁、像素复制失败或实际没有可读缓冲，查看 `CameraEvidence` 及对应目录的 `metadata.txt`。只读到一侧时仍保留该侧。缓存按事件保留最近 6 次，写入或打包时清理超过 24 小时的旧事件。
+
 ## 拿到实车日志后如何定位
 
 测试结束后在设置页点「上传日志」，或从摄像头现场测试页导出本轮诊断。打开对应日期的 `xiaoji-YYYY-MM-DD.log`，搜 `CameraTrace`。先按测试时间找 `stage=gear_received` 或 `stage=bsd_received`，再跟同一 `id`。同一预览页内切换画面时 `page` 不变；`surface_attached` 或 `mode_applied` 中的 `streamId` 对应 Camera2 取流日志的 `id`。各 `elapsedMs` 从各自事件或取流开始计算。

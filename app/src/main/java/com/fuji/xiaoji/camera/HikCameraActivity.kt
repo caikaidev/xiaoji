@@ -41,6 +41,8 @@ class HikCameraActivity : PermissionGuardActivity() {
     private var activeSurface: Surface? = null
     private var modeStartFrames = 0L
     private var streamId = "-"
+    private var sampleRevision = 0L
+    private var frameSampler: CameraPreviewFrameSampler? = null
     private var frameWaitStart = 0L
     private var waitReported = false
     private var inventoryReport = "尚未检测；实际摄像头数量未知。"
@@ -108,6 +110,7 @@ class HikCameraActivity : PermissionGuardActivity() {
         activeSurface = target
         modeStartFrames = cameraView.shownCount
         if (target == null) {
+            stopFrameSampler("surface_detached")
             pageLog("surface_detached", "foreground=$foreground frames=${cameraView.shownCount}")
             cameraView.onNextTextureFrame = null
             Camera2Source.stop()
@@ -162,6 +165,7 @@ class HikCameraActivity : PermissionGuardActivity() {
             return
         }
         cameraView.onNextTextureFrame = null
+        stopFrameSampler("page_destroyed")
         cameraView.previewSurfaceChanged = null
         cameraView.release()
         CameraPreviewController.detach(this, commandToken)
@@ -337,14 +341,33 @@ class HikCameraActivity : PermissionGuardActivity() {
     }
 
     private fun observeNextFrame() {
+        stopFrameSampler("mode_or_stream_replaced")
         frameWaitStart = SystemClock.elapsedRealtime()
         waitReported = false
-        if (activeSurface == null) return
+        val surface = activeSurface ?: return
+        val mode = cameraView.mode
+        val revision = ++sampleRevision
+        val event = "$streamId-$revision"
+        val details = "page=$commandToken streamId=$streamId mode=$mode revision=$revision " +
+            "column=${mode.column} row=${mode.row} command=${CameraPreviewController.commandSource} " +
+            "version=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) build=${BuildConfig.BUILD_COMMIT}"
+        val sampler = CameraPreviewFrameSampler(cameraView, window, surface, event, details) {
+            foreground && !isFinishing && sampleRevision == revision && activeSurface === surface &&
+                cameraView.previewSurface === surface && cameraView.mode == mode
+        }
+        frameSampler = sampler
+        pageLog("evidence_armed", "event=$event revision=$revision")
         cameraView.onNextTextureFrame = {
             pageLog("first_texture_update", "frames=${cameraView.shownCount} " +
                 "streaming=${Camera2Source.streaming} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart} " +
                 "producerTransform=${cameraView.producerTransform()}")
+            sampler.onFirstTextureUpdate()
         }
+    }
+
+    private fun stopFrameSampler(reason: String) {
+        frameSampler?.stop(reason)
+        frameSampler = null
     }
 
     private fun updateStatus() {

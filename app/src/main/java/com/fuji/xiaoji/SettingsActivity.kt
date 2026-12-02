@@ -123,16 +123,32 @@ open class SettingsActivity : AppHostActivity() {
         })
     }
 
-    private fun uploadLogs() {
+    private fun chooseLogUpload() {
+        if (uploadingLogs) return
+        AlertDialog.Builder(this)
+            .setTitle("上传日志")
+            .setMessage("排查摄像头画面时，可同时上传最近的预览快照。快照可能包含道路、车辆或人员。")
+            .setPositiveButton("日志和预览快照") { _, _ -> uploadLogs(true) }
+            .setNeutralButton("仅上传日志") { _, _ -> uploadLogs(false) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun uploadLogs(includeCameraEvidence: Boolean) {
         if (uploadingLogs) return
         uploadingLogs = true
         refresh()
         lifecycleScope.launch {
             try {
-                com.fuji.xiaoji.diagnostics.ManualLogUpload.upload(applicationContext)
+                val images = com.fuji.xiaoji.diagnostics.ManualLogUpload.upload(applicationContext, includeCameraEvidence)
+                val message = when {
+                    !includeCameraEvidence -> "服务器已接收本次日志，可按设备编号和上传时间查询。"
+                    images == 0 -> "服务器已接收日志，本次没有可上传的摄像头快照。"
+                    else -> "服务器已接收日志和 ${images} 张摄像头快照。"
+                }
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle("日志上传成功")
-                    .setMessage("服务器已接收本次日志，可按设备编号和上传时间查询。")
+                    .setMessage(message)
                     .setPositiveButton("知道了", null).show()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -165,7 +181,7 @@ open class SettingsActivity : AppHostActivity() {
             SettingsDestination.PERMISSIONS -> PermissionSettingsActivity::class.java
             SettingsDestination.DIAGNOSTICS -> DiagnosticsActivity::class.java
             SettingsDestination.ABOUT -> AboutSettingsActivity::class.java
-            SettingsDestination.UPLOAD_LOGS -> { uploadLogs(); return }
+            SettingsDestination.UPLOAD_LOGS -> { chooseLogUpload(); return }
             SettingsDestination.CAMERA -> CameraTestActivity::class.java
             SettingsDestination.CAMERA_PREVIEW -> { openCameraPreview(); return }
         }

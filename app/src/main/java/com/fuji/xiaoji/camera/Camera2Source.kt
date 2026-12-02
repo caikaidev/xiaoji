@@ -13,6 +13,7 @@ import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.media.Image
 import android.media.ImageReader
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -176,6 +177,17 @@ object Camera2Source {
         }
         if (id !in list) return fail(capture, "设备 $id 不在 Camera2 列表里（当前 ${list.size} 个: ${list.joinToString()}）")
         val h = handler ?: return fail(capture, "相机线程启动失败")
+        if (direct != null) {
+            runCatching {
+                val info = manager.getCameraCharacteristics(id)
+                val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?.getOutputSizes(SurfaceTexture::class.java)?.joinToString(limit = 24)
+                val activeArray = info.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                val orientation = info.get(CameraCharacteristics.SENSOR_ORIENTATION)
+                capture.log("camera_geometry", "cameraId=$id sensorOrientation=$orientation " +
+                    "activeArray=${activeArray?.toShortString()} textureSizes=[$sizes]")
+            }.onFailure { capture.log("camera_geometry_unavailable", "error=${it.javaClass.simpleName}") }
+        }
 
         // 有可用 Surface 时走直显（零拷贝，最稳）；否则退回 ImageReader 取帧转 Bitmap
         if (direct != null && !direct.isValid) return fail(capture, "预览 Surface 已销毁")
@@ -255,13 +267,23 @@ object Camera2Source {
         targets.forEach { request.addTarget(it) }
         request.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
         request.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+        val previewRequest = request.build()
+        if (directOk) {
+            runCatching {
+                val crop = previewRequest.get(CaptureRequest.SCALER_CROP_REGION)
+                val zoom = if (Build.VERSION.SDK_INT >= 30) previewRequest.get(CaptureRequest.CONTROL_ZOOM_RATIO) else null
+                val rotate = if (Build.VERSION.SDK_INT >= 31) previewRequest.get(CaptureRequest.SCALER_ROTATE_AND_CROP) else null
+                capture.log("capture_request", "template=PREVIEW requestCrop=${crop?.toShortString()} " +
+                    "requestZoom=$zoom requestRotateAndCrop=$rotate")
+            }.onFailure { capture.log("capture_request_unavailable", "error=${it.javaClass.simpleName}") }
+        }
 
         camera.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {
                 if (generation.get() != token || device !== camera) { s.close(); return }
                 capture.log("session_configured", "cameraId=$id generation=$token")
                 session = s
-                runCatching { s.setRepeatingRequest(request.build(), null, handler) }
+                runCatching { s.setRepeatingRequest(previewRequest, null, handler) }
                     .onSuccess {
                         capture.log("stream_started", "cameraId=$id generation=$token")
                         streaming = true

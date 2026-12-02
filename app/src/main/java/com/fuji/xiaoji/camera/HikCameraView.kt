@@ -89,7 +89,10 @@ class HikCameraView @JvmOverloads constructor(
         val displayWidth = (vw * layout.viewScaleX).roundToInt()
         val displayHeight = (vh * layout.viewScaleY).roundToInt()
         HikLog.i("变换 ${mode.label}: 视图 ${vw}x$vh 参考帧 ${sourceWidth}x$sourceHeight " +
-            "显示 ${displayWidth}x$displayHeight 象限列=${mode.column} 行=${mode.row}")
+            "显示 ${displayWidth}x$displayHeight 象限列=${mode.column} 行=${mode.row} " +
+            "mode=$mode displayRotation=${display?.rotation} " +
+            "textureScale=${crop.scaleX},${crop.scaleY} textureTranslate=${crop.translateX},${crop.translateY} " +
+            "viewScale=${textureView.scaleX},${textureView.scaleY}")
     }
 
     // 以下只在主线程访问。上一帧多保留一轮再回收，避免 RenderThread 还在画它
@@ -125,6 +128,15 @@ class HikCameraView @JvmOverloads constructor(
 
     /** 只在请求观察的下一次纹理更新时回调一次。 */
     internal var onNextTextureFrame: (() -> Unit)? = null
+
+    internal val textureTimestampNs: Long? get() = textureView.surfaceTexture?.timestamp
+
+    internal fun displayTransform(): String {
+        val matrix = FloatArray(9)
+        textureView.getTransform(null).getValues(matrix)
+        return "content=${matrix.contentToString()} viewScale=${textureView.scaleX},${textureView.scaleY} " +
+            "pivot=${textureView.pivotX},${textureView.pivotY}"
+    }
 
     /** 生产端纹理坐标变换，不包含小集选择象限时设置的显示矩阵。 */
     internal fun producerTransform(): String {

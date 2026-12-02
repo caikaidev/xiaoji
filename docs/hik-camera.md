@@ -37,6 +37,8 @@
 
 按文档，图片、录像附件生成后主机会补报同一报警；带附件名的补报不触发切屏。档位和报警最终选中同一象限时沿用当前画面（包括首帧尚未到达时）；不同象限才切换，0～15 档位仍可关闭监控。
 
+收到 BSD 时，`bsd_received` 记录原始告警时间、车速和附件是否存在。`bsd_route` 记录选画面的依据。通道无法识别且 `detailType=255` 时记录 `ignored reason=unmapped_detail_255`，保留当时的画面，等待主机确认这一类型的含义。
+
 ## 拿到实车日志后如何定位
 
 测试结束后在设置页点「上传日志」，或从摄像头现场测试页导出本轮诊断。打开对应日期的 `xiaoji-YYYY-MM-DD.log`，搜 `CameraTrace`。先按测试时间找 `stage=gear_received` 或 `stage=bsd_received`，再跟同一 `id`。同一预览页内切换画面时 `page` 不变；`surface_attached` 或 `mode_applied` 中的 `streamId` 对应 Camera2 取流日志的 `id`。各 `elapsedMs` 从各自事件或取流开始计算。
@@ -48,7 +50,7 @@
 | 回调到了但画面不对 | 核对档位 `code` 或 BSD 的 `chanNo/detailType`，再看 `mapping` 的目标、实际模式、列和行（从 0 开始）。 |
 | 告警到达但没切屏 | `reuse` 是同画面复用，沿 `activeId` 查已在显示的那一次；`ignored` 的 `reason` 区分附件补报、无效值或过期查询。 |
 | 请求开页后未出现 | 查 `launch`、`attached`、`visibility`；`launch_timeout` 表示 5 秒内页面未接入，`page_blocked` 表示权限引导拦截。 |
-| 页面已打开但没有画面 | 顺着 `surface_attached → device_opened → session_configured → stream_started` 查，再看页面的 `first_frame` 和 `preview_state ready=true`。约 5 秒仍未就绪会记录 `frame_wait`；Camera2 异常写入 `camera_error`。首帧只证明纹理已更新，镜头内容和方向仍需现场核对。 |
+| 页面已打开但没有画面 | 顺着 `surface_attached → device_opened → session_configured → stream_started` 查，再看页面的 `first_texture_update` 和 `preview_state ready=true`。约 5 秒仍未就绪会记录 `frame_wait`；Camera2 异常写入 `camera_error`。`first_texture_update` 记录纹理首次更新的时刻和当时的 `streaming` 状态，镜头内容和方向仍需现场核对。 |
 | 预览意外消失 | 查 `close` 的输入事件，以及同页的 `visibility`、`surface_detached`、`detached`。 |
 
 车上排查时分开操作左转灯、右转灯、倒车及各自退出，并记录时间。导出日志后可逐段对应原始档位字符串、线束电平和预览通知。也可按同一时间查 `sdk_record_mcu`、`sdk_vehicle_control`、`sdk_preview_started`、`sdk_preview_stopped`，确认主机有没有发送其他通知。线路编号、电平和其他通知的含义按车型及接线实测确认。

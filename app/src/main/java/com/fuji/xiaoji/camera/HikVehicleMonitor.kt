@@ -95,15 +95,18 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             val detail = alarm.detailType
             val picture = alarm.picName
             val video = alarm.videoName
+            val alarmTime = alarm.time?.let { JSONObject.quote(it.take(64)) } ?: "null"
             trace.log("bsd_received", "monitor=${registration.id} chanNo=$channel detailType=$detail " +
-                "picture=${!picture.isNullOrBlank()} video=${!video.isNullOrBlank()}")
-            val target = BsdAlarmPreview.target(channel, detail, picture, video)
+                "alarmTime=$alarmTime speed=${alarm.speed} picture=${!picture.isNullOrBlank()} video=${!video.isNullOrBlank()}")
+            val decision = BsdAlarmPreview.decide(channel, detail, picture, video)
+            val target = decision.target
             if (target == null) {
-                trace.log("ignored", "reason=attachment_followup")
+                trace.log("ignored", "reason=${decision.reason}")
                 return
             }
             main.post {
                 if (active) {
+                    trace.log("bsd_route", "target=$target reason=${decision.reason}")
                     revision++ // 已发出的档位查询不可覆盖刚到的报警。
                     openPreview(target, "BSD 报警 chanNo=$channel detailType=$detail", trace)
                 } else trace.log("ignored", "reason=monitor_stopped")

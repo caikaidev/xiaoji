@@ -49,5 +49,18 @@ enum class CameraMode(val label: String, val column: Int, val row: Int) {
         )
     }
 
+    internal fun textureLayout(viewWidth: Int, viewHeight: Int, frameWidth: Int, frameHeight: Int): TextureLayout? {
+        val fit = OVERVIEW.transform(viewWidth, viewHeight, frameWidth, frameHeight) ?: return null
+        // TextureView 已将合成帧映射到视图坐标，再在这些坐标中选择象限。
+        val crop = requireNotNull(transform(viewWidth, viewHeight, viewWidth, viewHeight))
+        return TextureLayout(
+            crop = crop,
+            viewScaleX = frameWidth * fit.scaleX / viewWidth,
+            viewScaleY = frameHeight * fit.scaleY / viewHeight,
+        )
+    }
+
     data class Transform(val scaleX: Float, val scaleY: Float, val translateX: Float, val translateY: Float)
+
+    internal data class TextureLayout(val crop: Transform, val viewScaleX: Float, val viewScaleY: Float)
 }

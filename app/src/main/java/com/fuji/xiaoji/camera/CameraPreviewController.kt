@@ -48,10 +48,7 @@ object CameraPreviewController {
 
     /** 在测试页显式选择后，才将测试模式绑定到本次新建的业务页面。 */
     internal fun openDiagnosticPreview(context: Context, mode: CameraPreviewDiagnosticTrial.Mode) {
-        open(context, CameraMode.OVERVIEW, "现场诊断", false, CameraTrace()) { token ->
-            CameraPreviewDiagnosticTrial.bindImmediate(token, mode)
-            mode
-        }
+        open(context, CameraMode.OVERVIEW, "现场诊断", false, CameraTrace(), immediateTrial = mode)
     }
 
     internal fun diagnosticModeFor(token: Long) = CameraPreviewDiagnosticTrial.modeFor(token)
@@ -84,7 +81,7 @@ object CameraPreviewController {
         }
         runCatching {
             open(signal.context, CameraMode.OVERVIEW, signal.source, true, signal.trace, bsdSignal = true,
-                trialForNewPage = if (signal.simulated) null else { token -> CameraPreviewDiagnosticTrial.bind(token) })
+                diagnosticSignal = if (signal.simulated) null else "bsd")
             // 系统可能接受了启动请求却没有创建页面。后续报警可以重试已有的页面编号。
             if (session.state.phase == "opening" && activity.get() == null && SystemClock.uptimeMillis() >= foregroundRetryAt) {
                 bringToFront(signal.context, signal.trace)
@@ -149,21 +146,35 @@ object CameraPreviewController {
         fullscreen: Boolean,
         trace: CameraTrace,
         bsdSignal: Boolean = false,
-        trialForNewPage: ((Long) -> CameraPreviewDiagnosticTrial.Mode?)? = null,
+        wholeInput: Boolean = false,
+        diagnosticSignal: String? = null,
+        immediateTrial: CameraPreviewDiagnosticTrial.Mode? = null,
     ) {
         checkMain()
         val owner = activity.get()
         val before = session.state
         // 按最终画面去重，档位、报警类型和来源字符串都不参与判断。
-        if (fullscreen && session.state.isCurrentMode(mode)) {
-            claimPreview(bsdSignal, trace)
-            trace.log("reuse", "page=${session.token} activeId=${activeTrace?.id} mode=$mode " +
+        val reuse = fullscreen && before.isCurrentMode(mode, wholeInput)
+        val launch = !reuse && session.open(mode, wholeInput)
+        val token = session.token
+        claimPreview(bsdSignal, trace)
+        commandSource = source
+        if (!reuse || diagnosticSignal != null) CameraPreviewDiagnosticTrial.finishIfOtherSignal(token, diagnosticSignal)
+        val bound = when {
+            launch && immediateTrial != null -> immediateTrial.also { CameraPreviewDiagnosticTrial.bindImmediate(token, it) }
+            diagnosticSignal != null -> CameraPreviewDiagnosticTrial.bind(token, signal = diagnosticSignal,
+                currentMode = if (launch) null else owner?.streamPolicy)
+            else -> null
+        }
+        if (bound != null) trace.log("diagnostic_bound", "page=$token trial=$bound signal=${diagnosticSignal ?: "manual"}")
+        if (reuse) {
+            trace.log("reuse", "page=$token activeId=${activeTrace?.id} source=$source mode=$mode renderMode=${before.renderMode} " +
                 "phase=${before.phase} ready=${before.frameReady} visible=${before.visible} fullscreen=${this.fullscreen}")
             if (!this.fullscreen) {
                 this.fullscreen = true
-                commandSource = source
                 owner?.applyFullscreenControls()
             }
+            if (bound != null) owner?.sampleCurrentMode()
             syncBsdTimer()
             val coveredAlarm = bsdSignal && before.visible && before.frameReady && owner?.hasWindowFocus() == false
             if ((before.backgrounded || coveredAlarm) && owner != null && SystemClock.uptimeMillis() >= foregroundRetryAt) {
@@ -171,12 +182,9 @@ object CameraPreviewController {
             }
             return
         }
-        val launch = session.open(mode)
-        claimPreview(bsdSignal, trace)
         activeTrace = trace
         trace.log(if (launch) "launch" else "switch", "page=${session.token} source=$source mode=$mode " +
-            "previous=${before.mode} phase=${before.phase} owner=${owner != null} fullscreen=$fullscreen")
-        commandSource = source
+            "renderMode=${session.state.renderMode} previous=${before.mode} phase=${before.phase} owner=${owner != null} fullscreen=$fullscreen")
         this.fullscreen = fullscreen
         publish()
         if (!launch) {
@@ -185,8 +193,6 @@ object CameraPreviewController {
             if (!session.state.visible) bringToFront(context, trace)
             return
         }
-        val token = session.token
-        trialForNewPage?.invoke(token)?.let { trace.log("diagnostic_bound", "page=$token trial=$it") }
         try {
             foregroundRetryAt = SystemClock.uptimeMillis() + LAUNCH_TIMEOUT_MS
             context.startActivity(Intent(context, HikCameraActivity::class.java)
@@ -297,8 +303,8 @@ object CameraPreviewController {
         publish()
     }
 
-    fun selected(owner: HikCameraActivity, mode: CameraMode) {
-        if (activity.get() === owner) { session.select(session.token, mode); publish() }
+    fun selected(owner: HikCameraActivity, mode: CameraMode, wholeInput: Boolean = false) {
+        if (activity.get() === owner) { session.select(session.token, mode, wholeInput); publish() }
     }
 
     fun detach(owner: HikCameraActivity, token: Long) {

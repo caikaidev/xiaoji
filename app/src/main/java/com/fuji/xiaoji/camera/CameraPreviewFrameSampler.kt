@@ -50,6 +50,7 @@ internal class CameraPreviewFrameSampler(
     }
 
     fun onFirstTextureUpdate() {
+        if (!active || firstTextureAt >= 0L) return
         firstTextureAt = SystemClock.elapsedRealtime()
         cancelOpening("first_texture_arrived")
         // 在本次绘制提交后读取本窗口。两次取样独立排队，首组慢不会挡住后续组。

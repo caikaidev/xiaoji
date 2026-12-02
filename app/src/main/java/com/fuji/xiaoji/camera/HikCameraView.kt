@@ -116,13 +116,10 @@ class HikCameraView @JvmOverloads constructor(
         textureView.scaleY = layout.viewScaleY
         val displayWidth = (vw * layout.viewScaleX).roundToInt()
         val displayHeight = (vh * layout.viewScaleY).roundToInt()
-        val details = if (diagnosticsEnabled?.invoke() == true) {
-            " mode=$mode displayRotation=${display?.rotation} " +
-                "textureScale=${crop.scaleX},${crop.scaleY} textureTranslate=${crop.translateX},${crop.translateY} " +
-                "viewScale=${textureView.scaleX},${textureView.scaleY}"
-        } else ""
         HikLog.i("变换 ${mode.label}: 视图 ${vw}x$vh 参考帧 ${sourceWidth}x$sourceHeight " +
-            "显示 ${displayWidth}x$displayHeight 象限列=${mode.column} 行=${mode.row}$details")
+            "显示 ${displayWidth}x$displayHeight renderMode=$mode displayRotation=${display?.rotation} " +
+            "textureScale=${crop.scaleX},${crop.scaleY} textureTranslate=${crop.translateX},${crop.translateY} " +
+            "viewScale=${layout.viewScaleX},${layout.viewScaleY}")
     }
 
     // 以下只在主线程访问。上一帧多保留一轮再回收，避免 RenderThread 还在画它
@@ -195,7 +192,8 @@ class HikCameraView @JvmOverloads constructor(
         addView(surfaceView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         textureView.visibility = GONE
         addView(textureView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        imageView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyMatrix() }
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                 if (!applyFixedBuffer(st)) enableTexturePreview(true)
@@ -295,8 +293,13 @@ class HikCameraView @JvmOverloads constructor(
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val fit = CameraMode.OVERVIEW.transform(width, height, sourceWidth, sourceHeight)
         if (fit != null) {
-            surfaceView.layoutParams.width = (sourceWidth * fit.scaleX).toInt().coerceAtLeast(1)
-            surfaceView.layoutParams.height = (sourceHeight * fit.scaleY).toInt().coerceAtLeast(1)
+            val fittedWidth = (sourceWidth * fit.scaleX).roundToInt().coerceAtLeast(1)
+            val fittedHeight = (sourceHeight * fit.scaleY).roundToInt().coerceAtLeast(1)
+            surfaceView.layoutParams.width = fittedWidth
+            surfaceView.layoutParams.height = fittedHeight
+            // 位图层本身裁到同一显示区域，黑边里不会透出相邻象限。
+            imageView.layoutParams.width = fittedWidth
+            imageView.layoutParams.height = fittedHeight
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
@@ -304,7 +307,6 @@ class HikCameraView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         HikLog.i("视图尺寸: ${oldw}x$oldh -> ${w}x$h")
-        post { applyMatrix() }
     }
 
     private fun swap(bitmap: Bitmap) {

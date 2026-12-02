@@ -9,6 +9,21 @@ class CameraPreviewDiagnosticTrialTest {
     private val live = CameraPreviewDiagnosticTrial.Mode.LIVE
     private val fixed = CameraPreviewDiagnosticTrial.Mode.FIXED
 
+    @Test fun waitForRightSkipsOtherSignalsAndBindsOnceOnACompatiblePage() {
+        trial.arm(fixed, now = 100, target = "right")
+        assertNull(trial.bind(1, now = 110, signal = "bsd"))
+        assertNull(trial.bind(2, now = 120, signal = "left"))
+        assertNull(trial.bind(2, now = 130, signal = "right", currentMode = live))
+        assertEquals(fixed, trial.bind(2, now = 140, signal = "right", currentMode = fixed))
+        assertNull(trial.bind(2, now = 150, signal = "right", currentMode = fixed))
+        assertEquals(fixed, trial.modeFor(2, now = 160))
+        trial.finishIfOtherSignal(1, "bsd")
+        trial.finishIfOtherSignal(2, "right")
+        assertEquals(fixed, trial.modeFor(2, now = 170))
+        trial.finishIfOtherSignal(2, "bsd")
+        assertNull(trial.modeFor(2, now = 180))
+    }
+
     @Test fun pendingTrialSurvivesUnrelatedPageReadsAndClosesThenBindsOnce() {
         trial.arm(fixed, now = 1_000)
         assertNull(trial.modeFor(9, now = 2_000))

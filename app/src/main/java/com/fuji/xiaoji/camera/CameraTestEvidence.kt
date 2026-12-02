@@ -123,28 +123,28 @@ internal class CameraTestEvidence(private val app: Context, private val round: S
         withContext(io) { Unit }
     }
 
-    suspend fun archive(report: String, includeBusinessPreview: Boolean = false): File {
-        if (!includeBusinessPreview) awaitCaptures()
+    data class Export(val file: File, val previewPairs: Int)
+
+    suspend fun archive(report: String, businessOnly: Boolean = false): Export {
+        if (!businessOnly) awaitCaptures()
         return withContext(io) {
             val hdsDir = HikLogExporter.exportDir(app)
             // 两种分享各自轮转，导出业务快照时不会清理厂家直显的历史 ZIP。
-            val exportDir = if (includeBusinessPreview) {
+            val exportDir = if (businessOnly) {
                 File(hdsDir.parentFile, "business-preview-share").apply { mkdirs() }
             } else hdsDir
             val time = System.currentTimeMillis()
-            val prefix = if (includeBusinessPreview) "hik-preview" else "hik-test"
+            val prefix = if (businessOnly) "hik-preview" else "hik-test"
             val zip = File(exportDir, "$prefix-$round-$time.zip")
             val tmp = File(app.cacheDir, "hik-$round-$time.part")
             try {
-                ZipOutputStream(tmp.outputStream().buffered()).use { out ->
+                val pairs = ZipOutputStream(tmp.outputStream().buffered()).use { out ->
                     fun add(file: File, path: String) {
                         out.putNextEntry(ZipEntry(path))
                         file.inputStream().use { it.copyTo(out) }
                         out.closeEntry()
                     }
-                    if (includeBusinessPreview) {
-                        CameraPreviewEvidence.appendToZip(app, out)
-                    } else {
+                    if (!businessOnly) {
                         // 旧版仅在旧 ZIP 内留存首轮原帧，趁日志清理前找回仍在设备上的图片。
                         recoverLegacyImages(exportDir, out)
                         for (run in root.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }) {
@@ -153,9 +153,10 @@ internal class CameraTestEvidence(private val app: Context, private val round: S
                         }
                     }
                     HikLogExporter.collect(app, report, null, exportDir).forEach { add(it, it.name) }
+                    CameraPreviewEvidence.appendToZip(app, out)
                 }
                 tmp.copyTo(zip)
-                zip
+                Export(zip, pairs)
             } catch (e: Exception) {
                 zip.delete()
                 throw e

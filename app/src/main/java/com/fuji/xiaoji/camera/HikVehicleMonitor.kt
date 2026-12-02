@@ -154,7 +154,8 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
         pendingOpen?.cancel()
         val controller = CameraPreviewController
         val mode = CameraPositionMapping.resolve(app, target)
-        trace.log("mapping", "target=$target mode=${mode?.name} column=${mode?.column} row=${mode?.row}")
+        val wholeInput = CameraPositionMapping.usesWholeGearFrame(app, target)
+        trace.log("mapping", "target=$target mode=${mode?.name} column=${mode?.column} row=${mode?.row} wholeInput=$wholeInput")
         if (mode == null) {
             controller.close(trace)
             val message = "请标定${CameraPositionMapping.positions[target] ?: target}摄像头"
@@ -169,8 +170,8 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                 controller.state.first { it.phase != "closing" }
             }
             runCatching {
-                controller.open(app, mode, source, fullscreen = true, trace = trace,
-                    trialForNewPage = if (liveCallback) { token -> CameraPreviewDiagnosticTrial.bind(token) } else null)
+                controller.open(app, mode, source, fullscreen = true, trace = trace, wholeInput = wholeInput,
+                    diagnosticSignal = if (liveCallback) target else null)
             }.onFailure { HikLog.e("CameraTrace id=${trace.id} stage=open_failed $source", it) }
         }.also { job ->
             job.invokeOnCompletion { if (it is CancellationException) trace.log("cancelled", "target=$target") }

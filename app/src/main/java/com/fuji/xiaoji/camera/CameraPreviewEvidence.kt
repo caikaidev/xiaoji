@@ -73,7 +73,7 @@ internal object CameraPreviewEvidence {
     }
 
     /** 测试页在后台归档。先固定最新样本，后续采集可与 ZIP 写入并行。 */
-    fun appendToZip(context: Context, zip: ZipOutputStream) {
+    fun appendToZip(context: Context, zip: ZipOutputStream): Int {
         val root = File(context.cacheDir, "camera-preview-evidence")
         val files = worker.submit(Callable {
             prune(root).flatMap { event ->
@@ -97,6 +97,20 @@ internal object CameraPreviewEvidence {
             zip.write(bytes)
             zip.closeEntry()
         }
+        val samples = files.groupBy({ it.first.substringBeforeLast('/') }, { it.first.substringAfterLast('/') })
+        val pairs = samples.values.count { "source.jpg" in it && "display.jpg" in it }
+        val index = buildString {
+            appendLine("业务预览采样 ${samples.size} 组，其中 $pairs 组同时包含输入画面和小集屏幕。")
+            for ((path, names) in samples) appendLine("$path  ${names.joinToString()}")
+            if (pairs == 0) {
+                appendLine("在摄像头现场测试页点「业务预览诊断」→「等待真实转向/报警」，再触发车辆信号。")
+                appendLine("厂家逐路测试图片可从「导出测试结果和业务快照」取得。")
+            }
+        }
+        zip.putNextEntry(ZipEntry("camera-preview/index.txt"))
+        zip.write(index.toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+        return pairs
     }
 
     private fun writeImage(bitmap: Bitmap?, file: File): String {

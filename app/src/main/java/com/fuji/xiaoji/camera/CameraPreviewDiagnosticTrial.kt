@@ -7,19 +7,31 @@ internal object CameraPreviewDiagnosticTrial {
     /** FIXED 使用业务预览的尺寸策略，LIVE 用旧版系统协商方式作对照。 */
     enum class Mode { LIVE, FIXED }
 
-    private data class Trial(val mode: Mode, val pageToken: Long?, val expiresAt: Long)
+    private data class Trial(val mode: Mode, val pageToken: Long?, val expiresAt: Long, val target: String? = null)
     private var trial: Trial? = null
 
-    fun arm(mode: Mode, now: Long = SystemClock.elapsedRealtime()) {
-        trial = Trial(mode, null, now + 120_000L)
+    fun arm(mode: Mode, now: Long = SystemClock.elapsedRealtime(), target: String? = null) {
+        trial = Trial(mode, null, now + 120_000L, target)
     }
 
-    /** 仅由真实车辆信号打开新业务预览时调用。一轮等待仅绑定一次。 */
-    fun bind(pageToken: Long, now: Long = SystemClock.elapsedRealtime()): Mode? {
+    /** 已有页面只有取流策略相同时才接入采样，避免为了诊断重开相机。 */
+    fun bind(
+        pageToken: Long,
+        now: Long = SystemClock.elapsedRealtime(),
+        signal: String? = null,
+        currentMode: Mode? = null,
+    ): Mode? {
         val waiting = active(now) ?: return null
         if (waiting.pageToken != null) return null
-        bindImmediate(pageToken, waiting.mode, now)
+        if (waiting.target != null && waiting.target != signal) return null
+        if (currentMode != null && currentMode != waiting.mode) return null
+        trial = waiting.copy(pageToken = pageToken, expiresAt = now + 20_000L)
         return waiting.mode
+    }
+
+    fun finishIfOtherSignal(pageToken: Long, signal: String?) {
+        val current = trial ?: return
+        if (current.pageToken == pageToken && current.target != null && current.target != signal) finish(pageToken)
     }
 
     fun bindImmediate(pageToken: Long, mode: Mode, now: Long = SystemClock.elapsedRealtime()) {

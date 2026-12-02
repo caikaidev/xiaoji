@@ -25,29 +25,44 @@ class CameraModeTest {
     }
 
     @Test
-    fun quadrantsMapToTheirCorner() {
-        // 合成帧 960x480，每个象限 480x240，铺满 1920x1200
+    fun bitmapQuadrantsFitTheSameCenteredViewportAsTheWholeFrame() {
+        // 每个象限 480×240，等比放大到 1920×960，上下各留 120。
         val expected = mapOf(
-            CameraMode.CH1 to (0f to 0f),
-            CameraMode.CH2 to (-1920f to 0f),
-            CameraMode.CH3 to (0f to -1200f),
-            CameraMode.CH4 to (-1920f to -1200f),
+            CameraMode.CH1 to (0f to 120f),
+            CameraMode.CH2 to (-1920f to 120f),
+            CameraMode.CH3 to (0f to -840f),
+            CameraMode.CH4 to (-1920f to -840f),
         )
         expected.forEach { (mode, offset) ->
             val t = mode.transform(1920, 1200, 960, 480)!!
             assertEquals(4f, t.scaleX)
-            assertEquals(5f, t.scaleY)
+            assertEquals(4f, t.scaleY)
             assertEquals(offset.first, t.translateX)
             assertEquals(offset.second, t.translateY)
         }
     }
 
     @Test
-    fun quadrantOriginLandsOnViewOrigin() {
-        // 视频4 的象限左上角是帧内 (480, 240)，变换后应落在视图 (0, 0)
-        val t = CameraMode.CH4.transform(1280, 800, 960, 480)!!
-        assertEquals(0f, 480 * t.scaleX + t.translateX)
-        assertEquals(0f, 240 * t.scaleY + t.translateY)
+    fun wholeAndRightQuadrantRetainAllFourEdgesOnTheFieldDisplay() {
+        for (mode in listOf(CameraMode.OVERVIEW, CameraMode.CH4)) {
+            val t = mode.transform(1280, 800, 1280, 720)!!
+            val left = if (mode == CameraMode.OVERVIEW) 0f else 640f
+            val top = if (mode == CameraMode.OVERVIEW) 0f else 360f
+            assertEquals(0f, left * t.scaleX + t.translateX)
+            assertEquals(40f, top * t.scaleY + t.translateY)
+            assertEquals(1280f, 1280 * t.scaleX + t.translateX)
+            assertEquals(760f, 720 * t.scaleY + t.translateY)
+            assertEquals(t.scaleX, t.scaleY)
+        }
+    }
+
+    @Test
+    fun wideDisplayLeavesBarsBesideTheSelectedBitmapQuadrant() {
+        val t = CameraMode.CH3.transform(1920, 720, 1280, 720)!!
+        assertEquals(320f, t.translateX)
+        assertEquals(0f, 360 * t.scaleY + t.translateY)
+        assertEquals(1600f, 640 * t.scaleX + t.translateX)
+        assertEquals(720f, 720 * t.scaleY + t.translateY)
     }
 
     @Test

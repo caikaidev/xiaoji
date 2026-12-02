@@ -2,7 +2,6 @@ package com.fuji.xiaoji.websocket
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -52,9 +51,7 @@ internal class AppCommandExecutor(context: Context) {
                 "拨打请求已交给系统"
             }
             "open_app" -> {
-                val intent = app.packageManager.getLaunchIntentForPackage(command.value)
-                checkNotNull(intent) { "应用未安装或没有启动入口" }
-                app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                ExternalAppLauncher.open(app, command.value, source)
                 "应用启动请求已交给系统"
             }
             "open_h5" -> {

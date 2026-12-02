@@ -9,6 +9,7 @@ import com.fuji.foundation.update.UpdateConfig
 import com.fuji.foundation.update.DeviceIds
 import com.fuji.xiaoji.update.ServerVersionClient
 import com.fuji.xiaoji.update.UpdateAnnouncer
+import com.fuji.xiaoji.websocket.ExternalAppLauncher
 import com.fuji.xiaoji.websocket.ServerVoiceHandler
 import com.fuji.xiaoji.websocket.NetworkOutageDialog
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
@@ -39,6 +40,7 @@ class XiaojiApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(ExternalAppLauncher)
         val versionClient = ServerVersionClient()
         Foundation.init(
             this,

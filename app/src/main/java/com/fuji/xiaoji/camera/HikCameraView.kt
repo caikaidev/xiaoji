@@ -14,6 +14,7 @@ import android.view.TextureView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 /**
  * 海康摄像头画面：底层 Surface 始终保留在可见区域，收到帧后在上层 ImageView 裁剪。
@@ -62,37 +63,24 @@ class HikCameraView @JvmOverloads constructor(
         HikLog.i("显示层: ${if (enable) "TextureView 直显" else "SurfaceView + 位图裁剪"}")
     }
 
-    /** 按当前模式裁剪：总览等比居中，摄像头 1~4 放大合成帧的对应象限。 */
+    /** 在纹理内选取象限，再将整个视图等比居中显示。 */
     private fun applyTextureTransform() {
         if (!textureMode) return
         val vw = textureView.width
         val vh = textureView.height
-        if (vw <= 0 || vh <= 0) return
-        val fw = sourceWidth.toFloat()
-        val fh = sourceHeight.toFloat()
-        val halfW = fw / 2f
-        val halfH = fh / 2f
-        val rx: Float
-        val ry: Float
-        val rw: Float
-        val rh: Float
-        if (mode == CameraMode.OVERVIEW) {
-            rx = 0f
-            ry = 0f
-            rw = fw
-            rh = fh
-        } else {
-            rw = halfW
-            rh = halfH
-            rx = mode.column * halfW
-            ry = mode.row * halfH
-        }
-        // 铺满：不保留原始宽高比，水平和垂直各自撑满整个视图，不留黑边
-        val matrix = Matrix()
-        matrix.setScale(fw / rw, fh / rh)
-        matrix.postTranslate(-rx * vw / rw, -ry * vh / rh)
-        textureView.setTransform(matrix)
-        HikLog.i("变换 ${mode.label}: 视图 ${vw}x$vh 帧 ${fw}x$fh 区域 ${rw}x$rh @($rx,$ry)")
+        val layout = mode.textureLayout(vw, vh, sourceWidth, sourceHeight) ?: return
+        val crop = layout.crop
+        textureView.setTransform(Matrix().apply {
+            setScale(crop.scaleX, crop.scaleY)
+            postTranslate(crop.translateX, crop.translateY)
+        })
+        // 视图的裁剪边界随显示区域缩放，黑边里不会露出相邻象限。Surface 尺寸不变。
+        textureView.scaleX = layout.viewScaleX
+        textureView.scaleY = layout.viewScaleY
+        val displayWidth = (vw * layout.viewScaleX).roundToInt()
+        val displayHeight = (vh * layout.viewScaleY).roundToInt()
+        HikLog.i("变换 ${mode.label}: 视图 ${vw}x$vh 参考帧 ${sourceWidth}x$sourceHeight " +
+            "显示 ${displayWidth}x$displayHeight 象限列=${mode.column} 行=${mode.row}")
     }
 
     // 以下只在主线程访问。上一帧多保留一轮再回收，避免 RenderThread 还在画它
@@ -134,7 +122,10 @@ class HikCameraView @JvmOverloads constructor(
         private set
     @Volatile private var released = false
 
-    fun previewBitmap(): Bitmap? = textureView.bitmap
+    fun previewBitmap(): Bitmap? = textureView.getBitmap(
+        (textureView.width * textureView.scaleX).roundToInt(),
+        (textureView.height * textureView.scaleY).roundToInt(),
+    )
 
     /** 当前显示的帧，供保存截图。 */
     val currentFrame: Bitmap? get() = shown

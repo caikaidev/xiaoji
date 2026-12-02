@@ -51,6 +51,41 @@ class CameraModeTest {
     }
 
     @Test
+    fun textureOverviewFitsTheEntireFrameOnTheCarDisplay() {
+        val layout = CameraMode.OVERVIEW.textureLayout(1280, 800, 1280, 720)!!
+        assertEquals(CameraMode.Transform(1f, 1f, 0f, 0f), layout.crop)
+        assertEquals(1f, layout.viewScaleX)
+        assertEquals(0.9f, layout.viewScaleY)
+    }
+
+    @Test
+    fun textureQuadrantsFillOnlyTheFittedViewport() {
+        val quadrants = listOf(CameraMode.CH1, CameraMode.CH2, CameraMode.CH3, CameraMode.CH4)
+        quadrants.forEachIndexed { index, mode ->
+            val layout = mode.textureLayout(1280, 800, 1280, 720)!!
+            val crop = layout.crop
+            val left = (index % 2) * 640f
+            val top = (index / 2) * 400f
+            assertEquals(1f, layout.viewScaleX)
+            assertEquals(0.9f, layout.viewScaleY)
+            assertEquals(0f, left * crop.scaleX + crop.translateX)
+            assertEquals(0f, top * crop.scaleY + crop.translateY)
+            assertEquals(1280f, (left + 640f) * crop.scaleX + crop.translateX)
+            assertEquals(800f, (top + 400f) * crop.scaleY + crop.translateY)
+        }
+    }
+
+    @Test
+    fun textureOverviewFitsWideAndMatchingDisplays() {
+        val wide = CameraMode.OVERVIEW.textureLayout(1920, 720, 1280, 720)!!
+        assertEquals(2f / 3f, wide.viewScaleX)
+        assertEquals(1f, wide.viewScaleY)
+        val matching = CameraMode.OVERVIEW.textureLayout(1920, 1080, 1280, 720)!!
+        assertEquals(1f, matching.viewScaleX)
+        assertEquals(1f, matching.viewScaleY)
+    }
+
+    @Test
     fun invalidSizeReturnsNull() {
         assertNull(CameraMode.CH1.transform(0, 800, 960, 480))
         assertNull(CameraMode.OVERVIEW.transform(1280, 800, 0, 0))

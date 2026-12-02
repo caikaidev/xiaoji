@@ -123,28 +123,36 @@ internal class CameraTestEvidence(private val app: Context, private val round: S
         withContext(io) { Unit }
     }
 
-    suspend fun archive(report: String): File {
-        awaitCaptures()
+    suspend fun archive(report: String, includeBusinessPreview: Boolean = false): File {
+        if (!includeBusinessPreview) awaitCaptures()
         return withContext(io) {
-            val exportDir = HikLogExporter.exportDir(app)
+            val hdsDir = HikLogExporter.exportDir(app)
+            // 两种分享各自轮转，导出业务快照时不会清理厂家直显的历史 ZIP。
+            val exportDir = if (includeBusinessPreview) {
+                File(hdsDir.parentFile, "business-preview-share").apply { mkdirs() }
+            } else hdsDir
             val time = System.currentTimeMillis()
-            val zip = File(exportDir, "hik-test-$round-$time.zip")
+            val prefix = if (includeBusinessPreview) "hik-preview" else "hik-test"
+            val zip = File(exportDir, "$prefix-$round-$time.zip")
             val tmp = File(app.cacheDir, "hik-$round-$time.part")
             try {
                 ZipOutputStream(tmp.outputStream().buffered()).use { out ->
-                    // 旧版仅在旧 ZIP 内留存首轮原帧，趁日志清理前找回仍在设备上的图片。
-                    recoverLegacyImages(exportDir, out)
-                    val logs = HikLogExporter.collect(app, report, null)
                     fun add(file: File, path: String) {
                         out.putNextEntry(ZipEntry(path))
                         file.inputStream().use { it.copyTo(out) }
                         out.closeEntry()
                     }
-                    logs.forEach { add(it, it.name) }
-                    for (run in root.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }) {
-                        run.listFiles().orEmpty().filter { it.isFile && it.extension in setOf("png", "txt") }
-                            .forEach { add(it, "runs/${run.name}/${it.name}") }
+                    if (includeBusinessPreview) {
+                        CameraPreviewEvidence.appendToZip(app, out)
+                    } else {
+                        // 旧版仅在旧 ZIP 内留存首轮原帧，趁日志清理前找回仍在设备上的图片。
+                        recoverLegacyImages(exportDir, out)
+                        for (run in root.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }) {
+                            run.listFiles().orEmpty().filter { it.isFile && it.extension in setOf("png", "txt") }
+                                .forEach { add(it, "runs/${run.name}/${it.name}") }
+                        }
                     }
+                    HikLogExporter.collect(app, report, null, exportDir).forEach { add(it, it.name) }
                 }
                 tmp.copyTo(zip)
                 zip

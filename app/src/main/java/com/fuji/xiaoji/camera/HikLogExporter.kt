@@ -29,8 +29,7 @@ object HikLogExporter {
         File(FileLoggingTree.logDir(context).parentFile, "export").apply { mkdirs() }
 
     /** 在后台线程调用。返回生成的文件。 */
-    fun collect(context: Context, status: String, frame: Bitmap?): List<File> {
-        val dir = exportDir(context)
+    fun collect(context: Context, status: String, frame: Bitmap?, dir: File = exportDir(context)): List<File> {
         // 只保留最近几次导出，避免堆积
         dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(12)?.forEach { it.delete() }
         val stamp = LocalDateTime.now().format(stampFormat)

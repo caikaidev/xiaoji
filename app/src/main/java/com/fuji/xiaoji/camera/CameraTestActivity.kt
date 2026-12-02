@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -61,6 +62,8 @@ class CameraTestActivity : PermissionGuardActivity() {
         setContentView(scroll)
         ViewCompat.requestApplyInsets(scroll)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val diagnostic = button(page, "业务预览诊断") { choosePreviewDiagnostic() }
+        val exportPreview = button(page, "导出日志和业务预览快照") { export(includeBusinessPreview = true) }
         val tools = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "高级工具"
             setOnClickListener {
@@ -69,12 +72,14 @@ class CameraTestActivity : PermissionGuardActivity() {
             }
         }
         survey = CameraSourceSurvey(this, probe.evidence, { running ->
+            diagnostic.isEnabled = !running
+            exportPreview.isEnabled = !running
             if (running) {
                 stopDirect()
                 body.visibility = View.GONE
             }
             tools.visibility = if (running) View.GONE else View.VISIBLE
-        }, ::export)
+        }, { export() })
         page.addView(survey)
         page.addView(tools, LinearLayout.LayoutParams(-2, -2))
         page.addView(body)
@@ -115,6 +120,41 @@ class CameraTestActivity : PermissionGuardActivity() {
         }
         button(body, "导出本轮诊断") { export() }
         lifecycleScope.launch { probe.result.collect { status.text = it } }
+    }
+
+    private fun choosePreviewDiagnostic() {
+        var mode = CameraPreviewDiagnosticTrial.Mode.FIXED
+        MaterialAlertDialogBuilder(this)
+            .setTitle("选择本次业务预览的取流方式")
+            .setSingleChoiceItems(arrayOf("业务预览（固定取流尺寸，优先 1280×720）", "旧版对照（车机协商尺寸）"), 0) { _, index ->
+                mode = if (index == 0) CameraPreviewDiagnosticTrial.Mode.FIXED else CameraPreviewDiagnosticTrial.Mode.LIVE
+            }
+            .setPositiveButton("立即打开业务预览") { _, _ -> startPreviewDiagnostic(mode, waitForSignal = false) }
+            .setNeutralButton("等待真实转向/报警") { _, _ -> startPreviewDiagnostic(mode, waitForSignal = true) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun startPreviewDiagnostic(mode: CameraPreviewDiagnosticTrial.Mode, waitForSignal: Boolean) {
+        if (probe.busy || CameraPreviewController.state.value.phase !in setOf("closed", "error")) {
+            Toast.makeText(this, "请先关闭当前业务预览后再开始诊断", Toast.LENGTH_SHORT).show()
+            return
+        }
+        survey.pause()
+        stopDirect()
+        if (waitForSignal) {
+            CameraPreviewDiagnosticTrial.arm(mode)
+            HikLog.i("CameraEvidence trial=armed mode=$mode timeoutMs=120000")
+            Toast.makeText(this, "请在 2 分钟内触发转向、倒车或报警", Toast.LENGTH_LONG).show()
+            finish()
+        } else {
+            try {
+                CameraPreviewController.openDiagnosticPreview(this, mode)
+            } catch (e: Exception) {
+                HikLog.w("现场诊断打开业务预览失败", e)
+                Toast.makeText(this, "业务预览打开失败，请查看日志", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun configurePosition() {
@@ -181,14 +221,14 @@ class CameraTestActivity : PermissionGuardActivity() {
         super.onDestroy()
     }
 
-    private fun export() {
+    private fun export(includeBusinessPreview: Boolean = false) {
         if (exporting) return
         exporting = true
         val report = "摄像头现场测试 v${BuildConfig.VERSION_NAME} · ${probe.trace}\n${probe.result.value}\n" +
             "逐路测试（SDK 全帧，自动采样）\n${survey.report()}\n${CameraPositionMapping.summary(this)}\n${ServerWebSocket.statusText()}\n${HikCameraSource.environment(this)}"
         lifecycleScope.launch {
             try {
-                val archive = probe.evidence.archive(report)
+                val archive = probe.evidence.archive(report, includeBusinessPreview)
                 HikLogExporter.share(this@CameraTestActivity, listOf(archive))
             } catch (cancelled: CancellationException) {
                 throw cancelled

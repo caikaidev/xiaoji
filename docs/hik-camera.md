@@ -27,17 +27,34 @@
 
 ## 海康主机档位联动
 
-小集常驻服务在装有 `com.hikauto.record` 的车机上订阅 `onGearChange`，启动及服务重连时通过 `queryGearState` 恢复当前状态。0～15 关闭正在打开或已打开的业务预览，16 全屏后视、17 全屏左视、18 全屏右视。现场车机推送的档位字符串形如 `[{"gear":16}]`。应用读取单条记录中的整数 `gear`，并兼容直接传数字字符串的主机。方向沿用上表及本机标定；未配置的方向会关闭上一画面并提示标定。实车可在驻车条件下核对各方向，再测试方向间直接切换及恢复前进档。
+小集常驻服务在装有 `com.hikauto.record` 的车机上订阅 `onGearChange`，启动及服务重连时通过 `queryGearState` 恢复当前状态。0～15 关闭普通业务预览，16 全屏后视、17 全屏左视、18 全屏右视。报警四画面按下述超时规则关闭。现场车机推送的档位字符串形如 `[{"gear":16}]`。应用读取单条记录中的整数 `gear`，并兼容直接传数字字符串的主机。方向沿用上表及本机标定；未配置的方向会关闭上一画面并提示标定。实车可在驻车条件下核对各方向，再测试方向间直接切换及恢复前进档。
 
 ## BSD 盲区报警
 
-同一个主机通知监听器接收 `onBSDAlarm`，实时报警直接切换全屏预览。按目标车机合成画面的硬件叠字，`chanNo` 5、6、7、3 分别对应左上、右上、左下、右下。文档未规定所有车机采用这套编号，实车可用日志中的 `chanNo`、`detailType` 和画面叠字核对。
+每次收到海康 `onBSDAlarm` 回调，小集都打开全屏四画面，并从本次回调开始重新计时。连续 **5 秒**没有收到新回调，就自动关闭本次报警预览。再次收到报警可以重新开页。重复回调期间沿用已经打开或正在启动的四画面。
 
-通道未知时按 `detailType` 选取本机标定的方向：0/2 左，1/3 右，5 前，8 后。4 是全区域，显示总览。接口文档第 36 页将 6/7 定义为二级前侧/一级后侧，当前 AAR 的常量分别为 `AFTER_LEVEL1` 和 `BEFOR_LEVEL2`；通道未知时这两种以及未识别类型都显示总览。
+所有通道和报警类型都使用同一规则，包括 `detailType=255`、带图片或录像的补报，以及没有携带报警对象的回调。通道、类型、报警时间和附件标记用于现场核查。倒计时采用小集收到回调的时间。
 
-按文档，图片、录像附件生成后主机会补报同一报警；带附件名的补报不触发切屏。档位和报警最终选中同一象限时沿用当前画面（包括首帧尚未到达时）；不同象限才切换，0～15 档位仍可关闭监控。
+回正档位不会提前关闭报警四画面。转向、倒车、H5 或手动预览接管页面后，本轮报警倒计时失效。用户主动关闭页面时，本轮倒计时也结束。下一条 BSD 回调仍可按上述规则打开四画面。
 
-收到 BSD 时，`bsd_received` 记录原始告警时间、车速和附件是否存在。`bsd_route` 记录选画面的依据。通道无法识别且 `detailType=255` 时记录 `ignored reason=unmapped_detail_255`，保留当时的画面，等待主机确认这一类型的含义。
+查日志时，从每次 `bsd_received` 跟到同一事件的 `bsd_timer_started` 或 `bsd_timer_renewed`。`gapMs` 表示本轮两次回调之间的间隔。`bsd_timeout` 的 `silenceMs` 是从最后一条回调到超时处理的实际毫秒数，`close` 表示是否发起关页。若倒计时已被新指令或关页取消，可查 `bsd_timer_cancelled` 的原因。
+
+## 远程排查画面放大
+
+在 Prod 包的「设置」页长按标题并输入调试密码，进入「调试设置 → 帮助与维护 → 摄像头预览」。打开「摄像头现场测试」里的「业务预览诊断」。业务预览通过 Camera2 设备 100 取流，固定相机缓冲区与显示矩阵使用同一参考尺寸。仅在测试页主动开启诊断时采集业务预览快照。
+
+- 默认选项「业务预览（固定取流尺寸，优先 1280×720）」使用和日常预览相同的取流与显示路径。若需对照横屏放大现象，可另开一轮「旧版对照（车机协商尺寸）」，保留相同的镜头、方向和窗口。相机未公布可用尺寸时按车机协商。若驱动拒绝固定缓冲区的会话，日志会记录 `buffer_fallback`，当前页用新 Surface 按协商方式重试一次。
+- 「立即打开业务预览」打开与业务相同的 Camera2 页面，可在总览和四个象限之间手动对照。「等待真实转向/报警」返回上一页，2 分钟内下一次实际转向、倒车或 BSD 回调新开的业务预览才会绑定。H5、WS、手动打开和启动档位查询均不会消耗这次等待。一次只绑定一个页面，采集窗口最多 20 秒，关页即结束。
+- 复现后回到现场测试页，点「导出日志和业务预览快照」，选择系统分享目标。ZIP 内含日志、状态报告及本机最近的业务预览样本。厂家直显的历史图片由原厂家测试入口导出。普通设置的「上传日志」和后台定时上传均只发送文本日志。
+
+按以下顺序读取 ZIP 中的证据。
+
+1. 在当天日志中找到 `gear_received`、`bsd_received` 或打开预览的指令，再看 `mapping`、`launch/switch/reuse`。跟踪同一 `page`，从 `evidence_armed` 取事件编号和 `streamId`。重复指令复用画面时从 `activeId` 回查已有预览。
+2. 跟随 `streamId` 查看 `camera_geometry`、`capture_request`、`session_configured`、`stream_started` 和 `capture_result`。`surface_attached.buffer` 记录应用请求的尺寸或「系统协商」。`capture_request` 记录预览请求中的裁剪、缩放和旋转。诊断模式还会记录驱动在第一帧结果和约 800 毫秒后的结果中报告的 `resultCrop`、`resultZoom`、`resultRotateAndCrop` 和帧号。空值表示驱动未提供。`变换` 行记录小集设置的显示矩阵。
+3. 打开 `camera-preview/<事件编号>/`。新建流约 100 毫秒后若仍在等待首个纹理更新，额外尝试在 `opening/` 留存小集窗口当时显示的画面。`first/` 和 `later/` 两组分别在首个纹理更新后、约 800 毫秒后请求。`source.jpg` 取自相机输出 Surface，保留小集选择象限前的内容。`display.jpg` 取自小集窗口内预览区域，包含本次裁剪、黑边及应用内控件。每路各取最新可用缓冲，`metadata.txt` 记录请求和完成时间，两张图可能相差若干帧。窗口截图不包含其他 App 的页面。
+4. 用道路标线、硬件叠字和画面边缘对照两组取景。如果相机输入已经是单路，窗口却只显示其中一个角落，结合象限矩阵可判断是否发生二次裁剪。如果输入包含四宫格，可核对选中的象限是否显示完整。输入缩略图的像素尺寸记录在 `sourceThumbnailSize`；`sourceActualSize=unknown` 表示实际流尺寸未测得。旧版协商模式的缩略图使用参考画幅，不能凭 JPEG 的宽高判断相机实际输出的比例。
+
+如果回正、切换视角、Surface 销毁、像素复制失败或实际没有可读缓冲，查看 `CameraEvidence` 及对应目录的 `metadata.txt`。只读到一侧时仍保留该侧。缓存按事件保留最近 6 次，写入或打包时清理超过 24 小时的旧事件。
 
 ## 拿到实车日志后如何定位
 
@@ -47,8 +64,8 @@
 | --- | --- |
 | 左右转无反应且档位码无法解析 | 查看 `gear_received` 的 `raw` 和 `rawLength`，并对照同一时刻的 `io_received`（主机线束编号及电平）和 `sdk_preview_changed`（SDK 原始值）。`query_failed errorCode=305` 表示主机不支持该查询命令。 |
 | 没有回调 | 查常驻服务启动记录、`monitor_attached accepted=true`、`sdk_connected`、`sdk_disconnected`。缺少录像服务会有 `monitor_unavailable`。启动查询和实时推送分别记为 `gear_reply` 和 `gear_received`。SDK 的主机连接通知另记为 `sdk_host_connected`、`sdk_host_disconnected`，通知错误记为 `sdk_notification_failed`。 |
-| 回调到了但画面不对 | 核对档位 `code` 或 BSD 的 `chanNo/detailType`，再看 `mapping` 的目标、实际模式、列和行（从 0 开始）。 |
-| 告警到达但没切屏 | `reuse` 是同画面复用，沿 `activeId` 查已在显示的那一次；`ignored` 的 `reason` 区分附件补报、无效值或过期查询。 |
+| 回调到了但画面不对 | 档位事件核对 `code` 和 `mapping` 的目标象限。BSD 事件从 `bsd_received` 往后查同次预览的 `launch`、`switch` 或 `reuse`，确认 `mode=OVERVIEW`。 |
+| 告警到达但没切屏 | `reuse` 是同画面复用，沿 `activeId` 查已在显示的那一次；`ignored` 的 `reason` 可核对过期回调和过期查询。 |
 | 请求开页后未出现 | 查 `launch`、`attached`、`visibility`；`launch_timeout` 表示 5 秒内页面未接入，`page_blocked` 表示权限引导拦截。 |
 | 页面已打开但没有画面 | 顺着 `surface_attached → device_opened → session_configured → stream_started` 查，再看页面的 `first_texture_update` 和 `preview_state ready=true`。约 5 秒仍未就绪会记录 `frame_wait`；Camera2 异常写入 `camera_error`。`first_texture_update` 记录纹理首次更新的时刻和当时的 `streaming` 状态，镜头内容和方向仍需现场核对。 |
 | 预览意外消失 | 查 `close` 的输入事件，以及同页的 `visibility`、`surface_detached`、`detached`。 |

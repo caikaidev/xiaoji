@@ -4,20 +4,26 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.PixelFormat
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import android.media.Image
 import android.media.ImageReader
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Size
 import android.view.Surface
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
  * 标准 Camera2 取流方案。
@@ -29,6 +35,7 @@ import java.util.concurrent.atomic.AtomicLong
 object Camera2Source {
     /** 车机自带预览使用的相机 id；总览画面从这里来。 */
     const val OVERVIEW_ID = "100"
+    internal val preferredPreviewSize = Size(1280, 720)
 
     private const val MIN_FRAME_INTERVAL_MS = 66L
 
@@ -69,6 +76,25 @@ object Camera2Source {
     fun ids(context: Context): List<String> = runCatching {
         manager(context).cameraIdList.toList()
     }.getOrElse { emptyList() }
+
+    /** 选择直显流的尺寸，不随车机窗口的方向或宽高变化。读取特性失败时沿用系统协商。 */
+    internal fun directPreviewSize(context: Context): Size? {
+        val sizes = runCatching {
+            manager(context).getCameraCharacteristics(OVERVIEW_ID)
+                .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(SurfaceTexture::class.java)
+        }.onFailure { HikLog.w("Camera2 读取直显尺寸失败", it) }.getOrNull().orEmpty()
+        val candidates = sizes.filter { it.width > 0 && it.height > 0 }
+        if (preferredPreviewSize in candidates) return preferredPreviewSize
+        // 优先采用预览级分辨率，再按画幅和像素数接近已验证的 720p 规格选择。
+        val previewSizes = candidates.filter { it.width <= 1920 && it.height <= 1080 }
+        val aspect = preferredPreviewSize.width.toDouble() / preferredPreviewSize.height
+        val area = preferredPreviewSize.width.toLong() * preferredPreviewSize.height
+        return previewSizes.ifEmpty { candidates }.minWithOrNull(
+            compareBy<Size> { abs(it.width.toDouble() / it.height - aspect) }
+                .thenBy { abs(it.width.toLong() * it.height - area) },
+        )
+    }
 
     /** 每个设备的朝向、硬件级别和可输出尺寸，用来判断 0~5 是不是单路摄像头。 */
     fun describe(context: Context): String {
@@ -117,8 +143,10 @@ object Camera2Source {
         start(context, id, width, height, direct, CameraTrace())
     }
 
-    internal fun start(context: Context, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace) {
-        capture.log("camera_start", "cameraId=$id size=${width}x$height direct=${direct != null}")
+    internal fun start(context: Context, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace,
+                       diagnostics: Boolean = false, onBufferRejected: ((String) -> Unit)? = null) {
+        val sizeField = if (diagnostics && direct != null) "referenceSize" else "size"
+        capture.log("camera_start", "cameraId=$id $sizeField=${width}x$height direct=${direct != null}")
         ensureThread()
         val token = generation.incrementAndGet()
         streaming = false
@@ -128,12 +156,13 @@ object Camera2Source {
             closeInternal(true)
             if (token == generation.get()) {
                 resetStats()
-                open(app, token, id, width, height, direct, capture)
+                open(app, token, id, width, height, direct, capture, diagnostics, onBufferRejected)
             } else capture.log("camera_cancelled", "generation=$token")
         }
     }
 
-    private fun open(context: Context, token: Long, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace): String {
+    private fun open(context: Context, token: Long, id: String, width: Int, height: Int, direct: Surface?,
+                     capture: CameraTrace, diagnostics: Boolean, onBufferRejected: ((String) -> Unit)?): String {
         val manager = runCatching { manager(context) }.getOrElse {
             fail(capture, "CameraManager 不可用: ${it.message}")
             return lastError
@@ -153,6 +182,17 @@ object Camera2Source {
         }
         if (id !in list) return fail(capture, "设备 $id 不在 Camera2 列表里（当前 ${list.size} 个: ${list.joinToString()}）")
         val h = handler ?: return fail(capture, "相机线程启动失败")
+        if (diagnostics && direct != null) {
+            runCatching {
+                val info = manager.getCameraCharacteristics(id)
+                val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?.getOutputSizes(SurfaceTexture::class.java)?.joinToString(limit = 24)
+                val activeArray = info.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                val orientation = info.get(CameraCharacteristics.SENSOR_ORIENTATION)
+                capture.log("camera_geometry", "cameraId=$id sensorOrientation=$orientation " +
+                    "activeArray=${activeArray?.toShortString()} textureSizes=[$sizes]")
+            }.onFailure { capture.log("camera_geometry_unavailable", "error=${it.javaClass.simpleName}") }
+        }
 
         // 有可用 Surface 时走直显（零拷贝，最稳）；否则退回 ImageReader 取帧转 Bitmap
         if (direct != null && !direct.isValid) return fail(capture, "预览 Surface 已销毁")
@@ -176,10 +216,11 @@ object Camera2Source {
                 capture.log("device_opened", "cameraId=$id generation=$token")
                 device = camera
                 openedId = id
-                runCatching { openSession(camera, token, id, width, height, direct, capture) }
+                runCatching { openSession(camera, token, id, width, height, direct, capture, diagnostics, onBufferRejected) }
                     .onFailure {
                         fail(capture, "建立会话失败: ${it.message}")
                         runCatching { camera.close() }
+                        if (isOutputError(it)) onBufferRejected?.invoke("create_session")
                     }
             }
 
@@ -215,7 +256,8 @@ object Camera2Source {
         }
     }
 
-    private fun openSession(camera: CameraDevice, token: Long, id: String, width: Int, height: Int, direct: Surface?, capture: CameraTrace) {
+    private fun openSession(camera: CameraDevice, token: Long, id: String, width: Int, height: Int, direct: Surface?,
+                            capture: CameraTrace, diagnostics: Boolean, onBufferRejected: ((String) -> Unit)?) {
         val targets = ArrayList<Surface>(2)
         val directOk = direct != null && direct.isValid
         if (direct != null && direct.isValid) {
@@ -238,21 +280,69 @@ object Camera2Source {
                 if (generation.get() != token || device !== camera) { s.close(); return }
                 capture.log("session_configured", "cameraId=$id generation=$token")
                 session = s
-                runCatching { s.setRepeatingRequest(request.build(), null, handler) }
+                runCatching {
+                    val previewRequest = request.build()
+                    if (diagnostics && directOk) logPreviewRequest(previewRequest, capture)
+                    val resultCallback = if (diagnostics && directOk) diagnosticResults(token, capture) else null
+                    s.setRepeatingRequest(previewRequest, resultCallback, handler)
+                }
                     .onSuccess {
                         capture.log("stream_started", "cameraId=$id generation=$token")
                         streaming = true
                         val how = if (directOk) "直显" else "fmt=${formatName(requestedFormat)}"
                         mode = "推流中 id=$id ${width}x$height $how"
                     }
-                    .onFailure { fail(capture, "setRepeatingRequest 失败: ${it.message}") }
+                    .onFailure {
+                        fail(capture, "setRepeatingRequest 失败: ${it.message}")
+                        if (isOutputError(it)) onBufferRejected?.invoke("repeating_request")
+                    }
             }
 
             override fun onConfigureFailed(s: CameraCaptureSession) {
                 if (generation.get() != token || device !== camera) { s.close(); return }
                 fail(capture, "会话配置失败 id=$id")
+                onBufferRejected?.invoke("configure_failed")
             }
         }, handler)
+    }
+
+    // 相机被占用、断连、权限拒绝、Surface 已关闭等错误继续交给原有错误处理。
+    private fun isOutputError(error: Throwable): Boolean = error is IllegalArgumentException ||
+        (error is CameraAccessException && error.reason == CameraAccessException.CAMERA_ERROR)
+
+    private fun diagnosticResults(token: Long, capture: CameraTrace): CameraCaptureSession.CaptureCallback =
+        object : CameraCaptureSession.CaptureCallback() {
+            private var firstResultAt = -1L
+            private var done = false
+            override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+                if (done || generation.get() != token || session !== s) return
+                val now = SystemClock.elapsedRealtime()
+                val label = if (firstResultAt < 0) {
+                    firstResultAt = now
+                    "first"
+                } else {
+                    if (now - firstResultAt < 800L) return
+                    done = true
+                    "later"
+                }
+                runCatching {
+                    val crop = result.get(CaptureResult.SCALER_CROP_REGION)
+                    val zoom = if (Build.VERSION.SDK_INT >= 30) result.get(CaptureResult.CONTROL_ZOOM_RATIO) else null
+                    val rotate = if (Build.VERSION.SDK_INT >= 31) result.get(CaptureResult.SCALER_ROTATE_AND_CROP) else null
+                    capture.log("capture_result", "sample=$label receivedAtMs=$now frame=${result.frameNumber} " +
+                        "resultCrop=${crop?.toShortString()} resultZoom=$zoom resultRotateAndCrop=$rotate")
+                }.onFailure { capture.log("capture_result_unavailable", "sample=$label error=${it.javaClass.simpleName}") }
+            }
+        }
+
+    private fun logPreviewRequest(request: CaptureRequest, capture: CameraTrace) {
+        runCatching {
+            val crop = request.get(CaptureRequest.SCALER_CROP_REGION)
+            val zoom = if (Build.VERSION.SDK_INT >= 30) request.get(CaptureRequest.CONTROL_ZOOM_RATIO) else null
+            val rotate = if (Build.VERSION.SDK_INT >= 31) request.get(CaptureRequest.SCALER_ROTATE_AND_CROP) else null
+            capture.log("capture_request", "template=PREVIEW requestCrop=${crop?.toShortString()} " +
+                "requestZoom=$zoom requestRotateAndCrop=$rotate")
+        }.onFailure { capture.log("capture_request_unavailable", "error=${it.javaClass.simpleName}") }
     }
 
     private fun onImageAvailable(r: ImageReader) {

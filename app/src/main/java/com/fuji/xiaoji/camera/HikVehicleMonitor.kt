@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import com.hikauto.sdk.record.bean.BSDAlarmResponse
 import com.hikauto.sdk.record.constant.RecordErrorCode
@@ -44,7 +45,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             main.post {
                 if (active) {
                     revision++
-                    applyGear(signal, trace)
+                    applyGear(signal, trace, liveCallback = true)
                 } else trace.log("ignored", "reason=monitor_stopped")
             }
         }
@@ -86,30 +87,23 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
         }
 
         override fun onBSDAlarm(alarm: BSDAlarmResponse?) {
+            val receivedAt = SystemClock.elapsedRealtime()
             val trace = CameraTrace()
-            if (alarm == null) {
-                trace.log("ignored", "input=bsd reason=null_alarm")
-                return
-            }
-            val channel = alarm.chanNo
-            val detail = alarm.detailType
-            val picture = alarm.picName
-            val video = alarm.videoName
-            val alarmTime = alarm.time?.let { JSONObject.quote(it.take(64)) } ?: "null"
-            trace.log("bsd_received", "monitor=${registration.id} chanNo=$channel detailType=$detail " +
-                "alarmTime=$alarmTime speed=${alarm.speed} picture=${!picture.isNullOrBlank()} video=${!video.isNullOrBlank()}")
-            val decision = BsdAlarmPreview.decide(channel, detail, picture, video)
-            val target = decision.target
-            if (target == null) {
-                trace.log("ignored", "reason=${decision.reason}")
-                return
-            }
+            val channel = alarm?.chanNo
+            val detail = alarm?.detailType
+            val alarmTime = alarm?.time?.let { JSONObject.quote(it.take(64)) } ?: "null"
+            trace.log("bsd_received", "monitor=${registration.id} payload=${alarm != null} chanNo=$channel detailType=$detail " +
+                "alarmTime=$alarmTime speed=${alarm?.speed} picture=${!alarm?.picName.isNullOrBlank()} video=${!alarm?.videoName.isNullOrBlank()}")
             main.post {
-                if (active) {
-                    trace.log("bsd_route", "target=$target reason=${decision.reason}")
-                    revision++ // 已发出的档位查询不可覆盖刚到的报警。
-                    openPreview(target, "BSD 报警 chanNo=$channel detailType=$detail", trace)
-                } else trace.log("ignored", "reason=monitor_stopped")
+                if (!active) {
+                    trace.log("ignored", "reason=monitor_stopped")
+                    return@post
+                }
+                if (!CameraPreviewController.beginBsdSignal(trace, receivedAt)) return@post
+                revision++ // 已发出的档位查询不可覆盖刚到的报警。
+                trace.log("bsd_route", "target=overview reason=bsd_callback")
+                openPreview("overview", "BSD 报警 chanNo=$channel detailType=$detail", trace,
+                    liveCallback = true, bsdSignal = true)
             }
         }
 
@@ -136,7 +130,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                     when {
                         !active || request != revision -> trace.log("ignored", "reason=stale_query")
                         signal == null -> trace.log("ignored", "reason=unknown_gear")
-                        else -> applyGear(signal, trace)
+                        else -> applyGear(signal, trace, liveCallback = false)
                     }
                 }
             }
@@ -155,21 +149,26 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
         }
     }
 
-    private fun applyGear(signal: GearSignal, trace: CameraTrace) {
+    private fun applyGear(signal: GearSignal, trace: CameraTrace, liveCallback: Boolean) {
         val position = signal.position
         if (position == null) {
-            pendingOpen?.cancel()
             val controller = CameraPreviewController
+            if (controller.isBsdSignalActive()) {
+                trace.log("ignored", "reason=bsd_owns_preview")
+                return
+            }
+            pendingOpen?.cancel()
             val state = controller.state.value
             if (state.phase == "opening" || state.phase == "open") {
                 controller.close(trace)
             } else trace.log("ignored", "reason=no_open_preview phase=${state.phase}")
             return
         }
-        openPreview(position, "海康档位 $position", trace)
+        CameraPreviewController.cancelBsdSignal("gear_open")
+        openPreview(position, "海康档位 $position", trace, liveCallback)
     }
 
-    private fun openPreview(target: String, source: String, trace: CameraTrace) {
+    private fun openPreview(target: String, source: String, trace: CameraTrace, liveCallback: Boolean, bsdSignal: Boolean = false) {
         pendingOpen?.cancel()
         val controller = CameraPreviewController
         val mode = CameraPositionMapping.resolve(app, target)
@@ -188,7 +187,8 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                 controller.state.first { it.phase != "closing" }
             }
             runCatching {
-                controller.open(app, mode, source, fullscreen = true, trace = trace)
+                controller.open(app, mode, source, fullscreen = true, trace = trace, bsdSignal = bsdSignal,
+                    trialForNewPage = if (liveCallback) { token -> CameraPreviewDiagnosticTrial.bind(token) } else null)
             }.onFailure { HikLog.e("CameraTrace id=${trace.id} stage=open_failed $source", it) }
         }.also { job ->
             job.invokeOnCompletion { if (it is CancellationException) trace.log("cancelled", "target=$target") }

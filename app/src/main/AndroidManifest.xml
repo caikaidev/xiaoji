@@ -75,11 +75,6 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Xiaoji">
-        <!-- Android 16 大屏默认忽略方向限制，车机需要保留固定横屏。 -->
-        <property
-            android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
-            android:value="true" />
-
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTask"

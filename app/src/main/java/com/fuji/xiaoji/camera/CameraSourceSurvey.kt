@@ -62,7 +62,7 @@ internal class CameraSourceSurvey(
                 else -> { pause(); finishSurvey("已提前结束") }
             }
         }
-        secondary.text = "分享已保存的结果"
+        secondary.text = "分享已保存的结果和业务快照"
         secondary.setOnClickListener { if (index == stages.size) begin() else share() }
         secondary.visibility = if (evidence.hasHistory()) View.VISIBLE else View.GONE
     }
@@ -162,7 +162,7 @@ internal class CameraSourceSurvey(
         preview.visibility = View.GONE
         heading.text = message
         hint.text = report().ifBlank { "可以分享本次诊断记录。" }
-        primary.text = "导出测试结果"
+        primary.text = "导出测试结果和业务快照"
         secondary.text = "重新测试"
         secondary.visibility = View.VISIBLE
         onRunning(false)

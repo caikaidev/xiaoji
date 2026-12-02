@@ -4,6 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CameraPreviewSessionTest {
+    @Test fun wholeGearFrameKeepsTheLogicalChannelAndSwitchesFramingWithoutRelaunch() {
+        val session = CameraPreviewSession()
+        session.open(CameraMode.CH4, wholeInput = true)
+        val token = session.token
+        session.attach(token)
+        session.update(token, visible = true, frameReady = true)
+        assertEquals(CameraMode.CH4, session.state.mode)
+        assertEquals(CameraMode.OVERVIEW, session.state.renderMode)
+        assertTrue(session.state.isCurrentMode(CameraMode.CH4, wholeInput = true))
+        assertFalse(session.state.isCurrentMode(CameraMode.CH4))
+        assertFalse(session.state.showsOverviewPicture(windowFocused = true))
+
+        assertFalse(session.open(CameraMode.CH4))
+        assertEquals(token, session.token)
+        assertEquals(CameraMode.CH4, session.state.renderMode)
+        assertFalse(session.state.frameReady)
+        session.select(token, CameraMode.CH4, wholeInput = true)
+        session.select(token, CameraMode.CH3)
+        assertEquals(CameraMode.CH3, session.state.renderMode)
+    }
+
     @Test fun repeatedOpenAndModeChangeReuseOneLaunch() {
         val s = CameraPreviewSession()
         assertTrue(s.open(CameraMode.CH1)); val token = s.token
@@ -56,6 +77,18 @@ class CameraPreviewSessionTest {
         session.detach(ownedPage)
         session.open(CameraMode.CH4)
         assertNull(session.currentBsdPage(ownedPage, finishing = false))
+    }
+
+    @Test fun alarmNeedsVisibleFocusedOverviewWithAFrameAndNoError() {
+        val displayed = CameraPreviewSession.State(phase = "open", mode = CameraMode.OVERVIEW,
+            visible = true, frameReady = true)
+        assertTrue(displayed.showsOverviewPicture(windowFocused = true))
+        assertFalse(displayed.showsOverviewPicture(windowFocused = false))
+        assertFalse(displayed.copy(phase = "closing").showsOverviewPicture(true))
+        assertFalse(displayed.copy(visible = false).showsOverviewPicture(true))
+        assertFalse(displayed.copy(frameReady = false).showsOverviewPicture(true))
+        assertFalse(displayed.copy(mode = CameraMode.CH3).showsOverviewPicture(true))
+        assertFalse(displayed.copy(error = "相机断开").showsOverviewPicture(true))
     }
 
     @Test fun failedClosingAndClosedPreviewsDoNotSuppressSameChannel() {

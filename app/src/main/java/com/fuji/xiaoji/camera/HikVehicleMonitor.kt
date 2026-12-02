@@ -25,7 +25,6 @@ import org.json.JSONObject
 
 /** 随常驻服务订阅本机录像服务。所有页面操作及查询版本判定均在主线程执行。 */
 internal class HikVehicleMonitor private constructor(private val app: Application, private val registration: CameraTrace) {
-    private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var active = true
     private var revision = 0L
@@ -87,24 +86,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
         }
 
         override fun onBSDAlarm(alarm: BSDAlarmResponse?) {
-            val receivedAt = SystemClock.elapsedRealtime()
-            val trace = CameraTrace()
-            val channel = alarm?.chanNo
-            val detail = alarm?.detailType
-            val alarmTime = alarm?.time?.let { JSONObject.quote(it.take(64)) } ?: "null"
-            trace.log("bsd_received", "monitor=${registration.id} payload=${alarm != null} chanNo=$channel detailType=$detail " +
-                "alarmTime=$alarmTime speed=${alarm?.speed} picture=${!alarm?.picName.isNullOrBlank()} video=${!alarm?.videoName.isNullOrBlank()}")
-            main.post {
-                if (!active) {
-                    trace.log("ignored", "reason=monitor_stopped")
-                    return@post
-                }
-                if (!CameraPreviewController.beginBsdSignal(trace, receivedAt)) return@post
-                revision++ // 已发出的档位查询不可覆盖刚到的报警。
-                trace.log("bsd_route", "target=overview reason=bsd_callback")
-                openPreview("overview", "BSD 报警 chanNo=$channel detailType=$detail", trace,
-                    liveCallback = true, bsdSignal = true)
-            }
+            dispatchBsdAlarm(app, alarm, this@HikVehicleMonitor, simulated = false)
         }
 
         override fun onServiceConnected() {
@@ -151,28 +133,29 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
 
     private fun applyGear(signal: GearSignal, trace: CameraTrace, liveCallback: Boolean) {
         val position = signal.position
-        if (position == null) {
-            val controller = CameraPreviewController
-            if (controller.isBsdSignalActive()) {
-                trace.log("ignored", "reason=bsd_owns_preview")
-                return
-            }
+        val controller = CameraPreviewController
+        val resumeGear: (() -> Unit)? = position?.let { { if (active) openPreview(it, trace, liveCallback) } }
+        if (controller.deferGearDuringBsd(trace, position, resumeGear)) {
             pendingOpen?.cancel()
-            val state = controller.state.value
-            if (state.phase == "opening" || state.phase == "open") {
-                controller.close(trace)
-            } else trace.log("ignored", "reason=no_open_preview phase=${state.phase}")
             return
         }
-        CameraPreviewController.cancelBsdSignal("gear_open")
-        openPreview(position, "海康档位 $position", trace, liveCallback)
+        if (position == null) {
+            pendingOpen?.cancel()
+            val state = controller.state.value
+            if (state.phase == "opening" || state.phase == "open") controller.close(trace)
+            else trace.log("ignored", "reason=no_open_preview phase=${state.phase}")
+            return
+        }
+        openPreview(position, trace, liveCallback)
     }
 
-    private fun openPreview(target: String, source: String, trace: CameraTrace, liveCallback: Boolean, bsdSignal: Boolean = false) {
+    private fun openPreview(target: String, trace: CameraTrace, liveCallback: Boolean) {
+        val source = "海康档位 $target"
         pendingOpen?.cancel()
         val controller = CameraPreviewController
         val mode = CameraPositionMapping.resolve(app, target)
-        trace.log("mapping", "target=$target mode=${mode?.name} column=${mode?.column} row=${mode?.row}")
+        val wholeInput = CameraPositionMapping.usesWholeGearFrame(app, target)
+        trace.log("mapping", "target=$target mode=${mode?.name} column=${mode?.column} row=${mode?.row} wholeInput=$wholeInput")
         if (mode == null) {
             controller.close(trace)
             val message = "请标定${CameraPositionMapping.positions[target] ?: target}摄像头"
@@ -187,8 +170,8 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                 controller.state.first { it.phase != "closing" }
             }
             runCatching {
-                controller.open(app, mode, source, fullscreen = true, trace = trace, bsdSignal = bsdSignal,
-                    trialForNewPage = if (liveCallback) { token -> CameraPreviewDiagnosticTrial.bind(token) } else null)
+                controller.open(app, mode, source, fullscreen = true, trace = trace, wholeInput = wholeInput,
+                    diagnosticSignal = if (liveCallback) target else null)
             }.onFailure { HikLog.e("CameraTrace id=${trace.id} stage=open_failed $source", it) }
         }.also { job ->
             job.invokeOnCompletion { if (it is CancellationException) trace.log("cancelled", "target=$target") }
@@ -197,6 +180,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
 
     fun stop() {
         registration.log("monitor_stop", "observer=detach")
+        if (registered === this) registered = null
         active = false
         scope.cancel()
         runCatching { HikRecordNotificationManager.getInstance().detachRecordNotificationObserver(listener) }
@@ -205,6 +189,41 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     }
 
     companion object {
+        private val main = Handler(Looper.getMainLooper())
+        private var registered: HikVehicleMonitor? = null
+
+        /** 现场采集的样本，时间字段保留原值以便核对。只供调试测试页调用。 */
+        fun simulateBsdAlarm(app: Application) {
+            val sample = JSONObject().put("chanNo", 8).put("detailType", 255)
+                .put("time", "2026-12-02 15:59:06").put("speed", 0)
+                .put("picName", "").put("videoName", "")
+            dispatchBsdAlarm(app, BSDAlarmResponse(sample), registered, simulated = true)
+        }
+
+        private fun dispatchBsdAlarm(app: Application, alarm: BSDAlarmResponse?, monitor: HikVehicleMonitor?, simulated: Boolean) {
+            val receivedAt = SystemClock.elapsedRealtime()
+            val trace = CameraTrace()
+            val monitorId = monitor?.registration?.id
+            val channel = alarm?.chanNo
+            val detail = alarm?.detailType
+            val alarmTime = alarm?.time?.let { JSONObject.quote(it.take(64)) } ?: "null"
+            trace.log("bsd_received", "origin=${if (simulated) "mock" else "sdk"} monitor=${monitorId ?: "-"} " +
+                "payload=${alarm != null} chanNo=$channel detailType=$detail alarmTime=$alarmTime " +
+                "speed=${alarm?.speed} picture=${!alarm?.picName.isNullOrBlank()} video=${!alarm?.videoName.isNullOrBlank()}")
+            main.post {
+                if (!simulated && monitor?.active != true) {
+                    trace.log("ignored", "reason=monitor_stopped")
+                    return@post
+                }
+                if (monitor?.active == true) {
+                    monitor.revision++ // 报警前已发出的档位查询和等待开页的旧转向不可覆盖四画面。
+                    monitor.pendingOpen?.cancel()
+                }
+                val source = "${if (simulated) "模拟 " else ""}BSD 报警 chanNo=$channel detailType=$detail"
+                CameraPreviewController.showBsdOverview(app, trace, receivedAt, source, simulated)
+            }
+        }
+
         fun start(app: Application): HikVehicleMonitor? {
             val trace = CameraTrace()
             trace.log("monitor_start", "package=${HikCameraInventory.RECORD_PACKAGE}")
@@ -215,6 +234,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                 HikRecordEngineeringTruckManager.init(app)
                 val monitor = HikVehicleMonitor(app, trace)
                 if (HikRecordNotificationManager.getInstance().attachRecordNotificationObserver(monitor.listener)) {
+                    registered = monitor
                     trace.log("monitor_attached", "accepted=true")
                     monitor.queryGear()
                     monitor

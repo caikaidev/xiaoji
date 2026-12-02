@@ -7,10 +7,10 @@ import java.util.concurrent.atomic.AtomicLong
 /** 一次输入或 SDK 注册的关联号；跨线程沿用同一实例，耗时使用单调时钟。 */
 internal class CameraTrace {
     val id = "$process-${sequence.incrementAndGet()}"
-    private val started = SystemClock.elapsedRealtime()
+    val startedAt = SystemClock.elapsedRealtime()
 
     fun log(stage: String, details: String) {
-        HikLog.i("CameraTrace id=$id stage=$stage elapsedMs=${SystemClock.elapsedRealtime() - started} $details")
+        HikLog.i("CameraTrace id=$id stage=$stage elapsedMs=${SystemClock.elapsedRealtime() - startedAt} $details")
     }
 
     companion object {

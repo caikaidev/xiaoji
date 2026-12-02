@@ -1,15 +1,21 @@
 package com.fuji.xiaoji.camera
 
+import com.fuji.xiaoji.camera.BsdAlarmCountdown.Phase
 import org.junit.Assert.*
 import org.junit.Test
 
 class BsdAlarmCountdownTest {
     private var now = 0L
     private val queue = mutableMapOf<Runnable, Long>()
+    private val outcomes = mutableListOf<Phase>()
     private val timer = BsdAlarmCountdown(
         schedule = { task, delay -> queue[task] = now + delay },
         unschedule = { queue.remove(it) },
     )
+
+    private fun update(phase: Phase, newSignal: Boolean = false) {
+        timer.update(phase, newSignal) { outcomes.add(it) }
+    }
 
     private fun advanceTo(time: Long) {
         now = time
@@ -21,42 +27,66 @@ class BsdAlarmCountdownTest {
         }
     }
 
-    @Test fun closesOnceAfterFiveSecondsOfSilence() {
-        var closes = 0
-        timer.renew { closes++ }
-        val original = queue.keys.single()
-        advanceTo(4_999)
-        assertEquals(1, queue.size)
-        assertEquals(0, closes)
-        advanceTo(5_000)
-        original.run()
-        assertEquals(1, closes)
-        assertTrue(queue.isEmpty())
+    @Test fun firstFrameAfterLongWaitGetsFullFiveSeconds() {
+        update(Phase.WAITING_FOR_PICTURE, true)
+        val stale = queue.keys.single()
+        advanceTo(12_000)
+        update(Phase.SHOWING_PICTURE)
+        stale.run()
+        advanceTo(16_999)
+        assertTrue(outcomes.isEmpty())
+        advanceTo(17_000)
+        assertEquals(listOf(Phase.SHOWING_PICTURE), outcomes)
     }
 
-    @Test fun callbackJustBeforeExpiryRestartsTheFullWindow() {
-        var closes = 0
-        timer.renew { fail("旧回调不应关页") }
-        val stale = queue.keys.single()
+    @Test fun repeatedFramesDoNotRenewButAnotherAlarmDoes() {
+        update(Phase.SHOWING_PICTURE, true)
         advanceTo(4_987)
-        timer.renew { closes++ }
-        assertEquals(1, queue.size)
-        stale.run()
+        val previous = queue.keys.single()
+        update(Phase.SHOWING_PICTURE, true)
+        previous.run()
+        advanceTo(8_000)
+        update(Phase.SHOWING_PICTURE)
         advanceTo(9_986)
-        assertEquals(0, closes)
+        assertTrue(outcomes.isEmpty())
         advanceTo(9_987)
-        assertEquals(1, closes)
+        assertEquals(listOf(Phase.SHOWING_PICTURE), outcomes)
     }
 
-    @Test fun cancelDisarmsEvenPreviouslyQueuedCallback() {
-        timer.renew { fail("已取消的回调不应关页") }
-        val stale = queue.keys.single()
+    @Test fun interruptionRequiresFiveContinuousSecondsAfterReturn() {
+        update(Phase.SHOWING_PICTURE, true)
+        advanceTo(4_990)
+        val interrupted = queue.keys.single()
+        update(Phase.WAITING_FOR_PICTURE)
+        advanceTo(7_000)
+        update(Phase.SHOWING_PICTURE)
+        interrupted.run()
+        advanceTo(11_999)
+        assertTrue(outcomes.isEmpty())
+        advanceTo(12_000)
+        assertEquals(listOf(Phase.SHOWING_PICTURE), outcomes)
+    }
+
+    @Test fun noPictureIsABoundedFailureEvenWithRepeatedSignals() {
+        update(Phase.WAITING_FOR_PICTURE, true)
+        advanceTo(29_000)
+        update(Phase.WAITING_FOR_PICTURE, true)
+        advanceTo(30_000)
+        assertEquals(listOf(Phase.WAITING_FOR_PICTURE), outcomes)
+        advanceTo(90_000)
+        update(Phase.SHOWING_PICTURE, true)
+        advanceTo(95_000)
+        assertEquals(listOf(Phase.WAITING_FOR_PICTURE, Phase.SHOWING_PICTURE), outcomes)
+    }
+
+    @Test fun cancelledTaskCannotCloseNewPage() {
+        update(Phase.SHOWING_PICTURE, true)
+        val old = queue.keys.single()
         timer.cancel()
-        assertTrue(queue.isEmpty())
-        var closes = 0
-        timer.renew { closes++ }
-        stale.run()
+        update(Phase.WAITING_FOR_PICTURE, true)
+        old.run()
         advanceTo(5_000)
-        assertEquals(1, closes)
+        assertTrue(outcomes.isEmpty())
+        assertEquals(1, queue.size)
     }
 }

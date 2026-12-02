@@ -37,13 +37,20 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private var ownsCamera = false
     private var commandToken = 0L
-    private var diagnosticMode: CameraPreviewDiagnosticTrial.Mode? = null
+    internal var streamPolicy = CameraPreviewDiagnosticTrial.Mode.FIXED
+        private set
     private var foreground = false
     private var activeSurface: Surface? = null
     private var modeStartFrames = 0L
+    private var streamingFrameSeen = false
     private var streamId = "-"
     private var sampleRevision = 0L
     private var frameSampler: CameraPreviewFrameSampler? = null
+    private var autoRetryScheduled = false
+    private val retryAutoSample = Runnable {
+        autoRetryScheduled = false
+        sampleCurrentMode(manualBound = false)
+    }
     private var frameWaitStart = 0L
     private var waitReported = false
     private var inventoryReport = "尚未检测；实际摄像头数量未知。"
@@ -76,7 +83,7 @@ class HikCameraActivity : PermissionGuardActivity() {
         commandToken = intent.getLongExtra(CameraPreviewController.EXTRA_TOKEN, -1)
         val requestedMode = CameraPreviewController.attach(this, commandToken)
         if (requestedMode == null) { finish(); return }
-        diagnosticMode = CameraPreviewController.diagnosticModeFor(commandToken)
+        streamPolicy = CameraPreviewController.diagnosticModeFor(commandToken) ?: CameraPreviewDiagnosticTrial.Mode.FIXED
         ownsCamera = true
         setContentView(R.layout.activity_hik_camera)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -94,8 +101,8 @@ class HikCameraActivity : PermissionGuardActivity() {
         HikCameraSource.environment(this).lines().forEach { HikLog.i(it) }
         Camera2Source.ids(this).let { HikLog.i("Camera2 设备: ${it.joinToString()}") }
 
-        if (diagnosticMode != null) cameraView.diagnosticsEnabled = { activeDiagnosticMode() != null }
-        if (diagnosticMode != CameraPreviewDiagnosticTrial.Mode.LIVE) {
+        cameraView.diagnosticsEnabled = { activeDiagnosticMode() != null }
+        if (streamPolicy != CameraPreviewDiagnosticTrial.Mode.LIVE) {
             // 按相机支持的尺寸建流，避免横屏窗口的宽高影响取流。旧版协商仅用于现场对照。
             cameraView.prepareForTexturePreview()
             lifecycleScope.launch {
@@ -110,7 +117,7 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     /** 本页缓冲区选择保持不变，只有采集窗口内才追加诊断或读取纹理。 */
     private fun activeDiagnosticMode(): CameraPreviewDiagnosticTrial.Mode? =
-        diagnosticMode?.takeIf { CameraPreviewController.diagnosticModeFor(commandToken) == it }
+        CameraPreviewController.diagnosticModeFor(commandToken)?.takeIf { it == streamPolicy }
 
     private fun syncSurface() {
         val target = cameraView.previewSurface?.takeIf { foreground && it.isValid }
@@ -161,6 +168,7 @@ class HikCameraActivity : PermissionGuardActivity() {
             status.removeCallbacks(ticker)
             HikLog.removeListener(logListener)
             syncSurface()
+            CameraPreviewController.alarmPageStopped(this)
         }
         super.onStop()
     }
@@ -174,6 +182,11 @@ class HikCameraActivity : PermissionGuardActivity() {
     override fun onPause() {
         if (ownsCamera) CameraPreviewController.update(this, visible = false)
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (ownsCamera) CameraPreviewController.windowFocusChanged(this, hasFocus)
     }
 
     override fun onDestroy() {
@@ -193,7 +206,10 @@ class HikCameraActivity : PermissionGuardActivity() {
 
     private fun setupControls(container: LinearLayout) {
         CameraMode.entries.forEach { mode ->
-            modeButtons[mode] = addButton(container, mode.label) { selectMode(mode) }
+            modeButtons[mode] = addButton(container, mode.label) {
+                CameraPreviewController.autoCapture.clear(commandToken)
+                selectMode(mode)
+            }
         }
         if (!BuildConfig.PRODUCTION) {
             addButton(container, "⋯") { showDebugMenu() }
@@ -276,14 +292,14 @@ class HikCameraActivity : PermissionGuardActivity() {
         if (!ownsCamera || isFinishing) return
         applyFullscreenControls()
         if (foreground && Camera2Source.lastError != "-") reconnect()
-        selectMode(mode)
+        selectMode(mode, CameraPreviewController.state.value.wholeInput)
     }
 
-    private fun selectMode(mode: CameraMode) {
+    private fun selectMode(mode: CameraMode, wholeInput: Boolean = false) {
         modeStartFrames = cameraView.shownCount
-        cameraView.mode = mode
-        CameraPreviewController.selected(this, mode)
-        pageLog("mode_applied", "column=${mode.column} row=${mode.row} baseline=$modeStartFrames")
+        CameraPreviewController.selected(this, mode, wholeInput)
+        cameraView.mode = CameraPreviewController.state.value.renderMode
+        pageLog("mode_applied", "wholeInput=$wholeInput baseline=$modeStartFrames")
         observeNextFrame()
         modeButtons.forEach { (m, button) ->
             button.alpha = if (m == mode) 1f else 0.55f
@@ -349,58 +365,101 @@ class HikCameraActivity : PermissionGuardActivity() {
     private fun buildStatusReport(): String = buildString {
         appendLine("App: ${BuildConfig.APPLICATION_ID} v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) debug=${BuildConfig.DEBUG}")
         appendLine(HikCameraSource.environment(this@HikCameraActivity))
-        appendLine("模式: ${cameraView.mode.label} 视图: ${cameraView.width}x${cameraView.height}")
+        appendLine("通道: ${CameraPreviewController.state.value.mode.label} 取景: ${cameraView.mode.label} 视图: ${cameraView.width}x${cameraView.height}")
         appendLine("Camera2: ${Camera2Source.statsLine()} UI更新=${cameraView.shownCount}")
         appendLine("Camera2 设备: ${Camera2Source.ids(this@HikCameraActivity).joinToString()}")
         appendLine("摄像头检测（手动查询快照）：\n$inventoryReport")
     }
 
     private fun pageLog(stage: String, details: String) {
-        CameraPreviewController.pageLog(commandToken, stage, "mode=${cameraView.mode} streamId=$streamId $details")
+        CameraPreviewController.pageLog(commandToken, stage, "mode=${CameraPreviewController.state.value.mode} renderMode=${cameraView.mode} streamId=$streamId $details")
     }
 
     private fun observeNextFrame(newStream: Boolean = false) {
-        stopFrameSampler("mode_or_stream_replaced")
+        if (frameSampler?.isForCurrentPreview() == false) stopFrameSampler("mode_or_stream_replaced")
         frameWaitStart = SystemClock.elapsedRealtime()
         waitReported = false
+        streamingFrameSeen = false
         val surface = activeSurface ?: return
-        val trial = activeDiagnosticMode()
-        val sampler = trial?.let { armFrameSampler(surface, it) }
+        val sampler = armFrameSampler(surface, manualBound = true)
         if (newStream) sampler?.scheduleOpening()
         cameraView.onNextTextureFrame = {
-            val producer = if (sampler != null && activeDiagnosticMode() == trial) {
-                sampler.onFirstTextureUpdate()
-                " producerTransform=${cameraView.producerTransform()}"
-            } else ""
+            val producer = if (activeDiagnosticMode() != null) " producerTransform=${cameraView.producerTransform()}" else ""
             pageLog("first_texture_update", "frames=${cameraView.shownCount} " +
                 "streaming=${Camera2Source.streaming} waitMs=${SystemClock.elapsedRealtime() - frameWaitStart}$producer")
+            confirmStreamingFrame()
         }
     }
 
-    private fun armFrameSampler(surface: Surface, trial: CameraPreviewDiagnosticTrial.Mode): CameraPreviewFrameSampler {
+    /** 对已经显示的同一画面采下一帧，保留在途的首帧就绪回调和报警计时。 */
+    internal fun sampleCurrentMode(manualBound: Boolean) {
+        val surface = activeSurface ?: return
+        if (armFrameSampler(surface, manualBound) == null) return
+        if (cameraView.onNextTextureFrame == null) cameraView.onNextTextureFrame = ::confirmStreamingFrame
+    }
+
+    private fun confirmStreamingFrame() {
+        if (activeSurface == null) return
+        if (Camera2Source.streaming) {
+            frameSampler?.onFirstTextureUpdate()
+            if (!streamingFrameSeen) {
+                streamingFrameSeen = true
+                updateStatus()
+            }
+        } else {
+            // 恢复前台时首个纹理可能来自旧流，等本次建流后再采图、报告就绪。
+            cameraView.onNextTextureFrame = ::confirmStreamingFrame
+        }
+    }
+
+    private fun armFrameSampler(surface: Surface, manualBound: Boolean): CameraPreviewFrameSampler? {
+        if (!foreground || isFinishing || !surface.isValid) return null
         val mode = cameraView.mode
+        val state = CameraPreviewController.state.value
+        val automatic = CameraPreviewController.autoCapture
+        val request = automatic.current?.takeIf {
+            it.picture.page == commandToken && it.picture.mode == state.mode && it.picture.renderMode == mode
+        }
+        val trial = activeDiagnosticMode()
+        if (trial == null) {
+            if (request == null || !automatic.acquire(request, streamId, SystemClock.elapsedRealtime(), ::retryAfterBurst)) return null
+        } else if (!manualBound) return null
+        stopFrameSampler("sampling_replaced")
         val revision = ++sampleRevision
         val event = "$streamId-$revision"
-        val details = "page=$commandToken streamId=$streamId mode=$mode trial=$trial revision=$revision " +
+        val kind = if (trial == null) "automatic" else "manual"
+        val details = "page=$commandToken streamId=$streamId mode=${state.mode} renderMode=$mode capture=$kind " +
+            "signal=${request?.picture?.signal ?: "-"} triggerId=${request?.traceId ?: "-"} triggerElapsedMs=${request?.triggerElapsedMs} " +
+            "trial=$trial revision=$revision " +
             "column=${mode.column} row=${mode.row} command=${CameraPreviewController.commandSource} " +
             "version=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) build=${BuildConfig.BUILD_COMMIT}"
-        val sampler = CameraPreviewFrameSampler(cameraView, window, surface, event, details) {
-            foreground && !isFinishing && activeDiagnosticMode() == trial && sampleRevision == revision && activeSurface === surface &&
+        val sampler = CameraPreviewFrameSampler(cameraView, window, surface, event, details, automatic = trial == null) {
+            val matches = if (trial == null) automatic.current?.picture == request?.picture else activeDiagnosticMode() == trial
+            foreground && !isFinishing && matches && sampleRevision == revision && activeSurface === surface &&
                 cameraView.previewSurface === surface && cameraView.mode == mode
         }
         frameSampler = sampler
-        pageLog("evidence_armed", "event=$event revision=$revision trial=$trial")
+        pageLog("evidence_armed", "event=$event capture=$kind trial=$trial signal=${request?.picture?.signal} triggerId=${request?.traceId}")
         return sampler
     }
 
     private fun stopFrameSampler(reason: String) {
+        if (autoRetryScheduled) {
+            cameraView.removeCallbacks(retryAutoSample)
+            autoRetryScheduled = false
+        }
         frameSampler?.stop(reason)
         frameSampler = null
     }
 
+    private fun retryAfterBurst(delayMs: Long) {
+        // 额度恢复时只看仍在显示的最新画面，快速切换不会积压任务。
+        if (!autoRetryScheduled) autoRetryScheduled = cameraView.postDelayed(retryAutoSample, delayMs)
+    }
+
     private fun updateStatus() {
         val streaming = activeSurface != null && Camera2Source.streaming
-        val ready = streaming && cameraView.shownCount > modeStartFrames &&
+        val ready = streaming && streamingFrameSeen && cameraView.shownCount > modeStartFrames &&
             SystemClock.elapsedRealtime() - cameraView.lastShownAt < 5_000
         val error = Camera2Source.lastError.takeIf { activeSurface != null && it != "-" }
         if (foreground && !waitReported && !ready && SystemClock.elapsedRealtime() - frameWaitStart >= 5_000) {
@@ -414,8 +473,8 @@ class HikCameraActivity : PermissionGuardActivity() {
         CameraPreviewController.previewStatus(this, ready, error)
         status.text = when {
             error != null -> error
-            !BuildConfig.PRODUCTION -> "${cameraView.mode.label} | ${Camera2Source.statsLine()} | UI更新=${cameraView.shownCount}"
-            ready -> cameraView.mode.label
+            !BuildConfig.PRODUCTION -> "${CameraPreviewController.state.value.mode.label} | ${Camera2Source.statsLine()} | UI更新=${cameraView.shownCount}"
+            ready -> CameraPreviewController.state.value.mode.label
             else -> "等待摄像头新画面"
         }
         status.visibility = if (CameraPreviewController.fullscreen && ready && error == null) View.GONE else View.VISIBLE

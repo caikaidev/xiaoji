@@ -44,7 +44,9 @@ object HikLogExporter {
 
         Foundation.fileLogger?.let { logger ->
             logger.flush()
-            logger.todayLogFile().takeIf { it.exists() }?.let { files += it }
+            // 跨午夜上报时把昨晚事件对应的日志一起带上。
+            val cutoff = System.currentTimeMillis() - CameraPreviewEvidence.maxAgeMs
+            files += logger.logFiles().filter { it.isFile && it.lastModified() >= cutoff }
         }
         HikLog.i("导出完成: ${files.joinToString { "${it.name}(${it.length() / 1024}KB)" }}")
         return files

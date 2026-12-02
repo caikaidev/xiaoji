@@ -8,7 +8,7 @@ package com.fuji.xiaoji.camera
  * 总览显示整帧，其余模式放大对应象限；按钮文案直接用通道名。
  *
  * 注意：0~5 号 Camera2 设备里，未接入的通道会让 v4l2 STREAMON 死循环并拖垮 cameraserver，
- * 只能用 100 号合成画面，单路只能靠裁剪（硬件上拿不到独立的单路流）。
+ * 业务预览只打开 100 号设备。车辆信号可按现场标定直接显示它输出的整帧。
  */
 enum class CameraMode(val label: String, val column: Int, val row: Int) {
     OVERVIEW("总览", 0, 0),
@@ -31,22 +31,16 @@ enum class CameraMode(val label: String, val column: Int, val row: Int) {
 
     /**
      * 把 [frameWidth] x [frameHeight] 的合成帧映射到 [viewWidth] x [viewHeight] 视图所需的缩放与平移
-     * （ImageView 的 Matrix）。总览等比居中，其余模式沿用象限变换。
+     * （ImageView 的 Matrix）。整帧或选中象限均等比居中。
      */
     fun transform(viewWidth: Int, viewHeight: Int, frameWidth: Int, frameHeight: Int): Transform? {
         if (viewWidth <= 0 || viewHeight <= 0 || frameWidth <= 0 || frameHeight <= 0) return null
-        if (this == OVERVIEW) {
-            val scale = minOf(viewWidth.toFloat() / frameWidth, viewHeight.toFloat() / frameHeight)
-            return Transform(scale, scale, (viewWidth - frameWidth * scale) / 2f,
-                (viewHeight - frameHeight * scale) / 2f)
-        }
-        // 象限宽高是整帧的一半，所以缩放加倍，再把目标象限平移到原点
-        return Transform(
-            scaleX = viewWidth * 2f / frameWidth,
-            scaleY = viewHeight * 2f / frameHeight,
-            translateX = -column * viewWidth.toFloat(),
-            translateY = -row * viewHeight.toFloat(),
-        )
+        val fit = minOf(viewWidth.toFloat() / frameWidth, viewHeight.toFloat() / frameHeight)
+        val width = frameWidth * fit
+        val height = frameHeight * fit
+        val scale = if (this == OVERVIEW) fit else 2f * fit
+        return Transform(scale, scale, (viewWidth - width) / 2f - column * width,
+            (viewHeight - height) / 2f - row * height)
     }
 
     internal fun textureLayout(viewWidth: Int, viewHeight: Int, frameWidth: Int, frameHeight: Int): TextureLayout? {

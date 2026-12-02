@@ -27,6 +27,35 @@ internal class CameraTestEvidence(private val app: Context, private val round: S
         private val writes = CoroutineScope(SupervisorJob() + io)
         // 仅在主线程维护等待 PixelCopy 的请求，写盘和归档在同一个串行队列完成。
         private val copies = mutableSetOf<CompletableDeferred<Unit>>()
+
+        fun cleanupOnStartup(context: Context) {
+            val app = context.applicationContext
+            CameraPreviewEvidence.cleanupOnStartup(app)
+            writes.launch {
+                runCatching { pruneFieldFiles(app) }.onFailure { HikLog.w("摄像头诊断文件清理失败", it) }
+            }
+        }
+
+        /** 只清理应用内摄像头诊断生成的文件。归档和写图也走同一个 IO 队列。 */
+        private fun pruneFieldFiles(app: Context) {
+            val cutoff = System.currentTimeMillis() - CameraPreviewEvidence.maxAgeMs
+            for (name in listOf("hik-observations", "hik-legacy")) {
+                for (run in File(app.filesDir, name).listFiles().orEmpty().filter { it.isDirectory }) {
+                    val entries = run.listFiles() ?: continue
+                    val expired = entries.filter { it.isFile && it.lastModified() < cutoff }
+                    expired.forEach { it.delete() }
+                    if (expired.size == entries.size && (expired.isNotEmpty() || run.lastModified() < cutoff)) run.delete()
+                }
+            }
+            val hds = HikLogExporter.exportDir(app)
+            for (dir in listOf(hds, File(hds.parentFile, "business-preview-share"))) {
+                dir.listFiles().orEmpty().filter { it.isFile && it.name.startsWith("hik-") && it.lastModified() < cutoff }
+                    .forEach { it.delete() }
+            }
+            app.cacheDir.listFiles().orEmpty()
+                .filter { it.isFile && it.name.startsWith("hik-") && it.extension == "part" && it.lastModified() < cutoff }
+                .forEach { it.delete() }
+        }
     }
 
     private val root = File(app.filesDir, "hik-observations")
@@ -123,28 +152,30 @@ internal class CameraTestEvidence(private val app: Context, private val round: S
         withContext(io) { Unit }
     }
 
-    suspend fun archive(report: String, includeBusinessPreview: Boolean = false): File {
-        if (!includeBusinessPreview) awaitCaptures()
+    data class Export(val file: File, val previewPairs: Int)
+
+    suspend fun archive(report: String, businessOnly: Boolean = false): Export {
+        CameraPreviewEvidence.awaitCopiesForExport()
+        if (!businessOnly) awaitCaptures()
         return withContext(io) {
+            pruneFieldFiles(app)
             val hdsDir = HikLogExporter.exportDir(app)
             // 两种分享各自轮转，导出业务快照时不会清理厂家直显的历史 ZIP。
-            val exportDir = if (includeBusinessPreview) {
+            val exportDir = if (businessOnly) {
                 File(hdsDir.parentFile, "business-preview-share").apply { mkdirs() }
             } else hdsDir
             val time = System.currentTimeMillis()
-            val prefix = if (includeBusinessPreview) "hik-preview" else "hik-test"
+            val prefix = if (businessOnly) "hik-preview" else "hik-test"
             val zip = File(exportDir, "$prefix-$round-$time.zip")
             val tmp = File(app.cacheDir, "hik-$round-$time.part")
             try {
-                ZipOutputStream(tmp.outputStream().buffered()).use { out ->
+                val pairs = ZipOutputStream(tmp.outputStream().buffered()).use { out ->
                     fun add(file: File, path: String) {
                         out.putNextEntry(ZipEntry(path))
                         file.inputStream().use { it.copyTo(out) }
                         out.closeEntry()
                     }
-                    if (includeBusinessPreview) {
-                        CameraPreviewEvidence.appendToZip(app, out)
-                    } else {
+                    if (!businessOnly) {
                         // 旧版仅在旧 ZIP 内留存首轮原帧，趁日志清理前找回仍在设备上的图片。
                         recoverLegacyImages(exportDir, out)
                         for (run in root.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }) {
@@ -153,9 +184,10 @@ internal class CameraTestEvidence(private val app: Context, private val round: S
                         }
                     }
                     HikLogExporter.collect(app, report, null, exportDir).forEach { add(it, it.name) }
+                    CameraPreviewEvidence.appendToZip(app, out)
                 }
                 tmp.copyTo(zip)
-                zip
+                Export(zip, pairs)
             } catch (e: Exception) {
                 zip.delete()
                 throw e
@@ -182,6 +214,7 @@ internal class CameraTestEvidence(private val app: Context, private val round: S
                     try {
                         old.getInputStream(entry).use { input -> temp.outputStream().use { input.copyTo(it) } }
                         if (temp.length() != entry.size || !temp.renameTo(saved)) throw IOException("图片不完整")
+                        saved.setLastModified(file.lastModified())
                     } catch (e: Exception) {
                         HikLog.e("找回 ${entry.name} 失败", e)
                     } finally { temp.delete() }

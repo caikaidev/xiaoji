@@ -25,6 +25,21 @@ class CameraPreviewSessionTest {
         assertEquals(CameraMode.CH3, session.state.renderMode)
     }
 
+    @Test fun eachAlarmTargetsTheSameAttachedPageEvenWhenPictureIsReady() {
+        val session = CameraPreviewSession()
+        session.open(CameraMode.OVERVIEW)
+        val page = session.token
+        assertFalse(session.hasOpenBsdPage(page, ownerAvailable = false))
+        session.attach(page)
+        assertTrue(session.hasOpenBsdPage(page, ownerAvailable = true))
+        session.update(page, visible = true, frameReady = true)
+        assertTrue(session.hasOpenBsdPage(page, ownerAvailable = true))
+        assertFalse(session.hasOpenBsdPage(page, ownerAvailable = false))
+        assertFalse(session.hasOpenBsdPage(page - 1, ownerAvailable = true))
+        session.close()
+        assertFalse(session.hasOpenBsdPage(page, ownerAvailable = true))
+    }
+
     @Test fun repeatedOpenAndModeChangeReuseOneLaunch() {
         val s = CameraPreviewSession()
         assertTrue(s.open(CameraMode.CH1)); val token = s.token

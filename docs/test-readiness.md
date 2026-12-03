@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | tts | content，1–1000 字符 | 接受、合成、等待音频、播放、完成/失败/取消 |
 | call_up | phone，校验电话号码 | 使用拨打电话权限把拨打请求交给系统；实际拨出和接通由系统电话界面确认 |
-| open_app | package，合法包名 | 无启动入口明确失败；成功只表示交给系统启动 |
+| open_app | `data.package` 为合法包名，未提供时读取 `data.packname`。可选字符串 `data.message` 与包名同级 | 成功表示启动请求已交给系统。仅在包未安装且提示语去除首尾空白后有内容时播报一次，打开应用的回执仍为失败。无入口或系统拒绝启动时静默。 |
 | open_h5 | url，仅 http/https，禁止带用户信息 | 打开应用内网页；不宣称远端网页加载成功 |
 | rec_sound | status："0" 开启、"1" 结束输入、"2" 取消 | 复用原有语音状态机，未就绪/无会话明确失败 |
 | operate_camera | operateType=open/close；camera=all/left/right/behind/ch1–ch4 | 入口已接入；方位未配置明确失败；打开等待可见且首帧就绪，超时失败 |

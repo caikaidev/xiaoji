@@ -147,9 +147,16 @@ object ServerWebSocket {
             }
         }
         ttsPlayer = ServerTtsPlayer.create(context) { id, outcome, executed ->
-            Timber.tag("WsTts").i("播报状态：id=%d 状态=%s", id, outcome)
-            reportCommand(id, outcome, executed,
-                outcome == "播放完成" || outcome.startsWith("播报失败") || outcome == "播放已取消")
+            scope.launch {
+                val type = pendingCommands[id]?.command?.type ?: return@launch
+                Timber.tag("WsTts").i("播报状态：id=%d 状态=%s", id, outcome)
+                val terminal = outcome == "播放完成" || outcome.startsWith("播报失败") || outcome == "播放已取消"
+                if (type == "open_app") {
+                    reportCommand(id, "执行失败：应用未安装（提示语：$outcome）", false, terminal)
+                } else {
+                    reportCommand(id, outcome, executed, terminal)
+                }
+            }
         }
         val equipCode = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
         deviceCode = equipCode
@@ -165,10 +172,7 @@ object ServerWebSocket {
                     check(VoiceRequestTracker.shared.canExecute(command.requestId)) { "语音请求已取消或超时" }
                     check(!com.fuji.foundation.update.RequiredUpdate.required.value) { "请先完成强制更新" }
                     if (command.type == "tts") {
-                        check(ttsPlayer?.enqueue(id, command.value) {
-                            running && state.value.status == WebSocketStatus.CONNECTED && state.value.connectionId == connectionId &&
-                                VoiceRequestTracker.shared.canExecute(command.requestId) && !com.fuji.foundation.update.RequiredUpdate.required.value
-                        } == true) { "播报队列已满" }
+                        check(enqueueSpeech(id, command.value, connectionId, command.requestId)) { "播报队列已满" }
                     } else {
                         reportCommand(id, "正在执行", false, false)
                         val prepared = if (command.type == "open_h5") {
@@ -190,6 +194,15 @@ object ServerWebSocket {
                         } else command
                         val outcome = executor.execute(prepared, "真实 WS/$id")
                         reportCommand(id, outcome, true, true)
+                    }
+                } catch (_: ExternalAppLauncher.PackageNotInstalledException) {
+                    val message = command.missingAppMessage
+                    // 提示语入队时保留关联请求，直到播报结束，避免有效性检查提前丢弃它。
+                    when {
+                        message == null -> reportCommand(id, "执行失败：应用未安装", false, true)
+                        enqueueSpeech(id, message, connectionId, command.requestId) ->
+                            reportCommand(id, "应用未安装，等待播报提示语", false, false)
+                        else -> reportCommand(id, "执行失败：应用未安装，提示语未能入队", false, true)
                     }
                 } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
                     reportCommand(id, "执行失败：设备响应超时", false, true)
@@ -329,6 +342,12 @@ object ServerWebSocket {
         h5TokenRequest = null
         h5TokenConnectionId = null
     }
+
+    private fun enqueueSpeech(id: Long, text: String, connectionId: Long, requestId: String?): Boolean =
+        ttsPlayer?.enqueue(id, text) {
+            running && state.value.status == WebSocketStatus.CONNECTED && state.value.connectionId == connectionId &&
+                VoiceRequestTracker.shared.canExecute(requestId) && !com.fuji.foundation.update.RequiredUpdate.required.value
+        } == true
 
     private fun reportCommand(id: Long, outcome: String, executed: Boolean, terminal: Boolean) {
         DownlinkDiagnostics.playback(id, outcome, executed)

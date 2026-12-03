@@ -9,7 +9,7 @@ import java.security.MessageDigest
 /** 业务指令的纯校验层；不把未知字段猜成已支持的动作。 */
 internal object AppCommandProtocol {
     data class Command(val id: String, val requestId: String?, val type: String, val value: String,
-        val operation: String = "", val deduplicate: Boolean = true)
+        val operation: String = "", val deduplicate: Boolean = true, val missingAppMessage: String? = null)
 
     fun parse(text: String, equipCode: String, now: Long): Command {
         require(text.length <= 32_768) { "指令过长" }
@@ -44,8 +44,11 @@ internal object AppCommandProtocol {
                     require(it in CameraPositionMapping.positions || CameraMode.fromWire(it) != null) { "摄像头方位无效" }
                 }
             }
-            "open_app" -> field("package", 200).also {
-                require(it.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "应用包名无效" }
+            "open_app" -> {
+                val key = if (!data.has("package") && data.has("packname")) "packname" else "package"
+                field(key, 200).also {
+                    require(it.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "应用包名无效" }
+                }
             }
             "open_h5" -> field("url", 2048).also {
                 val uri = URI(it)
@@ -54,7 +57,10 @@ internal object AppCommandProtocol {
             "rec_sound" -> field("status", 1).also { require(it in setOf("0", "1", "2")) { "录音状态无效" } }
             else -> throw IllegalArgumentException("不支持的指令")
         }
-        return Command(id, requestId, type, value, operation, data.has("messageId"))
+        val missingAppMessage = if (type == "open_app") {
+            (data.opt("message") as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        } else null
+        return Command(id, requestId, type, value, operation, data.has("messageId"), missingAppMessage)
     }
 }
 

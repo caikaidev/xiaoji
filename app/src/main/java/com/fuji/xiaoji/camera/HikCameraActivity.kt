@@ -457,14 +457,20 @@ class HikCameraActivity : PermissionGuardActivity() {
         if (!autoRetryScheduled) autoRetryScheduled = cameraView.postDelayed(retryAutoSample, delayMs)
     }
 
+    /** 只认本次 Surface 和模式基线之后的帧；切流或切象限时基线都会重置。 */
+    internal fun currentFrameAgeMs(): Long? {
+        val surface = activeSurface ?: return null
+        if (!surface.isValid || surface !== cameraView.previewSurface || !Camera2Source.streaming ||
+            !streamingFrameSeen || cameraView.shownCount <= modeStartFrames) return null
+        return SystemClock.elapsedRealtime() - cameraView.lastShownAt
+    }
+
     private fun updateStatus() {
-        val streaming = activeSurface != null && Camera2Source.streaming
-        val ready = streaming && streamingFrameSeen && cameraView.shownCount > modeStartFrames &&
-            SystemClock.elapsedRealtime() - cameraView.lastShownAt < 5_000
+        val ready = currentFrameAgeMs()?.let { it < FRAME_FRESH_MS } == true
         val error = Camera2Source.lastError.takeIf { activeSurface != null && it != "-" }
         if (foreground && !waitReported && !ready && SystemClock.elapsedRealtime() - frameWaitStart >= 5_000) {
             waitReported = true
-            pageLog("frame_wait", "surface=${activeSurface != null} streaming=$streaming frames=${cameraView.shownCount} " +
+            pageLog("frame_wait", "surface=${activeSurface != null} streaming=${activeSurface != null && Camera2Source.streaming} frames=${cameraView.shownCount} " +
                 "baseline=$modeStartFrames error=${error ?: "-"}")
         }
         if (ready && !CameraPreviewController.state.value.frameReady && activeDiagnosticMode() != null) {

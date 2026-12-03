@@ -18,7 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
-import com.fuji.xiaoji.camera.HikVehicleMonitor
 import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.ui.VoicePanelBinder
@@ -84,11 +83,6 @@ class MainActivity : AppHostActivity() {
         homeTokenBaseUrl = tokenBaseUrl
         webDisposed = false
         setContentView(R.layout.activity_main)
-        findViewById<View>(R.id.home_test_bsd_alarm).setOnClickListener { button ->
-            Timber.tag("HikCamera").i("stage=home_bsd_click task=%d display=%s focused=%b",
-                taskId, button.display?.displayId, hasWindowFocus())
-            HikVehicleMonitor.simulateBsdAlarm(application)
-        }
         findViewById<View>(R.id.home_native_settings).apply {
             if (BuildConfig.PRODUCTION) {
                 updateLayoutParams<ViewGroup.MarginLayoutParams> { marginStart = 0 }

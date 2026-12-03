@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.ui.VoicePanelBinder
 import androidx.core.view.ViewCompat
@@ -276,6 +277,7 @@ class MainActivity : AppHostActivity() {
     override fun onResume() {
         super.onResume()
         if (permissionGateBlocked || !::webView.isInitialized) return
+        CameraPreviewController.homeWindowChanged(this)
         if (page.entryUrl != HomePageSettings.page(this).entryUrl ||
             homeTokenBaseUrl?.let { it != ServerEndpointSettings.httpUrl(this) } == true
         ) {
@@ -286,6 +288,11 @@ class MainActivity : AppHostActivity() {
         }
         bridgeHost?.visibility(true)
         if (::webView.isInitialized && !webDisposed) webView.onResume()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!permissionGateBlocked) CameraPreviewController.homeWindowChanged(this)
     }
 
     override fun onPause() {
@@ -331,5 +338,3 @@ class MainActivity : AppHostActivity() {
         private const val STATE_SOURCE = "home.source"
     }
 }
-
-

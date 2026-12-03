@@ -290,6 +290,11 @@ class MainActivity : AppHostActivity() {
         if (::webView.isInitialized && !webDisposed) webView.onResume()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        Timber.tag("HikCamera").i("stage=home_new_intent task=%d flags=0x%s", taskId, intent.flags.toString(16))
+        super.onNewIntent(intent)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!permissionGateBlocked) CameraPreviewController.homeWindowChanged(this)

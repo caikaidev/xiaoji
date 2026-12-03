@@ -1,5 +1,6 @@
 package com.fuji.xiaoji.camera
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
@@ -151,6 +152,14 @@ class HikCameraActivity : PermissionGuardActivity() {
             observeNextFrame(newStream = true)
         }
         updateStatus()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val requestedPage = intent.getLongExtra(CameraPreviewController.EXTRA_TOKEN, -1)
+        // 模式和计时已由控制器处理；此处只记录系统实际把请求交给了哪个实例。
+        CameraPreviewController.pageLog(commandToken, "preview_new_intent",
+            "requestedPage=$requestedPage ownsCamera=$ownsCamera task=$taskId display=${window.decorView.display?.displayId}")
     }
 
     override fun onStart() {

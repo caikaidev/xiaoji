@@ -18,6 +18,10 @@ import java.util.WeakHashMap
 internal fun CameraPreviewSession.currentBsdPage(page: Long?, finishing: Boolean): Long? =
     page?.takeIf { it == token && !finishing && (state.phase == "opening" || state.phase == "open") }
 
+/** 当前报警可直接置前的页面必须已经 attach，过期或正在退出的页号交给关闭流程。 */
+internal fun CameraPreviewSession.hasOpenBsdPage(page: Long?, ownerAvailable: Boolean): Boolean =
+    ownerAvailable && page == token && state.phase == "open"
+
 /** H5/原生入口共用的设备执行器；未来 WS 适配器也调用这里，不另起一套摄像头生命周期。 */
 object CameraPreviewController {
     private const val LAUNCH_TIMEOUT_MS = 5_000L
@@ -29,11 +33,14 @@ object CameraPreviewController {
         schedule = { task, delay -> main.postDelayed(task, delay) },
         unschedule = { task -> main.removeCallbacks(task) },
     )
-    private data class BsdSignal(
+    private class BsdSignal(
         val context: Context, val trace: CameraTrace, val receivedAt: Long, val source: String,
-        val simulated: Boolean, var page: Long?, var triedRestore: Boolean,
-    )
-    private enum class WindowCheck { ALARM, HOME_CHANGE, RETRY }
+        val simulated: Boolean, var page: Long?,
+    ) {
+        // 只限制同一条回调的自动恢复；下一条回调可继续复用页面。
+        var triedRestore = false
+    }
+    private enum class WindowCheck { ALARM, HOME_CHANGE, STOPPED, RETRY }
     private var deferredGear: (() -> Unit)? = null
     private val retryBsdWindow = Runnable { lastBsd?.let { checkBsdWindow(it, WindowCheck.RETRY) } }
     private var lastBsd: BsdSignal? = null
@@ -81,8 +88,7 @@ object CameraPreviewController {
         }
         val finishing = owner?.isFinishing == true
         val page = session.currentBsdPage(previous?.page, finishing)
-        val signal = BsdSignal(context.applicationContext, trace, receivedAt, source, simulated,
-            page, page != null && previous?.triedRestore == true)
+        val signal = BsdSignal(context.applicationContext, trace, receivedAt, source, simulated, page)
         lastBsd = signal
         val gapMs = previous?.let { receivedAt - it.receivedAt }
         // 久未上报后是新的一轮，即使旧页面一直等不到画面，也要给这次请求完整的开页机会。
@@ -159,12 +165,19 @@ object CameraPreviewController {
     private fun checkBsdWindow(signal: BsdSignal, trigger: WindowCheck) {
         val windows = bsdWindows(signal)
         val opening = signal.page == session.token && session.state.phase == "opening" && activity.get() == null
-        val restore = (windows.action == BsdPreviewAction.BRING_TO_FRONT || opening) &&
-            (trigger != WindowCheck.HOME_CHANGE || !signal.triedRestore)
+        val owner = activity.get()
+        // 每条真实或模拟报警都将已打开的原页带回前台，焦点和帧状态仅决定展示计时。
+        val requestExisting = trigger == WindowCheck.ALARM && session.hasOpenBsdPage(signal.page,
+            ownerAvailable = owner != null && !owner.isFinishing && !owner.isDestroyed)
+        val restore = !signal.triedRestore && (windows.action == BsdPreviewAction.BRING_TO_FRONT || opening)
         val allowed = SystemClock.uptimeMillis() >= foregroundRetryAt
         signal.trace.log("bsd_window_decision", "page=${signal.page} trigger=$trigger action=${windows.action} " +
             "home=${windows.home} preview=${windows.preview} frameAgeMs=${windows.frameAgeMs} " +
-            "requestFront=${restore && allowed}")
+            "alarmBringToFront=$requestExisting requestFront=${requestExisting || restore && allowed}")
+        if (requestExisting) {
+            bringToFront(signal.context, signal.trace)
+            return
+        }
         // 启动中的旧请求允许完成交接；只有仍属于本次报警才在冷却结束后复核一次。
         if (restore && !allowed && trigger != WindowCheck.RETRY) {
             main.removeCallbacks(retryBsdWindow)
@@ -308,9 +321,16 @@ object CameraPreviewController {
         trace.log("foreground_request", "page=${session.token} phase=${session.state.phase} attached=${activity.get() != null}")
         main.removeCallbacks(retryBsdWindow)
         foregroundRetryAt = SystemClock.uptimeMillis() + LAUNCH_TIMEOUT_MS
-        context.startActivity(Intent(context, HikCameraActivity::class.java)
+        val alarm = lastBsd?.page == session.token
+        val owner = activity.get()?.takeIf { alarm && !it.isFinishing && !it.isDestroyed }
+        // 从已有 Activity 发起会沿用它所在的任务，避免 NEW_TASK 按 affinity 另选任务。
+        val caller = owner ?: context
+        val intent = Intent(caller, HikCameraActivity::class.java)
             .putExtra(EXTRA_TOKEN, session.token)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        if (owner == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (alarm) intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        caller.startActivity(intent)
     }
 
     fun close() = close(CameraTrace())
@@ -358,14 +378,14 @@ object CameraPreviewController {
     internal fun alarmPageStopped(owner: HikCameraActivity) {
         val signal = lastBsd ?: return
         val page = signal.page ?: return
-        if (activity.get() !== owner || owner.isFinishing || signal.triedRestore) return
+        if (activity.get() !== owner) return
+        signal.trace.log("bsd_page_stopped", "page=$page phase=${session.state.phase} finishing=${owner.isFinishing} " +
+            "changingConfig=${owner.isChangingConfigurations} triedRestore=${signal.triedRestore}")
+        if (owner.isFinishing || signal.triedRestore) return
         main.post {
-            val current = lastBsd ?: return@post
-            if (current.page == page && !current.triedRestore && activity.get() === owner && !owner.isFinishing &&
-                session.state.backgrounded && session.state.phase == "open" && SystemClock.uptimeMillis() >= foregroundRetryAt) {
-                current.triedRestore = true
-                runCatching { bringToFront(current.context, current.trace) }
-                    .onFailure { current.trace.log("foreground_failed", "page=$page error=${it.javaClass.simpleName}") }
+            if (lastBsd === signal && activity.get() === owner && !owner.isFinishing &&
+                session.state.phase == "open" && session.state.backgrounded) {
+                checkBsdWindow(signal, WindowCheck.STOPPED)
             }
         }
     }
@@ -389,7 +409,8 @@ object CameraPreviewController {
         if (activity.get() === owner) activity.clear()
         if (lastBsd?.page == token) cancelBsdSignal("detached")
         CameraPreviewDiagnosticTrial.finish(token)
-        pageLog(token, "detached", "phase=${session.state.phase}")
+        pageLog(token, "detached", "phase=${session.state.phase} finishing=${owner.isFinishing} " +
+            "changingConfig=${owner.isChangingConfigurations}")
         session.detach(token)
         publish()
         val waiting = lastBsd

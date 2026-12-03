@@ -34,7 +34,7 @@ internal object CameraPositionMapping {
 
     fun usesWholeGearFrame(context: Context, position: String): Boolean =
         position in gearLabels && context.getSharedPreferences("camera_positions", Context.MODE_PRIVATE)
-            .getBoolean("gear_full_frame_$position", false)
+            .getBoolean("gear_full_frame_$position", true)
 
     fun saveWholeGearFrame(context: Context, position: String, enabled: Boolean) {
         require(position in gearLabels)

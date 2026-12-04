@@ -44,11 +44,8 @@ internal object AppCommandProtocol {
                     require(it in CameraPositionMapping.positions || CameraMode.fromWire(it) != null) { "摄像头方位无效" }
                 }
             }
-            "open_app" -> {
-                val key = if (!data.has("package") && data.has("packname")) "packname" else "package"
-                field(key, 200).also {
-                    require(it.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "应用包名无效" }
-                }
+            "open_app" -> field("package", 200).also {
+                require(it.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "应用包名无效" }
             }
             "open_h5" -> field("url", 2048).also {
                 val uri = URI(it)

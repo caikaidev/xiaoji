@@ -17,6 +17,16 @@
     <string name="settings_camera_unavailable">摄像头页面暂不可用，请稍后重试</string>
     <string name="settings_diagnostics_title">诊断与日志</string>
     <string name="settings_diagnostics_summary">运行记录、日志导出与指令联调</string>
+    <string name="settings_open_app_test_title">打开应用测试</string>
+    <string name="settings_open_app_test_summary">用百度地图验证应用打开与未安装播报</string>
+    <string name="settings_open_app_test_package">百度地图\n%1$s\n已安装时打开地图。未安装时，仅“带 message”播报提示语。</string>
+    <string name="settings_open_app_test_with_message">带 message</string>
+    <string name="settings_open_app_test_without_message">不带 message</string>
+    <string name="settings_open_app_test_empty_message">message 为空字符串</string>
+    <string name="settings_open_app_test_message">本机未安装百度地图，请先安装。</string>
+    <string name="settings_open_app_test_idle">选择一种指令开始测试</string>
+    <string name="settings_open_app_test_error">测试失败，%1$s</string>
+    <string name="settings_open_app_test_close">关闭</string>
     <string name="settings_about_title">关于小集</string>
     <string name="settings_version_summary">版本 %1$s</string>
     <string name="settings_service_title">运行服务</string>

@@ -3,6 +3,7 @@ package com.fuji.xiaoji.websocket
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.annotation.MainThread
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ensureActive
@@ -75,12 +76,44 @@ object ServerWebSocket {
     private val commandLedger = CommandLedger()
     private var deviceCode = ""
     private lateinit var appContext: Context
-    private data class PendingCommand(val command: AppCommandProtocol.Command, val connectionId: Long)
+    private data class PendingCommand(
+        val command: AppCommandProtocol.Command,
+        val connectionId: Long,
+        val simulated: Boolean = false,
+    )
     private val pendingCommands = java.util.concurrent.ConcurrentHashMap<Long, PendingCommand>()
     private var commandQueue: kotlinx.coroutines.channels.Channel<Triple<Long, Long, AppCommandProtocol.Command>>? = null
     private var commandJob: Job? = null
     private var ttsPlayer: ServerTtsPlayer? = null
     private var monitor: DefaultNetworkMonitor? = null
+
+    internal const val OPEN_APP_TEST_PACKAGE = "com.baidu.BaiduMap"
+    internal data class OpenAppTestState(val outcome: String = "", val running: Boolean = false)
+    private val mutableOpenAppTestState = MutableStateFlow(OpenAppTestState())
+    internal val openAppTestState = mutableOpenAppTestState.asStateFlow()
+    internal val openAppTestRunning: Boolean
+        get() = openAppTestState.value.running
+
+    /** 设置页固定测试百度地图，复用真实解析、执行和播报队列。 */
+    @MainThread
+    internal fun testOpenApp(message: String?) {
+        check(!openAppTestRunning) { "请等待当前测试结束" }
+        check(running) { "语音服务未启动，请先启动语音服务" }
+        val queue = checkNotNull(commandQueue) { "指令队列尚未就绪，请稍后重试" }
+        val data = org.json.JSONObject()
+            .put("type", "app").put("cmdType", "open_app")
+            .put("equipCode", deviceCode).put("package", OPEN_APP_TEST_PACKAGE)
+            .put("messageId", java.util.UUID.randomUUID().toString())
+        if (message != null) data.put("message", message)
+        val text = org.json.JSONObject().put("code", 0).put("data", data).toString()
+        val command = AppCommandProtocol.parse(text, deviceCode, System.currentTimeMillis())
+        val id = DownlinkDiagnostics.receive(text, true, 0L).getLong("id")
+        pendingCommands[id] = PendingCommand(command, 0L, simulated = true)
+        reportCommand(id, "指令已接受", false, false)
+        if (!queue.trySend(Triple(id, 0L, command)).isSuccess) {
+            reportCommand(id, "执行失败：指令队列已满", false, true)
+        }
+    }
 
     private fun preferences(context: Context) = context.getSharedPreferences(
         if (BuildConfig.PRODUCTION) "prod_server_websocket" else "server_websocket",
@@ -166,7 +199,7 @@ object ServerWebSocket {
         commandJob = scope.launch {
             for ((id, connectionId, command) in queue) {
                 try {
-                    check(running && state.value.status == WebSocketStatus.CONNECTED && state.value.connectionId == connectionId) {
+                    check(commandConnectionValid(id, connectionId)) {
                         "指令连接已失效"
                     }
                     check(VoiceRequestTracker.shared.canExecute(command.requestId)) { "语音请求已取消或超时" }
@@ -192,7 +225,9 @@ object ServerWebSocket {
                             check(VoiceRequestTracker.shared.canExecute(command.requestId)) { "语音请求已取消或超时" }
                             command.copy(value = ServerDeviceTokenClient.appendToUrl(command.value, parameters))
                         } else command
-                        val outcome = executor.execute(prepared, "真实 WS/$id")
+                        val simulated = pendingCommands[id]?.simulated == true
+                        val source = if (simulated) "本地模拟/$id" else "真实 WS/$id"
+                        val outcome = executor.execute(prepared, source, simulated = simulated)
                         reportCommand(id, outcome, true, true)
                     }
                 } catch (_: ExternalAppLauncher.PackageNotInstalledException) {
@@ -343,15 +378,24 @@ object ServerWebSocket {
         h5TokenConnectionId = null
     }
 
+    private fun commandConnectionValid(id: Long, connectionId: Long): Boolean {
+        val pending = pendingCommands[id] ?: return false
+        return running && (pending.simulated ||
+            (state.value.status == WebSocketStatus.CONNECTED && state.value.connectionId == connectionId))
+    }
+
     private fun enqueueSpeech(id: Long, text: String, connectionId: Long, requestId: String?): Boolean =
         ttsPlayer?.enqueue(id, text) {
-            running && state.value.status == WebSocketStatus.CONNECTED && state.value.connectionId == connectionId &&
+            commandConnectionValid(id, connectionId) &&
                 VoiceRequestTracker.shared.canExecute(requestId) && !com.fuji.foundation.update.RequiredUpdate.required.value
         } == true
 
     private fun reportCommand(id: Long, outcome: String, executed: Boolean, terminal: Boolean) {
-        DownlinkDiagnostics.playback(id, outcome, executed)
         val pending = if (terminal) pendingCommands.remove(id) else pendingCommands[id]
+        if (pending?.simulated == true) {
+            mutableOpenAppTestState.value = OpenAppTestState(outcome, running = !terminal)
+        }
+        DownlinkDiagnostics.playback(id, outcome, executed)
         Timber.tag("WsCommand").i("指令结果：id=%d type=%s executed=%s outcome=%s", id, pending?.command?.type, executed, outcome)
         if (pending?.command?.type == "operate_camera") {
             com.fuji.xiaoji.camera.HikLog.i("[真实 WS/$id] ${pending.command.operation}/${pending.command.value} $outcome")
@@ -368,8 +412,10 @@ object ServerWebSocket {
         if (terminal && pending?.command?.type == "call_up") {
             Timber.tag("DialDiag").i("source=ws id=%d event=finished submitted=%s", id, executed)
         }
-        if (terminal && pending != null) VoiceRequestTracker.shared.finished(pending.command.requestId, outcome, executed)
-        if (terminal && pending != null && BuildConfig.WS_COMMAND_ACK) {
+        if (terminal && pending != null && !pending.simulated) {
+            VoiceRequestTracker.shared.finished(pending.command.requestId, outcome, executed)
+        }
+        if (terminal && pending != null && !pending.simulated && BuildConfig.WS_COMMAND_ACK) {
             val data = org.json.JSONObject().put("type", "app").put("cmdType", "command_result")
                 .put("equipCode", deviceCode).put("version", BuildConfig.VERSION_NAME)
                 .put("messageId", pending.command.id).put("requestId", pending.command.requestId)

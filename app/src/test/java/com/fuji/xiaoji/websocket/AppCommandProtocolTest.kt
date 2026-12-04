@@ -38,16 +38,6 @@ class AppCommandProtocolTest {
         assertNull(parse().missingAppMessage)
     }
 
-    @Test fun `打开应用可使用 packname 且已有 package 优先`() {
-        val input = JSONObject(packet("open_app", ""","packname":"com.example.maps" """))
-        fun parse() = AppCommandProtocol.parse(input.toString(), "d", 1)
-        assertEquals("com.example.maps", parse().value)
-        input.getJSONObject("data").put("package", "com.example.music")
-        assertEquals("com.example.music", parse().value)
-        input.getJSONObject("data").put("package", "invalid/package")
-        assertThrows(IllegalArgumentException::class.java) { parse() }
-    }
-
     @Test fun `摄像头方向与象限指令均可下发且硬件编号不覆盖协议编号`() {
         for (target in listOf("all", "front", "left", "right", "behind", "ch1", "ch2", "ch3", "ch4")) {
             val fields = ""","operateType":"open","camera":"$target" """

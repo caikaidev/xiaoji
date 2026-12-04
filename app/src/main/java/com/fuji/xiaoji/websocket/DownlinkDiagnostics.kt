@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal object DownlinkDiagnostics {
     private val businessFields = listOf(
         "type", "cmdType", "equipCode", "timestamp", "messageId", "requestId",
-        "phone", "content", "operateType", "camera", "package", "packname", "message", "url", "status",
+        "phone", "content", "operateType", "camera", "package", "message", "url", "status",
     )
     private val sequence = AtomicLong()
     private val mutableLatest = MutableStateFlow<JSONObject?>(null)

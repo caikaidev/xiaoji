@@ -2,6 +2,8 @@ package com.fuji.xiaoji
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Button
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.Lifecycle
@@ -39,6 +41,7 @@ open class SettingsActivity : AppHostActivity() {
     protected open val debugSettingsOnly = false
     private val showDebugSettings get() = debugSettingsOnly || !BuildConfig.PRODUCTION
     private var debugUnlockDialog: AlertDialog? = null
+    private var openAppTestDialog: AlertDialog? = null
     private var uploadingLogs = false
     private lateinit var settingsAdapter: SettingsAdapter
 
@@ -76,6 +79,7 @@ open class SettingsActivity : AppHostActivity() {
 
     override fun onDestroy() {
         debugUnlockDialog?.dismiss()
+        openAppTestDialog?.dismiss()
         if (debugSettingsOnly && isFinishing) DebugSettingsAccess.lock(this)
         super.onDestroy()
     }
@@ -113,6 +117,8 @@ open class SettingsActivity : AppHostActivity() {
                     getString(R.string.settings_diagnostics_summary), R.drawable.ic_settings_diagnostics))
             }
             if (!debugSettingsOnly) {
+                add(SettingsRow.Entry(SettingsDestination.OPEN_APP_TEST, R.string.settings_open_app_test_title,
+                    getString(R.string.settings_open_app_test_summary), R.drawable.ic_settings_diagnostics))
                 add(SettingsRow.Entry(SettingsDestination.UPLOAD_LOGS, R.string.settings_upload_logs,
                     if (uploadingLogs) "正在打包并上传…" else if (BuildConfig.PRODUCTION) "上传当前日志，供售后排查"
                     else "上传当前日志到配置的 HTTP 服务器",
@@ -166,10 +172,58 @@ open class SettingsActivity : AppHostActivity() {
             SettingsDestination.DIAGNOSTICS -> DiagnosticsActivity::class.java
             SettingsDestination.ABOUT -> AboutSettingsActivity::class.java
             SettingsDestination.UPLOAD_LOGS -> { uploadLogs(); return }
+            SettingsDestination.OPEN_APP_TEST -> { openAppTest(); return }
             SettingsDestination.CAMERA -> CameraTestActivity::class.java
             SettingsDestination.CAMERA_PREVIEW -> { openCameraPreview(); return }
         }
         startActivity(Intent(this, target))
+    }
+
+    private fun openAppTest() {
+        if (openAppTestDialog?.isShowing == true) return
+        val content = layoutInflater.inflate(R.layout.dialog_open_app_test, null)
+        content.findViewById<TextView>(R.id.open_app_test_package).text =
+            getString(R.string.settings_open_app_test_package, ServerWebSocket.OPEN_APP_TEST_PACKAGE)
+        val status = content.findViewById<TextView>(R.id.open_app_test_status)
+        val buttons = listOf(
+            content.findViewById<Button>(R.id.open_app_test_with_message) to
+                getString(R.string.settings_open_app_test_message),
+            content.findViewById<Button>(R.id.open_app_test_without_message) to null,
+            content.findViewById<Button>(R.id.open_app_test_empty_message) to "",
+        )
+        fun refreshButtons() {
+            val enabled = !ServerWebSocket.openAppTestRunning
+            buttons.forEach { (button, _) -> button.isEnabled = enabled }
+        }
+        buttons.forEach { (button, message) ->
+            button.setOnClickListener {
+                try {
+                    ServerWebSocket.testOpenApp(message)
+                } catch (error: Exception) {
+                    status.text = getString(R.string.settings_open_app_test_error,
+                        error.message ?: error.javaClass.simpleName)
+                }
+                refreshButtons()
+            }
+        }
+        refreshButtons()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.settings_open_app_test_title)
+            .setView(content)
+            .setPositiveButton(R.string.settings_open_app_test_close, null)
+            .create()
+        openAppTestDialog = dialog
+        val observation = lifecycleScope.launch {
+            ServerWebSocket.openAppTestState.collect { state ->
+                status.text = state.outcome.ifBlank { getString(R.string.settings_open_app_test_idle) }
+                refreshButtons()
+            }
+        }
+        dialog.setOnDismissListener {
+            observation.cancel()
+            openAppTestDialog = null
+        }
+        dialog.show()
     }
 
     /** 走业务预览通道，与语音指令、H5 打开的是同一个海康取流页面。 */

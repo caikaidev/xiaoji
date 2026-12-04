@@ -2,6 +2,7 @@ package com.fuji.xiaoji.websocket
 
 import android.app.Activity
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -19,15 +20,17 @@ internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
     private var resumeSequence = 0L
     private val handler = Handler(Looper.getMainLooper())
 
+    class PackageNotInstalledException(cause: PackageManager.NameNotFoundException) :
+        IllegalStateException("应用未安装", cause)
+
     @MainThread
     fun open(context: Context, packageName: String, source: String) {
         val host = currentActivity()
         val caller = host ?: context.applicationContext
         val resumeId = host?.let { resumed[it] }
         try {
-            val intent = checkNotNull(launchIntent(caller.packageManager, packageName)) {
-                "应用未安装或没有启动入口"
-            }
+            val intent = launchIntent(caller.packageManager, packageName)
+                ?: throw ActivityNotFoundException("应用没有启动入口")
             Timber.tag(TAG).i(
                 "event=start source=%s package=%s component=%s categories=%s flags=0x%s caller=%s task=%s focused=%s",
                 source, packageName, intent.component?.flattenToShortString(), intent.categories,
@@ -37,6 +40,14 @@ internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
             caller.startActivity(intent)
         } catch (e: RuntimeException) {
             Timber.tag(TAG).w(e, "event=failed source=%s package=%s", source, packageName)
+            if (e is ActivityNotFoundException) {
+                try {
+                    @Suppress("DEPRECATION")
+                    caller.packageManager.getApplicationInfo(packageName, 0)
+                } catch (missing: PackageManager.NameNotFoundException) {
+                    throw PackageNotInstalledException(missing)
+                }
+            }
             throw e
         }
         // 只观察小集自己的生命周期。快速返回同一页会拿到新的 resumeId。

@@ -35,6 +35,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- 唤醒时短震动 -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 车机按服务端指定的包名判断是否安装，包括没有启动页的应用。 -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <!-- 讯飞 SDK 自带存储权限声明，资源放在 App 私有目录，不需要 -->
     <uses-permission

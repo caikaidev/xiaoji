@@ -215,12 +215,14 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                     trace.log("ignored", "reason=monitor_stopped")
                     return@post
                 }
-                if (monitor?.active == true) {
-                    monitor.revision++ // 报警前已发出的档位查询和等待开页的旧转向不可覆盖四画面。
-                    monitor.pendingOpen?.cancel()
-                }
                 val source = "${if (simulated) "模拟 " else ""}BSD 报警 chanNo=$channel detailType=$detail"
-                CameraPreviewController.showBsdOverview(app, trace, receivedAt, source, simulated)
+                CameraPreviewController.showBsdOverview(app, trace, receivedAt, source, simulated) {
+                    if (monitor?.active == true) {
+                        // 仅当告警接管画面时，作废旧档位查询和等待开页的转向请求。
+                        monitor.revision++
+                        monitor.pendingOpen?.cancel()
+                    }
+                }
             }
         }
 

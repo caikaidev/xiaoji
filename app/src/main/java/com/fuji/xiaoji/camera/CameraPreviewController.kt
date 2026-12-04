@@ -76,10 +76,18 @@ object CameraPreviewController {
 
     internal fun diagnosticModeFor(token: Long) = CameraPreviewDiagnosticTrial.modeFor(token)
 
-    internal fun showBsdOverview(context: Context, trace: CameraTrace, receivedAt: Long, source: String, simulated: Boolean) {
+    internal fun showBsdOverview(
+        context: Context, trace: CameraTrace, receivedAt: Long, source: String, simulated: Boolean,
+        onRouteAlarm: () -> Unit,
+    ) {
         checkMain()
         val previous = lastBsd
         val owner = activity.get()
+        if (session.keepPreviewDuringBsd(previous?.page, owner != null && !owner.isFinishing && !owner.isDestroyed)) {
+            trace.log("bsd_keep_preview", "page=${session.token} mode=${session.state.mode} phase=${session.state.phase} source=$commandSource")
+            return
+        }
+        onRouteAlarm()
         if (session.state.phase == "open" && (owner == null || owner.isDestroyed)) {
             trace.log("bsd_owner_gone", "page=${session.token}")
             session.detach(session.token)

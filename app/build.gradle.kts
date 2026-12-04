@@ -180,6 +180,13 @@ android {
     }
 }
 
+androidComponents {
+    onVariants(selector().withBuildType("prod")) { variant ->
+        // 车机直接下载 APK，压缩两套 ABI 的原生库，安装时由系统解压所需架构。
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
+}
+
 // CI 将 API 凭据写入 BuildConfig；app 的编译、测试和压缩输出可能包含这些值。
 // GitHub 缓存可被 PR 读取，不能只靠 cache-read-only 保护内容。
 // 保守地禁止 CI 的 app 任务读写 Build Cache；foundation 与依赖转换仍可复用。

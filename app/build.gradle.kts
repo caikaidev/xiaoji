@@ -151,6 +151,7 @@ android {
         create("prod") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
+            ndk { abiFilters.add("arm64-v8a") }
             // 交付包使用正式签名，以便覆盖安装。
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("boolean", "PRODUCTION", "true")
@@ -177,6 +178,13 @@ android {
             val suffix = if (variant.buildType.name == "release") "" else "-${variant.buildType.name}"
             output.outputFileName = "xiaoji-v${variant.versionName}-$buildTimestamp$suffix.apk"
         }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("prod")) { variant ->
+        // 车机直接下载 APK，压缩 ARM64 原生库，安装时由系统解压所需架构。
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
 }
 

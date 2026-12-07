@@ -28,6 +28,11 @@ internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
     private val handler = Handler(Looper.getMainLooper())
     private val observations = CoroutineScope(Dispatchers.IO)
 
+    @MainThread
+    fun focusedActivity(): Activity? = resumed.keys.lastOrNull {
+        !it.isFinishing && !it.isDestroyed && it.hasWindowFocus()
+    }
+
     class PackageNotInstalledException(cause: PackageManager.NameNotFoundException) :
         IllegalStateException("应用未安装", cause)
 

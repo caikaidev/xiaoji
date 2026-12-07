@@ -1,13 +1,13 @@
 package com.fuji.xiaoji.service
 
-/** 开机恢复的纯逻辑；只有真实开机来源能创建自动尝试，巡检只能续接已有记录。 */
+/** 开机恢复的纯逻辑；只有真实开机来源能创建恢复记录，巡检只能续接已有记录。 */
 internal class BootVoiceRecoveryPolicy(
     private val bootCount: Int,
     pendingBoot: Int = -1,
     attemptedBoot: Int = -1,
 ) {
-    enum class Phase { IDLE, WAITING_UNLOCK, OPENING_HOME, WAITING_AUDIO, FALLBACK, COMPLETE }
-    enum class Action { NONE, WAIT, OPEN_HOME, SHOW_PROMPT, RECOVERED, CANCELLED }
+    enum class Phase { IDLE, WAITING_UNLOCK, WAITING_AUDIO, FALLBACK, COMPLETE }
+    enum class Action { NONE, WAIT, SHOW_PROMPT, RECOVERED, CANCELLED }
 
     data class Snapshot(
         val nowMillis: Long,
@@ -46,14 +46,14 @@ internal class BootVoiceRecoveryPolicy(
 
     /** Activity 真正恢复到前台后，继续等录音首帧和唤醒会话，不能提前判定成功。 */
     fun onActivityResumed(nowMillis: Long) {
-        if (phase == Phase.WAITING_UNLOCK || phase == Phase.OPENING_HOME || phase == Phase.FALLBACK) {
+        if (phase == Phase.WAITING_UNLOCK || phase == Phase.FALLBACK) {
             attemptedBoot = bootCount
             phase = Phase.WAITING_AUDIO
             deadlineMillis = nowMillis + AUDIO_TIMEOUT_MS
         }
     }
 
-    fun onLaunchFailed() {
+    fun awaitManualRecovery() {
         if (monitoring) {
             attemptedBoot = bootCount
             phase = Phase.FALLBACK
@@ -82,7 +82,7 @@ internal class BootVoiceRecoveryPolicy(
             return Action.RECOVERED
         }
         if (snapshot.voiceFailed || deadlineMillis?.let { snapshot.nowMillis >= it } == true) {
-            onLaunchFailed()
+            awaitManualRecovery()
         }
         if (phase == Phase.FALLBACK) {
             return if (snapshot.interactive && !snapshot.locked) Action.SHOW_PROMPT else Action.WAIT
@@ -90,17 +90,14 @@ internal class BootVoiceRecoveryPolicy(
         if (phase == Phase.WAITING_UNLOCK && snapshot.needsMicrophone &&
             snapshot.interactive && !snapshot.locked
         ) {
-            // 调用方必须先持久化这次认领，再执行 startActivity，防止进程重建重复抢前台。
-            attemptedBoot = bootCount
-            phase = Phase.OPENING_HOME
-            deadlineMillis = snapshot.nowMillis + HOME_TIMEOUT_MS
-            return Action.OPEN_HOME
+            // 车机保持原界面，等待用户点击恢复入口。
+            awaitManualRecovery()
+            return Action.SHOW_PROMPT
         }
         return Action.WAIT
     }
 
     companion object {
-        const val HOME_TIMEOUT_MS = 5_000L
         const val AUDIO_TIMEOUT_MS = 20_000L
         const val EXTRA_AUTOMATIC_BOOT_RECOVERY = "com.fuji.xiaoji.extra.AUTOMATIC_BOOT_RECOVERY"
     }

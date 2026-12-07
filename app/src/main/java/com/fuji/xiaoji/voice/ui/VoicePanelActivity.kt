@@ -1,6 +1,5 @@
 package com.fuji.xiaoji.voice.ui
 
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
 import com.fuji.xiaoji.permission.PermissionGuardActivity
@@ -12,7 +11,7 @@ import com.fuji.xiaoji.voice.VoiceController
 import kotlinx.coroutines.launch
 
 /**
- * 唤醒后的语音浮层页面：小集在前台、或锁屏时使用（后台未锁屏时优先用悬浮窗，见 [VoicePanelPresenter]）。
+ * 小集页面已有焦点时展示语音反馈。
  * 浮层的开关由 [VoiceController.panel] 驱动；点空白处或返回键关闭本轮。
  */
 class VoicePanelActivity : PermissionGuardActivity() {
@@ -20,10 +19,6 @@ class VoicePanelActivity : PermissionGuardActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (permissionGateBlocked) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        }
         setContentView(R.layout.activity_voice_panel)
         val binder = VoicePanelBinder(findViewById(R.id.voice_panel_root)) { close() }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

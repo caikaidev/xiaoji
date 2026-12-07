@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import com.fuji.foundation.permission.BackgroundPermission
 import com.fuji.foundation.permission.PlatformPermissionInitializer
+import com.fuji.foundation.permission.PlatformPermissions
+import com.fuji.foundation.permission.checklist.ChecklistState
 import com.fuji.foundation.permission.PlatformRuntimePermission
 import com.fuji.foundation.permission.checklist.PermissionAccess
 import com.fuji.foundation.permission.checklist.PermissionChecklist
@@ -21,10 +23,8 @@ object StartupPermissions {
     val requirements = listOf(
         PermissionRequirement("microphone", "麦克风", "用于语音唤醒、听写和语音指令。请选择使用应用时允许。",
             PermissionAccess.Runtime(Manifest.permission.RECORD_AUDIO)),
-        PermissionRequirement("camera", "相机", "用于相机相关功能，是本版本启动的必需权限。海康设备连接与取流仍需单独验证。",
-            PermissionAccess.Runtime(Manifest.permission.CAMERA)),
         PermissionRequirement("call_phone", "拨打电话", "用于在收到业务服务器的拨号指令后直接拨打指定号码。",
-            PermissionAccess.Runtime(Manifest.permission.CALL_PHONE)),
+            PermissionAccess.Runtime(Manifest.permission.CALL_PHONE), required = false),
         PermissionRequirement("phone_state", "读取电话状态", "用于识别手机本机蜂窝来电，并自动播报和监听；拒绝后不影响普通语音唤醒。",
             PermissionAccess.Runtime(Manifest.permission.READ_PHONE_STATE), required = false),
         PermissionRequirement("phone_answer", "接听电话", "听到明确“接听”指令后，直接使用系统电话接口接听；不依赖服务器。",
@@ -64,7 +64,20 @@ object StartupPermissions {
         } + PlatformRuntimePermission(Manifest.permission.POST_NOTIFICATIONS, minSdk = 33),
     )
 
-    fun ready(context: Context) = PermissionChecklist.ready(context, requirements)
+    private val vendorChecks = setOf("background_power", "background_popup", "auto_start", "lock_screen")
+
+    internal fun startupItems(managed: Boolean, state: (PermissionRequirement) -> ChecklistState): List<PermissionRequirement> {
+        if (!managed) return requirements
+        return requirements.filter { item ->
+            item.required && (item.id !in vendorChecks || state(item) != ChecklistState.UNKNOWN)
+        }
+    }
+
+    fun startupItems(context: Context) = startupItems(
+        PlatformPermissions.granted(context, PlatformPermissions.GRANT_RUNTIME),
+    ) { PermissionChecklist.state(context, it) }
+
+    fun ready(context: Context) = PermissionChecklist.ready(context, startupItems(context))
 
     /** 不保留可回退的业务页面；权限补齐后统一重新进入首页。 */
     fun requireReady(activity: Activity): Boolean {

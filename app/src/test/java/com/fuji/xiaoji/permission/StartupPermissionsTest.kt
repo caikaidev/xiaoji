@@ -1,6 +1,7 @@
 package com.fuji.xiaoji.permission
 
 import android.Manifest
+import com.fuji.foundation.permission.checklist.ChecklistState
 import com.fuji.foundation.permission.checklist.PermissionAccess
 import com.fuji.foundation.permission.checklist.PermissionChecklist
 import org.junit.Assert.assertEquals
@@ -9,16 +10,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartupPermissionsTest {
-    @Test fun microphoneCameraAndOutgoingCallsAreMandatoryRuntimePermissions() {
-        listOf(
-            Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.CAMERA,
-            Manifest.permission.CALL_PHONE,
-        ).forEach { permission ->
-            assertTrue(StartupPermissions.requirements.any {
-                it.required && (it.access as? PermissionAccess.Runtime)?.permission == permission
-            })
-        }
+    @Test fun microphoneIsTheOnlyMandatoryRuntimePermission() {
+        val runtime = StartupPermissions.requirements.filter { it.required }.mapNotNull { it.access as? PermissionAccess.Runtime }
+        assertEquals(listOf(Manifest.permission.RECORD_AUDIO), runtime.map { it.permission })
+        assertFalse(StartupPermissions.requirements.any { it.id == "camera" })
+        assertFalse(StartupPermissions.requirements.single { it.id == "call_phone" }.required)
+    }
+
+    @Test fun managedStartupSkipsUnknownVendorChecksButStillChecksDeniedAndCoreItems() {
+        val items = StartupPermissions.startupItems(true) {
+            if (it.id == "background_popup") ChecklistState.DENIED else ChecklistState.UNKNOWN
+        }.map { it.id }
+        assertTrue("microphone" in items && "background_popup" in items)
+        assertFalse("background_power" in items || "auto_start" in items || "call_phone" in items)
+        assertEquals(StartupPermissions.requirements, StartupPermissions.startupItems(false) { ChecklistState.UNKNOWN })
     }
 
     @Test fun locationIsOptionalAndRequestsBothAccuracyLevelsTogether() {

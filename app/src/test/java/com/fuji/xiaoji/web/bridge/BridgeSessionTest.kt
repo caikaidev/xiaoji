@@ -37,12 +37,16 @@ class BridgeSessionTest {
     }
 
     @Test fun duplicateDoesNotExecuteSideEffectTwiceAndConflictingIdFails() {
-        val f = Fixture(); var count = 0
-        f.bridge.register("camera.open") { _, done -> count++; done(BridgeReply()) }
+        val f = Fixture()
+        val executionIds = mutableListOf<String>()
+        f.bridge.registerWithId("camera.open") { id, _, done ->
+            executionIds.add(id)
+            done(BridgeReply())
+        }
         f.ready()
         val request = f.request(2, "camera.open")
         f.bridge.receive(request); f.bridge.receive(request)
-        assertEquals(1, count)
+        assertEquals(listOf("h5:2"), executionIds)
         f.bridge.receive(f.request(2, "camera.close")); assertEquals("DUPLICATE_ID", f.code())
     }
 

@@ -7,6 +7,7 @@ import android.content.Intent
 import com.fuji.foundation.permission.BackgroundPermission
 import com.fuji.foundation.permission.PlatformPermissionInitializer
 import com.fuji.foundation.permission.PlatformPermissions
+import com.fuji.foundation.permission.checklist.ChecklistPolicy
 import com.fuji.foundation.permission.checklist.ChecklistState
 import com.fuji.foundation.permission.PlatformRuntimePermission
 import com.fuji.foundation.permission.checklist.PermissionAccess
@@ -17,6 +18,8 @@ import com.fuji.foundation.service.KeepAliveNotification
 import com.fuji.xiaoji.location.LocationSamplingService
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.voice.VoiceController
+import java.util.concurrent.atomic.AtomicReference
+import timber.log.Timber
 
 /** 启动权限的唯一配置入口；列表顺序即展示顺序，默认全部必需。 */
 object StartupPermissions {
@@ -77,7 +80,21 @@ object StartupPermissions {
         PlatformPermissions.granted(context, PlatformPermissions.GRANT_RUNTIME),
     ) { PermissionChecklist.state(context, it) }
 
-    fun ready(context: Context) = PermissionChecklist.ready(context, startupItems(context))
+    private val lastGateSummary = AtomicReference<String>()
+
+    fun ready(context: Context): Boolean {
+        val items = startupItems(context)
+        val states = items.associateWith { PermissionChecklist.state(context, it) }
+        val ready = ChecklistPolicy.canContinue(states.map { (item, state) -> item.required to state })
+        val blockers = states.filter { (item, state) -> item.required && !state.complete }
+            .map { (item, state) -> "${item.id}=$state" }
+        val skipped = vendorChecks - items.map { it.id }.toSet()
+        val summary = "ready=$ready blocked=$blockers skippedUnknownVendor=$skipped"
+        if (lastGateSummary.getAndSet(summary) != summary) {
+            Timber.tag("PlatformPermissions").i("event=startup_gate %s", summary)
+        }
+        return ready
+    }
 
     /** 不保留可回退的业务页面；权限补齐后统一重新进入首页。 */
     fun requireReady(activity: Activity): Boolean {

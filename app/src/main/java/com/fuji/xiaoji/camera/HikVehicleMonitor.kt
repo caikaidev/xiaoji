@@ -25,6 +25,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     private var active = true
     private var revision = 0L
     private val signals = HikPreviewSignals()
+    private var lastLoggedSkippedGear: GearSignal? = null
 
     private val listener = object : HikRecordNotificationObserver() {
         override fun onGearChange(gear: String?) {
@@ -128,7 +129,16 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     }
 
     private fun applyGear(signal: GearSignal, trace: CameraTrace) {
-        if (!signals.onGear(signal)) return
+        if (!signals.onGear(signal)) {
+            // 原始回调已逐条记录；同一段持续信号只补一次处理原因。
+            if (lastLoggedSkippedGear != signal) {
+                val reason = if (signal == GearSignal.CLOSE) "neutral_keep_foreground" else "duplicate_gear"
+                trace.log("ignored", "reason=$reason signal=$signal monitor=${registration.id}")
+                lastLoggedSkippedGear = signal
+            }
+            return
+        }
+        lastLoggedSkippedGear = null
         val origin = if (signal == GearSignal.REVERSE) PreviewLaunchOrigin.REVERSE else PreviewLaunchOrigin.TURN
         requestPreview(app, origin, "海康档位 ${signal.position}", trace)
     }
@@ -171,9 +181,14 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                     return@post
                 }
                 val source = "${if (simulated) "模拟 " else ""}BSD 报警 chanNo=$channel detailType=$detail"
-                if (!simulated && monitor != null && !monitor.signals.onAlarm(receivedAt)) {
-                    trace.log("ignored", "reason=continuous_bsd")
-                    return@post
+                if (!simulated && monitor != null) {
+                    val previous = monitor.signals.lastAlarmAt
+                    if (!monitor.signals.onAlarm(receivedAt)) {
+                        val gapMs = previous?.let { receivedAt - it }
+                        val reason = if (gapMs != null && gapMs < 0) "out_of_order_bsd" else "continuous_bsd"
+                        trace.log("ignored", "reason=$reason gapMs=$gapMs monitor=$monitorId")
+                        return@post
+                    }
                 }
                 if (requestPreview(app, PreviewLaunchOrigin.BSD, source, trace) && monitor != null) {
                     // 已交给外部页面，告警前发出的档位查询不能再触发启动。

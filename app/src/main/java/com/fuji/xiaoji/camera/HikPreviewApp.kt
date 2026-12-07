@@ -15,13 +15,14 @@ internal object HikPreviewApp {
     }
 
     fun open(context: Context, origin: PreviewLaunchOrigin, source: String, trace: CameraTrace = CameraTrace()): Result {
+        trace.log("external_open", "origin=$origin source=$source target=$PACKAGE")
         when (PreviewLaunchFilter.decision(context, origin, trace, "external_open", PACKAGE)) {
             PreviewIgnoreDecision.TARGET_FOREGROUND -> return Result.ALREADY_FOREGROUND
             PreviewIgnoreDecision.IGNORE -> return Result.IGNORED
             else -> Unit
         }
         try {
-            ExternalAppLauncher.open(context, PACKAGE, source)
+            ExternalAppLauncher.open(context, PACKAGE, "$source cameraTrace=${trace.id}")
         } catch (e: RuntimeException) {
             HikLog.w("CameraTrace id=${trace.id} stage=external_launch_failed package=$PACKAGE origin=$origin", e)
             throw e

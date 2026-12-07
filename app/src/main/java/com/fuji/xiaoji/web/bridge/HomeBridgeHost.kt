@@ -13,6 +13,7 @@ import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.SettingsActivity
 import com.fuji.xiaoji.camera.CameraPositionMapping
 import com.fuji.xiaoji.camera.CameraMode
+import com.fuji.xiaoji.camera.HikLog
 import com.fuji.xiaoji.camera.HikPreviewApp
 import com.fuji.xiaoji.camera.PreviewLaunchOrigin
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
@@ -72,12 +73,12 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         session.register("settings.open") { _, reply -> openSettings(); reply(BridgeReply(accepted())) }
         session.register("debug.getState") { _, reply -> reply(BridgeReply(debugState())) }
         session.register("camera.getState") { _, reply -> reply(BridgeReply(cameraState())) }
-        session.register("camera.open") { params, reply ->
-            requireVisibleCameraHost()
+        session.registerWithId("camera.open") { id, params, reply ->
+            requireVisibleCameraHost(id)
             val mode = params.opt("mode") as? String
             if (mode == null || (mode !in CameraPositionMapping.positions && CameraMode.fromWire(mode) == null))
-                throw BridgeFailure("INVALID_PARAMS", "无法解析摄像头模式")
-            val result = HikPreviewApp.open(activity, PreviewLaunchOrigin.MESSAGE, "H5/open/$mode")
+                rejectCameraOpen(id, "INVALID_PARAMS", "无法解析摄像头模式")
+            val result = HikPreviewApp.open(activity, PreviewLaunchOrigin.MESSAGE, "H5/$id/open/$mode")
             reply(BridgeReply(accepted().put("state", cameraState()).apply {
                 when (result) {
                     HikPreviewApp.Result.IGNORED -> put("ignored", true).put("reason", "foreground_page_match")
@@ -86,7 +87,8 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
                 }
             }))
         }
-        session.register("camera.close") { _, reply ->
+        session.registerWithId("camera.close") { id, _, reply ->
+            HikLog.i("source=H5/$id operation=close reason=external_preview")
             reply(BridgeReply(accepted().put("state", cameraState()).put("ignored", true).put("reason", "external_preview")))
         }
         scope.launch {
@@ -139,14 +141,19 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         catch (e: Exception) { openingSettings = false; throw e }
     }
 
-    private fun requireVisibleCameraHost() {
+    private fun rejectCameraOpen(id: String, code: String, reason: String): Nothing {
+        HikLog.i("source=H5/$id operation=open errorCode=$code reason=$reason")
+        throw BridgeFailure(code, reason)
+    }
+
+    private fun requireVisibleCameraHost(id: String) {
         if (com.fuji.foundation.update.RequiredUpdate.required.value)
-            throw BridgeFailure("UPDATE_REQUIRED", "请先完成强制更新")
+            rejectCameraOpen(id, "UPDATE_REQUIRED", "请先完成强制更新")
         if (!resumed) {
-            throw BridgeFailure("NOT_FOREGROUND", "H5 设备操作要求首页可见；后台车况由原生通道处理")
+            rejectCameraOpen(id, "NOT_FOREGROUND", "H5 设备操作要求首页可见；后台车况由原生通道处理")
         }
         val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
-        if (keyguard.isKeyguardLocked) throw BridgeFailure("NOT_FOREGROUND", "锁屏车况由原生通道处理")
+        if (keyguard.isKeyguardLocked) rejectCameraOpen(id, "NOT_FOREGROUND", "锁屏车况由原生通道处理")
     }
 
     private fun trusted() = !destroyed && !activity.isFinishing && !activity.isDestroyed && HomePagePolicy.isLocalPage(web.url)

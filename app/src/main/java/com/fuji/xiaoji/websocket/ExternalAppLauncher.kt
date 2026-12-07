@@ -10,16 +10,23 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.Display
 import androidx.annotation.MainThread
+import com.fuji.foundation.foreground.ForegroundAppMonitor
 import com.fuji.xiaoji.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
-/** 按包名拉起外部应用或返回小集主任务。所有访问都在主线程。 */
+/** 按包名拉起外部应用或返回小集主任务。启动与宿主生命周期在主线程，系统前台观测在后台线程。 */
 internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
     private const val TAG = "AppLaunch"
     private val resumed = linkedMapOf<Activity, Long>()
     private var resumeSequence = 0L
     private val handler = Handler(Looper.getMainLooper())
+    private val observations = CoroutineScope(Dispatchers.IO)
 
     class PackageNotInstalledException(cause: PackageManager.NameNotFoundException) :
         IllegalStateException("应用未安装", cause)
@@ -56,14 +63,36 @@ internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
             }
             throw e
         }
-        // 只观察小集自己的生命周期。快速返回同一页会拿到新的 resumeId。
-        if (resumeId == null) return
+        // 后台启动没有宿主 Activity。延时采样只记录当时的前台，不推断出帧或修改回执。
+        val app = caller.applicationContext
+        val displayId = host?.window?.peekDecorView()?.display?.displayId ?: Display.DEFAULT_DISPLAY
+        val submittedAt = SystemClock.elapsedRealtime()
         handler.postDelayed({
             val current = currentActivity()
-            Timber.tag(TAG).i(
-                "event=host_after_launch source=%s package=%s callerStayedResumed=%s currentHost=%s focused=%s",
-                source, packageName, resumeId in resumed.values, current?.javaClass?.simpleName, current?.hasWindowFocus(),
-            )
+            val stayedResumed = resumeId?.let { it in resumed.values }
+            val currentHost = current?.javaClass?.simpleName
+            val focused = current?.hasWindowFocus()
+            observations.launch {
+                val top = try {
+                    ForegroundAppMonitor.current(app, displayId)
+                } catch (error: RuntimeException) {
+                    Timber.tag(TAG).w("event=host_after_launch source=%s package=%s observed=unknown error=%s",
+                        source, packageName, error.javaClass.simpleName)
+                    return@launch
+                }
+                val observed = when {
+                    !top.isKnown || !top.hasExactTaskData || top.displayId != displayId -> "unknown"
+                    top.packageName == packageName -> "target_package"
+                    else -> "other_package"
+                }
+                Timber.tag(TAG).i(
+                    "event=host_after_launch source=%s package=%s observed=%s topPackage=%s topActivity=%s " +
+                        "display=%s requestedDisplay=%d sampleSource=%s error=%s elapsedMs=%d " +
+                        "callerStayedResumed=%s currentHost=%s focused=%s",
+                    source, packageName, observed, top.packageName, top.activityName, top.displayId, displayId,
+                    top.source, top.error, top.sampledAtElapsedMs - submittedAt, stayedResumed, currentHost, focused,
+                )
+            }
         }, 1_000L)
     }
 

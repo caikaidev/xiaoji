@@ -11,7 +11,7 @@ from pathlib import Path
 def verify(apk_dir: Path, fingerprint_file: Path, sdk: Path) -> str:
     apks = sorted(apk_dir.glob("*.apk"))
     if len(apks) != 1:
-        raise ValueError("签名验证要求恰好一个 Prod APK")
+        raise ValueError(f"签名验证要求恰好一个 Prod APK，找到 {len(apks)} 个")
     expected = fingerprint_file.read_text().strip().replace(":", "").upper()
     if not re.fullmatch(r"[0-9A-F]{64}", expected):
         raise ValueError("平台证书指纹配置无效")
@@ -24,11 +24,14 @@ def verify(apk_dir: Path, fingerprint_file: Path, sdk: Path) -> str:
         capture_output=True, text=True, check=True,
     )
     certificates = re.findall(
-        r"^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]+)\s*$",
+        r"^Signer (?:#\d+|\(minSdkVersion=\d+(?: \(dev release=true\))?, maxSdkVersion=\d+\))"
+        r" certificate SHA-256 digest:[ \t]*([0-9a-fA-F]{64})[ \t]*$",
         result.stdout, re.MULTILINE,
     )
-    if len(certificates) != 1 or certificates[0].upper() != expected:
-        raise ValueError("APK 的实际签名与车机平台证书不一致")
+    if len(certificates) != 1:
+        raise ValueError(f"要求一个 APK 签名证书指纹，apksigner {signer.parent.name} 解析到 {len(certificates)} 个")
+    if certificates[0].upper() != expected:
+        raise ValueError(f"APK 证书指纹不匹配，实际 {certificates[0].upper()}，预期 {expected}")
     return expected
 
 
@@ -39,7 +42,10 @@ def main() -> int:
         return 1
     try:
         actual = verify(Path("app/build/outputs/apk/prod"), Path("config/platform-signing.sha256"), Path(sdk))
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except ValueError as error:
+        print(f"::error::平台 APK 签名验证失败：{error}", file=sys.stderr)
+        return 1
+    except (OSError, subprocess.CalledProcessError) as error:
         # 不转储构建进程环境，防止 CI 凭据进入失败日志。
         print(f"::error::平台 APK 签名验证失败：{type(error).__name__}", file=sys.stderr)
         return 1

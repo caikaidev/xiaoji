@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
+import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceAnswer
 import com.fuji.xiaoji.web.WebActivity
 import timber.log.Timber
@@ -36,7 +37,11 @@ class CommandRouter(context: Context) {
     private fun launchApp(command: Command.LaunchApp): VoiceAnswer {
         val intent = command.app.packages.firstNotNullOfOrNull { context.packageManager.getLaunchIntentForPackage(it) }
             ?: return VoiceAnswer("手机上没有安装${command.app.name}")
-        return VoiceAnswer(command.say, Runnable { startActivity(intent) })
+        return VoiceAnswer(command.say, Runnable {
+            VoiceController.launchExternalApp(intent.component?.packageName ?: command.app.name) {
+                startActivity(intent)
+            }
+        })
     }
 
     private fun call(command: Command.Call): VoiceAnswer {

@@ -41,6 +41,7 @@ internal class VoicePanelPresenter(
     private var overlay: View? = null
     private var binder: VoicePanelBinder? = null
     private var overlaySession: Int? = null
+    private var hiddenForAppLaunch: Int? = null
     private var notifySession: Int? = null
 
     init {
@@ -55,6 +56,8 @@ internal class VoicePanelPresenter(
 
     private fun showOnMain(session: Int) {
         val state = panel.value?.takeIf { it.session == session } ?: return
+        if (hiddenForAppLaunch == session) return
+        hiddenForAppLaunch = null
         removeOverlay()
         if (HomeVoiceRuntime.enabled) {
             // 首页复用原生动画浮层；不再另起 Activity/系统悬浮窗，避免重复展示。
@@ -104,6 +107,28 @@ internal class VoicePanelPresenter(
             overlaySession = state.session
             Timber.i("VoicePanel session=%d overlay_shown", state.session)
         }.onFailure { Timber.w(it, "VoicePanel session=%d overlay_failed", state.session) }
+    }
+
+    /** 主线程同步撤掉系统浮窗，再提交页面启动；语音会话继续处理回执。 */
+    fun launchExternalApp(packageName: String, launch: () -> Unit) {
+        val session = panel.value?.session
+        if (session == null || HomeVoiceRuntime.enabled) {
+            launch()
+            return
+        }
+        val wasVisible = overlaySession == session
+        hiddenForAppLaunch = session
+        if (wasVisible) {
+            Timber.i("VoicePanel session=%d dismiss_before_app_launch package=%s", session, packageName)
+            removeOverlay()
+        }
+        try {
+            launch()
+        } catch (error: RuntimeException) {
+            hiddenForAppLaunch = null
+            if (wasVisible && panel.value?.session == session) showOnMain(session)
+            throw error
+        }
     }
 
     private fun removeOverlay() {

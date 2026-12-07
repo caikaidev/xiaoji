@@ -26,6 +26,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.xiaoji.AppHostActivity
+import com.fuji.xiaoji.web.HomePageSettings
 import com.fuji.xiaoji.MainActivity
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.voice.VoiceController
@@ -114,6 +115,7 @@ internal class VoiceRecoveryPrompt(private val context: Context) {
             interactive = power.isInteractive,
             locked = keyguard.isKeyguardLocked,
             needsMicrophone = blocked,
+            remoteHome = !HomePageSettings.page(context).bridgeEnabled,
             voiceReady = state.status == VoiceController.Status.WAITING_WAKE && state.audioReady,
             voiceFailed = state.status in setOf(
                 VoiceController.Status.ERROR, VoiceController.Status.NOT_CONFIGURED,

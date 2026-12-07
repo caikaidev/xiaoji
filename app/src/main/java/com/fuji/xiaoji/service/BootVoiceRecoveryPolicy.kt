@@ -17,6 +17,7 @@ internal class BootVoiceRecoveryPolicy(
         val interactive: Boolean,
         val locked: Boolean,
         val needsMicrophone: Boolean,
+        val remoteHome: Boolean = false,
         val voiceReady: Boolean,
         val voiceFailed: Boolean,
     )
@@ -90,6 +91,11 @@ internal class BootVoiceRecoveryPolicy(
         if (phase == Phase.WAITING_UNLOCK && snapshot.needsMicrophone &&
             snapshot.interactive && !snapshot.locked
         ) {
+            if (snapshot.remoteHome) {
+                // 远程首页需要用户主动打开，复用手动恢复提示。
+                onLaunchFailed()
+                return Action.SHOW_PROMPT
+            }
             // 调用方必须先持久化这次认领，再执行 startActivity，防止进程重建重复抢前台。
             attemptedBoot = bootCount
             phase = Phase.OPENING_HOME

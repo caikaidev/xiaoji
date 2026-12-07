@@ -338,6 +338,17 @@ class BootVoiceRecoveryPolicyTest {
         assertNull(policy.deadlineMillis)
     }
 
+    @Test fun configuredRemoteHomeWaitsForUserToRecoverAudio() {
+        val policy = bootPolicy()
+        val remote = snapshot().copy(remoteHome = true)
+        assertEquals(Action.WAIT, policy.next(remote.copy(locked = true)))
+        assertEquals(Action.SHOW_PROMPT, policy.next(remote))
+        assertEquals(Action.SHOW_PROMPT, policy.next(remote.copy(nowMillis = 10_000L)))
+        assertNull(policy.deadlineMillis)
+        policy.onActivityResumed(11_000L)
+        assertEquals(Action.RECOVERED, policy.next(remote.copy(voiceReady = true)))
+    }
+
     private fun bootPolicy() = BootVoiceRecoveryPolicy(bootCount = BOOT_COUNT).apply {
         onServiceStarted(fromBoot = true)
     }

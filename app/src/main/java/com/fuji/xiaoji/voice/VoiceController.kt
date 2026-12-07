@@ -176,7 +176,7 @@ object VoiceController {
      */
     fun start(context: Context, micAllowed: Boolean) {
         appContext = context.applicationContext
-        if (presenter == null) presenter = VoicePanelPresenter(appContext, panel, level, ::cancelPanel)
+        if (presenter == null) presenter = VoicePanelPresenter(appContext, panel)
         handler.post { doStart(micAllowed) }
     }
 

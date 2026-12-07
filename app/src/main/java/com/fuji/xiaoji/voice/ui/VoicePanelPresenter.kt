@@ -7,7 +7,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.PixelFormat
 import android.os.PowerManager
+import android.provider.Settings
+import android.view.ContextThemeWrapper
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.WindowManager
 import com.fuji.xiaoji.websocket.ExternalAppLauncher
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
@@ -19,18 +26,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
-/** 本地首页显示内嵌语音反馈，远程首页仅在小集窗口拥有焦点时显示语音页面。 */
+/** 本地首页显示内嵌语音反馈，远程模式在其他应用上方显示半透明语音卡片。 */
 internal class VoicePanelPresenter(
     context: Context,
     private val panel: StateFlow<PanelState?>,
+    level: StateFlow<Float>,
+    private val onCancel: () -> Unit,
 ) {
     private val context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val notifications = this.context.getSystemService(NotificationManager::class.java)
 
+    private val windows = this.context.getSystemService(WindowManager::class.java)
+    private var overlay: View? = null
+    private var binder: VoicePanelBinder? = null
+    private var overlaySession: Int? = null
     private var notifySession: Int? = null
 
     init {
+        scope.launch { level.collect { binder?.level = it } }
         scope.launch { panel.collect { render(it) } }
     }
 
@@ -40,6 +54,8 @@ internal class VoicePanelPresenter(
     }
 
     private fun showOnMain(session: Int) {
+        val state = panel.value?.takeIf { it.session == session } ?: return
+        removeOverlay()
         if (HomeVoiceRuntime.enabled) {
             // 首页复用原生动画浮层；不再另起 Activity/系统悬浮窗，避免重复展示。
             notifySession = session
@@ -48,10 +64,14 @@ internal class VoicePanelPresenter(
             return
         }
         val host = ExternalAppLauncher.focusedActivity()
-        if (host == null || context.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+        if (context.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
             !context.getSystemService(PowerManager::class.java).isInteractive
         ) {
-            Timber.i("VoicePanel session=%d presentation=background", session)
+            Timber.i("VoicePanel session=%d presentation=screen_inactive", session)
+            return
+        }
+        if (host == null) {
+            showOverlay(state)
             return
         }
         Timber.i("VoicePanel session=%d presentation=foreground host=%s", session, host.localClassName)
@@ -61,7 +81,43 @@ internal class VoicePanelPresenter(
         }
     }
 
+    private fun showOverlay(state: PanelState) {
+        if (!Settings.canDrawOverlays(context)) {
+            Timber.w("VoicePanel session=%d overlay_permission_missing", state.session)
+            return
+        }
+        runCatching {
+            val themed = ContextThemeWrapper(context, R.style.Theme_Xiaoji_VoicePanel)
+            val view = LayoutInflater.from(themed).inflate(R.layout.activity_voice_panel, null)
+            val panelBinder = VoicePanelBinder(view, onCancel)
+            val metrics = themed.resources.displayMetrics
+            // 窗口只占卡片区域，预览的其余部分仍可操作。
+            val width = minOf(metrics.widthPixels, (512 * metrics.density).toInt())
+            val params = WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
+            params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            panelBinder.render(state)
+            windows.addView(view, params)
+            overlay = view
+            binder = panelBinder
+            overlaySession = state.session
+            Timber.i("VoicePanel session=%d overlay_shown", state.session)
+        }.onFailure { Timber.w(it, "VoicePanel session=%d overlay_failed", state.session) }
+    }
+
+    private fun removeOverlay() {
+        val view = overlay ?: return
+        runCatching { windows.removeViewImmediate(view) }
+            .onSuccess { Timber.i("VoicePanel session=%s overlay_dismissed", overlaySession) }
+            .onFailure { Timber.w(it, "VoicePanel session=%s overlay_remove_failed", overlaySession) }
+        overlay = null
+        binder = null
+        overlaySession = null
+    }
+
     private fun render(state: PanelState?) {
+        if (state != null && state.session == overlaySession) binder?.render(state) else removeOverlay()
         if (state == null) {
             cancelNotification()
             return

@@ -6,6 +6,7 @@ import com.fuji.xiaoji.voice.VoiceQueryHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -61,7 +62,18 @@ object ServerVoiceHandler : VoiceQueryHandler {
                     return@launch
                 }
                 kotlinx.coroutines.withTimeout(15_000) { tracker.awaitReceipt(id) }
-                if (generation.get() == token) respond(VoiceAnswer("服务器指令已接收，请查看执行结果"))
+                if (com.fuji.xiaoji.voice.HomeVoiceRuntime.enabled) {
+                    if (generation.get() == token) respond(VoiceAnswer("服务器指令已接收，请查看执行结果"))
+                    return@launch
+                }
+                val result = kotlinx.coroutines.withTimeoutOrNull(15_000) {
+                    tracker.records.first { records ->
+                        records.any { it.id == id && it.stage in setOf("completed", "failed") }
+                    }.first { it.id == id }
+                }
+                if (generation.get() == token) {
+                    respond(VoiceAnswer(result?.outcome ?: "指令已收到，执行结果等待超时"))
+                }
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 tracker.cancel(id, "timeout")
                 if (generation.get() == token) respond(VoiceAnswer("识别已上报，但未收到关联指令，请稍后重试"))

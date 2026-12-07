@@ -74,10 +74,10 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         session.register("debug.getState") { _, reply -> reply(BridgeReply(debugState())) }
         session.register("camera.getState") { _, reply -> reply(BridgeReply(cameraState())) }
         session.registerWithId("camera.open") { id, params, reply ->
-            requireVisibleCameraHost()
+            requireVisibleCameraHost(id)
             val mode = params.opt("mode") as? String
             if (mode == null || (mode !in CameraPositionMapping.positions && CameraMode.fromWire(mode) == null))
-                throw BridgeFailure("INVALID_PARAMS", "无法解析摄像头模式")
+                rejectCameraOpen(id, "INVALID_PARAMS", "无法解析摄像头模式")
             val result = HikPreviewApp.open(activity, PreviewLaunchOrigin.MESSAGE, "H5/$id/open/$mode")
             reply(BridgeReply(accepted().put("state", cameraState()).apply {
                 when (result) {
@@ -141,14 +141,19 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         catch (e: Exception) { openingSettings = false; throw e }
     }
 
-    private fun requireVisibleCameraHost() {
+    private fun rejectCameraOpen(id: String, code: String, reason: String): Nothing {
+        HikLog.i("source=H5/$id operation=open errorCode=$code reason=$reason")
+        throw BridgeFailure(code, reason)
+    }
+
+    private fun requireVisibleCameraHost(id: String) {
         if (com.fuji.foundation.update.RequiredUpdate.required.value)
-            throw BridgeFailure("UPDATE_REQUIRED", "请先完成强制更新")
+            rejectCameraOpen(id, "UPDATE_REQUIRED", "请先完成强制更新")
         if (!resumed) {
-            throw BridgeFailure("NOT_FOREGROUND", "H5 设备操作要求首页可见；后台车况由原生通道处理")
+            rejectCameraOpen(id, "NOT_FOREGROUND", "H5 设备操作要求首页可见；后台车况由原生通道处理")
         }
         val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
-        if (keyguard.isKeyguardLocked) throw BridgeFailure("NOT_FOREGROUND", "锁屏车况由原生通道处理")
+        if (keyguard.isKeyguardLocked) rejectCameraOpen(id, "NOT_FOREGROUND", "锁屏车况由原生通道处理")
     }
 
     private fun trusted() = !destroyed && !activity.isFinishing && !activity.isDestroyed && HomePagePolicy.isLocalPage(web.url)
@@ -164,8 +169,8 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
                 "}catch(e){return 'receive_error:'+String(e.name);}})();",
         ) { result ->
             if (type != "event" || result != "\"delivered\"") {
-                timber.log.Timber.i("H5 bridge send: type=%s id=%s ok=%s errorCode=%s result=%s",
-                    type, id, message.opt("ok"), message.optJSONObject("error")?.optString("code"), result)
+                timber.log.Timber.i("H5 bridge send: type=%s id=%s ok=%s result=%s",
+                    type, id, message.opt("ok"), result)
             }
         }
     }

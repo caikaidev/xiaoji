@@ -13,6 +13,7 @@ import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.SettingsActivity
 import com.fuji.xiaoji.camera.CameraPositionMapping
 import com.fuji.xiaoji.camera.CameraMode
+import com.fuji.xiaoji.camera.HikLog
 import com.fuji.xiaoji.camera.HikPreviewApp
 import com.fuji.xiaoji.camera.PreviewLaunchOrigin
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
@@ -72,12 +73,12 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         session.register("settings.open") { _, reply -> openSettings(); reply(BridgeReply(accepted())) }
         session.register("debug.getState") { _, reply -> reply(BridgeReply(debugState())) }
         session.register("camera.getState") { _, reply -> reply(BridgeReply(cameraState())) }
-        session.register("camera.open") { params, reply ->
+        session.registerWithId("camera.open") { id, params, reply ->
             requireVisibleCameraHost()
             val mode = params.opt("mode") as? String
             if (mode == null || (mode !in CameraPositionMapping.positions && CameraMode.fromWire(mode) == null))
                 throw BridgeFailure("INVALID_PARAMS", "无法解析摄像头模式")
-            val result = HikPreviewApp.open(activity, PreviewLaunchOrigin.MESSAGE, "H5/open/$mode")
+            val result = HikPreviewApp.open(activity, PreviewLaunchOrigin.MESSAGE, "H5/$id/open/$mode")
             reply(BridgeReply(accepted().put("state", cameraState()).apply {
                 when (result) {
                     HikPreviewApp.Result.IGNORED -> put("ignored", true).put("reason", "foreground_page_match")
@@ -86,7 +87,8 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
                 }
             }))
         }
-        session.register("camera.close") { _, reply ->
+        session.registerWithId("camera.close") { id, _, reply ->
+            HikLog.i("source=H5/$id operation=close reason=external_preview")
             reply(BridgeReply(accepted().put("state", cameraState()).put("ignored", true).put("reason", "external_preview")))
         }
         scope.launch {
@@ -162,8 +164,8 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
                 "}catch(e){return 'receive_error:'+String(e.name);}})();",
         ) { result ->
             if (type != "event" || result != "\"delivered\"") {
-                timber.log.Timber.i("H5 bridge send: type=%s id=%s ok=%s result=%s",
-                    type, id, message.opt("ok"), result)
+                timber.log.Timber.i("H5 bridge send: type=%s id=%s ok=%s errorCode=%s result=%s",
+                    type, id, message.opt("ok"), message.optJSONObject("error")?.optString("code"), result)
             }
         }
     }

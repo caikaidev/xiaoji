@@ -14,7 +14,7 @@ class BridgeSession(
 ) {
     private data class Incoming(val method: String, val params: String, val deadline: Long, var reply: JSONObject? = null)
     private data class Pending(val deadline: Long, val callback: (BridgeReply) -> Unit)
-    private val handlers = linkedMapOf<String, (JSONObject, (BridgeReply) -> Unit) -> Unit>()
+    private val handlers = linkedMapOf<String, (String, JSONObject, (BridgeReply) -> Unit) -> Unit>()
     private val incoming = linkedMapOf<String, Incoming>()
     private val pending = linkedMapOf<String, Pending>()
     var sessionId: String = UUID.randomUUID().toString()
@@ -25,6 +25,10 @@ class BridgeSession(
     private var nextOutgoing = 0L
 
     fun register(method: String, handler: (JSONObject, (BridgeReply) -> Unit) -> Unit) {
+        registerWithId(method) { _, params, reply -> handler(params, reply) }
+    }
+
+    internal fun registerWithId(method: String, handler: (String, JSONObject, (BridgeReply) -> Unit) -> Unit) {
         require(method != "bridge.ready" && method !in handlers)
         handlers[method] = handler
     }
@@ -108,7 +112,7 @@ class BridgeSession(
         }
         val handler = handlers[method]
         if (handler == null) { complete(BridgeReply(error = BridgeFailure("METHOD_NOT_FOUND", "未注册的方法"))); return }
-        try { handler(params, complete) }
+        try { handler(id, params, complete) }
         catch (e: BridgeFailure) { complete(BridgeReply(error = e)) }
         catch (_: Exception) { complete(BridgeReply(error = BridgeFailure("INTERNAL_ERROR", "原生调用失败"))) }
     }

@@ -43,6 +43,13 @@ WS 和 H5 的关闭指令均返回已忽略，保留当前前台应用。H5 返�
 
 测试页的「模拟收到 BSD 告警」走同一外部启动入口。未安装或没有可用入口时记录失败，不启动小集相机。查 `gear_received` 或 `bsd_received` 后同一事件的 `external_launch_requested`、`external_already_foreground`、`preview_ignored`、`external_launch_failed`；请求成功提交给系统后，实际前台组件可对照 `ForegroundApp` 日志。海康 App 内部的取流和画面由海康管理。
 
+## 现场日志怎么查
+
+- 首次启动查 `PlatformPermissions`。逐项授权和回读之后，`event=startup_gate` 汇总能否进入业务、阻塞项及其状态、此次跳过的未知厂商项。结果变化时才写新行。
+- 从 `gear_received` 或 `bsd_received` 找到 `CameraTrace id`，沿同一 ID 查处理结果。回正、重复档位分别记为 `neutral_keep_foreground`、`duplicate_gear`（每段只记一次原因）。BSD 连报或乱序会记录 `gapMs`。模拟 BSD 在入口标为 `origin=mock`，会绕过真实告警去重。
+- `external_open` 给出入口来源，可关联 WS 指令流水号或 H5 请求 ID。前台判断记录包名、完整 Activity、屏幕、规则数和采样来源；`external_already_foreground` 表示当前实现按目标包去重。`external_launch_failed` 表示提交启动时抛出异常。
+- `external_launch_requested` 表示系统已接收启动请求。按同一个 `cameraTrace`（语音返回小集按同一 WS 流水号）查 `AppLaunch event=host_after_launch`：约一秒后的 `observed` 区分目标包、其他包和无法准确判断，`topActivity` 给出当时的页面。连续切页时以采样时刻为准，首帧及实际通道需要在海康画面核对。
+
 ## 现场验收
 
 1. 在设置中点「打开海康预览」，确认系统前台包为 `com.hikauto.preview`。用 H5 和 WS 分别指定总览、后视和通道编号，验证均进入同一应用。

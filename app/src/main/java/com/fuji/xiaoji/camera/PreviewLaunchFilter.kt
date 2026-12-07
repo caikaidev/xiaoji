@@ -23,18 +23,22 @@ internal object PreviewLaunchFilter {
         val age = SystemClock.elapsedRealtime() - snapshot.sampledAtElapsedMs
         val exact = snapshot.hasExactTaskData && snapshot.error == null && snapshot.displayId == displayId &&
             age in 0..MAX_SNAPSHOT_AGE_MS
-        if (targetPackage != null && exact && snapshot.packageName == targetPackage) {
-            trace.log("external_already_foreground", "package=$targetPackage origin=$origin")
-            return PreviewIgnoreDecision.TARGET_FOREGROUND
+        val decision = if (targetPackage != null && exact && snapshot.packageName == targetPackage) {
+            PreviewIgnoreDecision.TARGET_FOREGROUND
+        } else {
+            PreviewIgnoreRules.decide(rules, origin, snapshot.packageName, snapshot.activityName, exact)
         }
-        val decision = PreviewIgnoreRules.decide(rules, origin,
-            snapshot.packageName, snapshot.activityName, exact)
-        if (decision != PreviewIgnoreDecision.ALLOW) {
-            trace.log(if (decision == PreviewIgnoreDecision.IGNORE) "preview_ignored" else "preview_foreground_unknown",
-                "requestStage=$stage origin=$origin package=${snapshot.packageName} activity=${snapshot.activityName} " +
-                    "display=${snapshot.displayId} requestedDisplay=$displayId ageMs=$age source=${snapshot.source} " +
-                    "error=${snapshot.error} action=${if (decision == PreviewIgnoreDecision.IGNORE) "drop" else "continue"}")
+        val logStage = when (decision) {
+            PreviewIgnoreDecision.TARGET_FOREGROUND -> "external_already_foreground"
+            PreviewIgnoreDecision.IGNORE -> "preview_ignored"
+            PreviewIgnoreDecision.UNKNOWN -> "preview_foreground_unknown"
+            PreviewIgnoreDecision.ALLOW -> "preview_allowed"
         }
+        val continuing = decision == PreviewIgnoreDecision.ALLOW || decision == PreviewIgnoreDecision.UNKNOWN
+        trace.log(logStage, "requestStage=$stage origin=$origin decision=$decision rules=${rules.size} " +
+            "package=${snapshot.packageName} activity=${snapshot.activityName} task=${snapshot.taskId} " +
+            "display=${snapshot.displayId} requestedDisplay=$displayId exact=$exact ageMs=$age " +
+            "source=${snapshot.source} error=${snapshot.error} action=${if (continuing) "continue" else "drop"}")
         return decision
     }
 

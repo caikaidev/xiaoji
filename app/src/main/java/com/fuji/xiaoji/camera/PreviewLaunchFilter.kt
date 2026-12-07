@@ -12,17 +12,22 @@ internal object PreviewLaunchFilter {
     private const val MAX_SNAPSHOT_AGE_MS = 1_000L
     @Volatile private var loadedRules: List<PreviewIgnoreRule>? = null
 
-    fun allow(context: Context, request: PreviewOpenRequest, trace: CameraTrace, stage: String): Boolean {
+    fun allow(context: Context, request: PreviewOpenRequest, trace: CameraTrace, stage: String,
+              targetPackage: String? = null): Boolean {
         if (request.ignored) return false
         if (!request.origin.checkForeground) return true
         val rules = rules(context)
-        if (rules.isEmpty()) return true
+        if (rules.isEmpty() && targetPackage == null) return true
         val displayId = (context as? Activity)?.window?.peekDecorView()?.display?.displayId
             ?: Display.DEFAULT_DISPLAY
         val snapshot = ForegroundAppMonitor.current(context, displayId)
         val age = SystemClock.elapsedRealtime() - snapshot.sampledAtElapsedMs
         val exact = snapshot.hasExactTaskData && snapshot.error == null && snapshot.displayId == displayId &&
             age in 0..MAX_SNAPSHOT_AGE_MS
+        if (targetPackage != null && exact && snapshot.packageName == targetPackage) {
+            trace.log("external_already_foreground", "package=$targetPackage origin=${request.origin}")
+            return false
+        }
         val decision = PreviewIgnoreRules.decide(rules, request.origin,
             snapshot.packageName, snapshot.activityName, exact)
         if (decision != PreviewIgnoreDecision.ALLOW) {

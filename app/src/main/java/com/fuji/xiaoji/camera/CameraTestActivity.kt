@@ -63,7 +63,7 @@ class CameraTestActivity : PermissionGuardActivity() {
         ViewCompat.requestApplyInsets(scroll)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         val diagnostic = button(page, "业务预览诊断") { choosePreviewDiagnostic() }
-        val framing = button(page, "转向和倒车取景") { configureGearFraming() }
+        val framing = button(page, "倒车取景") { configureGearFraming() }
         val simulateAlarm = button(page, "模拟收到 BSD 告警") {
             if (probe.busy) {
                 Toast.makeText(this, "请等待当前测试完成", Toast.LENGTH_SHORT).show()
@@ -142,20 +142,12 @@ class CameraTestActivity : PermissionGuardActivity() {
                 mode = if (index == 0) CameraPreviewDiagnosticTrial.Mode.FIXED else CameraPreviewDiagnosticTrial.Mode.LIVE
             }
             .setPositiveButton("立即打开业务预览") { _, _ -> startPreviewDiagnostic(mode, waitForSignal = false) }
-            .setNeutralButton("等待真实转向/报警") { _, _ -> chooseDiagnosticSignal(mode) }
+            .setNeutralButton("等待真实倒车") { _, _ -> startPreviewDiagnostic(mode, waitForSignal = true) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    private fun chooseDiagnosticSignal(mode: CameraPreviewDiagnosticTrial.Mode) {
-        val options = listOf(null to "任一真实信号") + CameraPositionMapping.gearLabels.toList() + ("bsd" to "BSD 告警")
-        MaterialAlertDialogBuilder(this).setTitle("要采集哪种真实信号？")
-            .setItems(options.map { it.second }.toTypedArray()) { _, index ->
-                startPreviewDiagnostic(mode, waitForSignal = true, target = options[index].first)
-            }.show()
-    }
-
-    private fun startPreviewDiagnostic(mode: CameraPreviewDiagnosticTrial.Mode, waitForSignal: Boolean, target: String? = null) {
+    private fun startPreviewDiagnostic(mode: CameraPreviewDiagnosticTrial.Mode, waitForSignal: Boolean) {
         if (probe.busy || CameraPreviewController.state.value.phase !in setOf("closed", "error")) {
             Toast.makeText(this, "请先关闭当前业务预览后再开始诊断", Toast.LENGTH_SHORT).show()
             return
@@ -163,10 +155,9 @@ class CameraTestActivity : PermissionGuardActivity() {
         survey.pause()
         stopDirect()
         if (waitForSignal) {
-            CameraPreviewDiagnosticTrial.arm(mode, target = target)
-            HikLog.i("CameraEvidence trial=armed mode=$mode target=${target ?: "any"} timeoutMs=120000")
-            val name = CameraPositionMapping.gearLabels[target] ?: if (target == "bsd") "BSD 告警" else "转向、倒车或报警"
-            Toast.makeText(this, "请在 2 分钟内触发$name", Toast.LENGTH_LONG).show()
+            CameraPreviewDiagnosticTrial.arm(mode, target = "behind")
+            HikLog.i("CameraEvidence trial=armed mode=$mode target=behind timeoutMs=120000")
+            Toast.makeText(this, "请在 2 分钟内触发倒车", Toast.LENGTH_LONG).show()
             finish()
         } else {
             try {

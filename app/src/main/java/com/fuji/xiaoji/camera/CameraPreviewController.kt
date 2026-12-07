@@ -50,6 +50,10 @@ object CameraPreviewController {
     var commandSource = "本机预览"
         private set
 
+    private var currentOrigin = PreviewLaunchOrigin.MANUAL
+    internal val reversePreviewActive: Boolean
+        get() = currentOrigin == PreviewLaunchOrigin.REVERSE && (session.state.phase == "open" || session.state.phase == "opening")
+
     var fullscreen = false
         private set
 
@@ -292,6 +296,7 @@ object CameraPreviewController {
         val token = session.token
         autoCapture.requested(token, sampleSignal, mode, session.state.renderMode, trace.id, trace.startedAt)
         claimPreview(bsdSignal, trace)
+        currentOrigin = request.origin
         commandSource = source
         if (!reuse || diagnosticSignal != null) CameraPreviewDiagnosticTrial.finishIfOtherSignal(token, diagnosticSignal)
         val bound = when {

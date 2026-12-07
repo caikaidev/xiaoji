@@ -6,7 +6,7 @@ import com.fuji.xiaoji.BuildConfig
 /** 车上人工确认的方位优先。恢复默认后使用该构建配置的象限。 */
 internal object CameraPositionMapping {
     val positions = mapOf("front" to "前方", "left" to "左侧", "right" to "右侧", "behind" to "车后")
-    val gearLabels = mapOf("left" to "左转", "right" to "右转", "behind" to "倒车")
+    val gearLabels = mapOf("behind" to "倒车")
 
     fun read(context: Context, position: String): String {
         val fallback = when (position) {

@@ -6,13 +6,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.widget.Toast
+import com.fuji.xiaoji.websocket.ExternalAppLauncher
 import com.hikauto.sdk.record.bean.BSDAlarmResponse
 import com.hikauto.sdk.record.constant.RecordErrorCode
 import com.hikauto.sdk.record.manager.HikRecordEngineeringTruckManager
 import com.hikauto.sdk.record.manager.HikRecordNotificationManager
 import com.hikauto.sdk.record.observer.HikRecordEngineeringTruckObserver
 import com.hikauto.sdk.record.observer.HikRecordNotificationObserver
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +29,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     private var active = true
     private var revision = 0L
     private var pendingOpen: Job? = null
-    private var pendingRequest: PreviewOpenRequest? = null
+    private val signals = HikPreviewSignals()
 
     private val listener = object : HikRecordNotificationObserver() {
         override fun onGearChange(gear: String?) {
@@ -133,39 +133,19 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     }
 
     private fun applyGear(signal: GearSignal, trace: CameraTrace, liveCallback: Boolean) {
-        val position = signal.position
-        val controller = CameraPreviewController
-        val request = PreviewOpenRequest(if (signal == GearSignal.REVERSE) PreviewLaunchOrigin.REVERSE else PreviewLaunchOrigin.TURN)
-        // 回正仍走原清理路径；被忽略的是打开行为，不影响原始档位修订号。
-        if (position != null && !PreviewLaunchFilter.allow(app, request, trace, "gear_received")) {
-            cancelPendingOpen()
-            // 最新物理方向已经改变，旧的暂存倒车也不能在本轮报警后重放。
-            controller.discardAutomaticRecovery(trace, gearChanged = true)
+        val newTurn = signals.onGear(signal)
+        if (signal != GearSignal.REVERSE) {
+            pendingOpen?.cancel()
+            val controller = CameraPreviewController
+            if (controller.reversePreviewActive) controller.close(trace)
+            if (newTurn) openExternalPreview(app, PreviewLaunchOrigin.TURN, "海康档位 ${signal.position}", trace)
             return
         }
-        val resumeGear: (() -> Unit)? = position?.let { { if (active) openPreview(it, trace, liveCallback, request) } }
-        if (controller.deferGearDuringBsd(trace, position, request, resumeGear)) {
-            cancelPendingOpen()
-            return
-        }
-        if (position == null) {
-            cancelPendingOpen()
-            val state = controller.state.value
-            if (state.phase == "opening" || state.phase == "open") controller.close(trace)
-            else trace.log("ignored", "reason=no_open_preview phase=${state.phase}")
-            return
-        }
-        openPreview(position, trace, liveCallback, request)
-    }
 
-    private fun openPreview(target: String, trace: CameraTrace, liveCallback: Boolean, request: PreviewOpenRequest) {
-        val source = "海康档位 $target"
-        cancelPendingOpen()
+        val target = requireNotNull(signal.position)
         val controller = CameraPreviewController
-        if (!PreviewLaunchFilter.allow(app, request, trace, "gear_open")) {
-            controller.discardAutomaticRecovery(trace)
-            return
-        }
+        val source = "海康档位 $target"
+        pendingOpen?.cancel()
         val mode = CameraPositionMapping.resolve(app, target)
         val wholeInput = CameraPositionMapping.usesWholeGearFrame(app, target)
         trace.log("mapping", "target=$target mode=${mode?.name} column=${mode?.column} row=${mode?.row} wholeInput=$wholeInput")
@@ -176,7 +156,6 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
             return
         }
-        pendingRequest = request
         pendingOpen = scope.launch {
             // 快速回正再转向时等旧页退出，后续档位或报警可替换正在等待的请求。
             if (controller.state.value.phase == "closing") {
@@ -185,18 +164,9 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             }
             runCatching {
                 controller.open(app, mode, source, fullscreen = true, trace = trace, wholeInput = wholeInput,
-                    diagnosticSignal = if (liveCallback) target else null, request = request)
+                    diagnosticSignal = if (liveCallback) target else null, request = PreviewOpenRequest(PreviewLaunchOrigin.REVERSE))
             }.onFailure { HikLog.e("CameraTrace id=${trace.id} stage=open_failed $source", it) }
-        }.also { job ->
-            job.invokeOnCompletion { if (it is CancellationException) trace.log("cancelled", "target=$target") }
         }
-    }
-
-    private fun cancelPendingOpen(onlyFiltered: Boolean = false) {
-        if (onlyFiltered && pendingRequest?.canCancel(onlyFiltered = true) != true) return
-        pendingOpen?.cancel()
-        pendingOpen = null
-        pendingRequest = null
     }
 
     fun stop() {
@@ -237,16 +207,31 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                     return@post
                 }
                 val source = "${if (simulated) "模拟 " else ""}BSD 报警 chanNo=$channel detailType=$detail"
-                CameraPreviewController.showBsdOverview(app, trace, receivedAt, source, simulated) { onlyFiltered ->
-                    if (monitor?.active == true) {
-                        // 告警接管时作废旧查询；忽略告警仅取消待开左右转，保留倒车。
-                        // 保留小集普通预览的分支不回调这里。
-                        if (!onlyFiltered) monitor.revision++
-                        monitor.cancelPendingOpen(onlyFiltered)
-                    }
+                if (!simulated && monitor != null && !monitor.signals.onAlarm(receivedAt)) {
+                    trace.log("ignored", "reason=continuous_bsd")
+                    return@post
+                }
+                if (openExternalPreview(app, PreviewLaunchOrigin.BSD, source, trace) && monitor != null) {
+                    // 已交给外部页面，旧查询或等待旧页释放的倒车请求不能再抢回前台。
+                    monitor.revision++
+                    monitor.pendingOpen?.cancel()
                 }
             }
         }
+
+        private fun openExternalPreview(app: Application, origin: PreviewLaunchOrigin, source: String, trace: CameraTrace): Boolean {
+            if (!PreviewLaunchFilter.allow(app, PreviewOpenRequest(origin), trace, "external_open", PREVIEW_PACKAGE)) return false
+            return try {
+                ExternalAppLauncher.open(app, PREVIEW_PACKAGE, source)
+                trace.log("external_launch_requested", "package=$PREVIEW_PACKAGE origin=$origin")
+                true
+            } catch (e: RuntimeException) {
+                HikLog.w("CameraTrace id=${trace.id} stage=external_launch_failed package=$PREVIEW_PACKAGE origin=$origin", e)
+                false
+            }
+        }
+
+        private const val PREVIEW_PACKAGE = "com.hikauto.preview"
 
         fun start(app: Application): HikVehicleMonitor? {
             val trace = CameraTrace()

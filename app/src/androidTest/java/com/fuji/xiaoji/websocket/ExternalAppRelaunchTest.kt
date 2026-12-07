@@ -35,6 +35,21 @@ class ExternalAppRelaunchTest {
         }
     }
 
+    @Test fun openingOwnPackageFromExternalAppBringsXiaojiBack() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext
+        val targetPackage = instrumentation.context.packageName
+        val ui = instrumentation.uiAutomation
+        instrumentation.runOnMainSync { ExternalAppLauncher.open(app, app.packageName, "测试准备") }
+        waitForWindow(ui, app.packageName)
+        repeat(2) {
+            instrumentation.runOnMainSync { ExternalAppLauncher.open(app, targetPackage, "外部预览") }
+            waitForWindow(ui, targetPackage)
+            instrumentation.runOnMainSync { ExternalAppLauncher.open(app, app.packageName, "语音返回") }
+            waitForWindow(ui, app.packageName)
+        }
+    }
+
     private fun waitForWindow(ui: UiAutomation, packageName: String, readPageId: Boolean = false): String {
         val deadline = SystemClock.uptimeMillis() + 8_000L
         do {

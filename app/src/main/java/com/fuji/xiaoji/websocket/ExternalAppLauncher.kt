@@ -11,9 +11,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.MainThread
+import com.fuji.xiaoji.MainActivity
 import timber.log.Timber
 
-/** WS 从当前小集页面打开外部应用。所有访问都在主线程。 */
+/** 按包名拉起外部应用或返回小集主任务。所有访问都在主线程。 */
 internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
     private const val TAG = "AppLaunch"
     private val resumed = linkedMapOf<Activity, Long>()
@@ -29,8 +30,13 @@ internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
         val caller = host ?: context.applicationContext
         val resumeId = host?.let { resumed[it] }
         try {
-            val intent = launchIntent(caller.packageManager, packageName)
-                ?: throw ActivityNotFoundException("应用没有启动入口")
+            val intent = if (packageName == caller.packageName) {
+                // 语音浮层有独立任务，明确以小集的桌面入口唤回主任务。
+                Intent.makeMainActivity(ComponentName(caller, MainActivity::class.java))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } else {
+                launchIntent(caller.packageManager, packageName) ?: throw ActivityNotFoundException("应用没有启动入口")
+            }
             Timber.tag(TAG).i(
                 "event=start source=%s package=%s component=%s categories=%s flags=0x%s caller=%s task=%s focused=%s",
                 source, packageName, intent.component?.flattenToShortString(), intent.categories,

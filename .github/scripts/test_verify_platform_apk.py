@@ -57,6 +57,26 @@ class PlatformApkSigningTest(unittest.TestCase):
         self.assertEqual(command[1:4], ["verify", "--verbose", "--print-certs"])
         self.assertTrue(run.call_args.kwargs["check"])
 
+    def test_build_tools_37_v3_signer(self):
+        line = f"V3.0 Signer: certificate SHA-256 digest: {self.expected.lower()}"
+        stamp = "Source Stamp Signer certificate SHA-256 digest: " + "ab" * 32
+        for output, passes in (
+            (line, True),
+            (line + "\n" + stamp, True),
+            (line.replace(self.expected.lower(), "ab" * 32), False),
+            (line + "\n" + line, False),
+            (line + "\n" + line.replace("V3.0 Signer:", "Unknown Signer:"), False),
+            (stamp, False),
+        ):
+            with self.subTest(output=output), patch.object(
+                signing.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output, "")
+            ):
+                if passes:
+                    self.assertEqual(self.verify(), self.expected)
+                else:
+                    with self.assertRaises(ValueError):
+                        self.verify()
+
     def test_legacy_or_debug_certificate_is_rejected(self):
         with patch.object(signing.subprocess, "run", return_value=self.completed("AB" * 32)):
             with self.assertRaises(ValueError):

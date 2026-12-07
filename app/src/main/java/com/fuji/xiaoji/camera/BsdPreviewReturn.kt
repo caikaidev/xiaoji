@@ -21,9 +21,10 @@ internal class BsdPreviewReturn(
             if (top.error == "keyguard_locked" || top.error == "screen_not_interactive") cancelled = true
             return false
         }
-        if (top.packageName == previewPackage && top.taskId != null && top.taskId >= 0) {
-            if (previewTask != null && previewTask != top.taskId) cancelled = true
-            previewTask = top.taskId
+        val taskId = top.taskId
+        if (top.packageName == previewPackage && taskId != null && taskId >= 0) {
+            if (previewTask != null && previewTask != taskId) cancelled = true
+            previewTask = taskId
             return !cancelled
         }
         if (previewTask != null || top.packageName != originalPackage || top.taskId != originalTask) {

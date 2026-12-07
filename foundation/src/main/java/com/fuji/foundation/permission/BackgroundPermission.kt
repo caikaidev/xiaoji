@@ -171,6 +171,11 @@ object BackgroundPermissions {
         }
         // 厂商查询失败不能用悬浮窗权限冒充后台弹出界面授权。
         if (Rom.current == Rom.XIAOMI || Rom.current == Rom.VIVO) return PermissionState.UNKNOWN
+        // 车机平台签名可以直接获得后台启动权限，不依赖预装位置或系统共享 UID。
+        // 该证明不覆盖上面的厂商私有开关，也不意味着厂商自启动已经允许。
+        if (PlatformPermissions.granted(context, PlatformPermissions.START_BACKGROUND_ACTIVITY)) {
+            return PermissionState.GRANTED
+        }
         // 原生 Android 10+：持有悬浮窗权限即可豁免后台启动 Activity 限制
         return if (Settings.canDrawOverlays(context)) PermissionState.GRANTED else PermissionState.DENIED
     }

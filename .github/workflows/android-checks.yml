@@ -1,0 +1,48 @@
+name: Validate Android Changes
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Compile Prod and Run Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Test H5 Bridge
+        run: node --test scripts/tests/bridge.test.cjs
+
+      - name: Test APK Signing Gate
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Grant Execute Permission for gradlew
+        run: chmod +x gradlew
+
+      # UnitTest 编译真实 Prod 源码及资源，不执行 APK/AAB 打包，不需要签名密钥。
+      - name: Compile and Test Android
+        run: >-
+          ./gradlew :foundation:testDebugUnitTest :app:testProdUnitTest
+          --no-daemon --stacktrace --console=plain

@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.security.KeyStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Properties
@@ -152,7 +153,7 @@ android {
             initWith(getByName("release"))
             matchingFallbacks += "release"
             ndk { abiFilters.add("arm64-v8a") }
-            // 交付包使用正式签名，以便覆盖安装。
+            // 交付包使用车机平台签名，首次迁移由现场卸载旧包后安装。
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("boolean", "PRODUCTION", "true")
             buildConfigField("String", "HOME_URL", "\"$productionHomeUrl\"")
@@ -178,6 +179,38 @@ android {
             val suffix = if (variant.buildType.name == "release") "" else "-${variant.buildType.name}"
             output.outputFileName = "xiaoji-v${variant.versionName}-$buildTimestamp$suffix.apk"
         }
+    }
+}
+
+// 车机签名是实际系统能力的前提；Prod 构建必须确认使用本次交付证书。
+// 这里只记录公开证书指纹，私钥和口令仍由环境变量注入。
+val verifyProdPlatformSigning = tasks.register("verifyProdPlatformSigning") {
+    val fingerprintFile = rootProject.file("config/platform-signing.sha256")
+    inputs.file(fingerprintFile)
+    doLast {
+        val signing = android.signingConfigs.getByName("release")
+        val keystoreFile = signing.storeFile
+        check(keystoreFile?.isFile == true) { "Prod 构建缺少车机平台签名文件，请配置 SIGNING_KEYSTORE_PATH" }
+        val password = checkNotNull(signing.storePassword) { "缺少 SIGNING_KEYSTORE_PASSWORD" }.toCharArray()
+        try {
+            val store = KeyStore.getInstance(signing.storeType ?: "JKS")
+            keystoreFile!!.inputStream().use { store.load(it, password) }
+            val alias = checkNotNull(signing.keyAlias) { "缺少 SIGNING_KEY_ALIAS" }
+            check(store.isKeyEntry(alias)) { "平台签名别名不是私钥条目" }
+            val certificate = checkNotNull(store.getCertificate(alias)) { "平台签名证书不存在" }
+            val actual = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+                .joinToString("") { "%02X".format(it.toInt() and 0xff) }
+            val expected = fingerprintFile.readText().trim().replace(":", "").uppercase(Locale.ROOT)
+            check(actual == expected) { "Prod 签名证书与车机平台证书不一致，请检查 CI 平台签名配置" }
+            logger.lifecycle("Prod 平台签名证书 SHA-256: $actual")
+        } finally {
+            password.fill('\u0000')
+        }
+    }
+}
+tasks.configureEach {
+    if (name in setOf("validateSigningProd", "packageProd", "signProdBundle", "assembleProd", "bundleProd")) {
+        dependsOn(verifyProdPlatformSigning)
     }
 }
 

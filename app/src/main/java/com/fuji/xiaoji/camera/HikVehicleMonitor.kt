@@ -29,6 +29,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     private var active = true
     private var revision = 0L
     private var pendingOpen: Job? = null
+    private var pendingRequest: PreviewOpenRequest? = null
 
     private val listener = object : HikRecordNotificationObserver() {
         override fun onGearChange(gear: String?) {
@@ -134,25 +135,37 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     private fun applyGear(signal: GearSignal, trace: CameraTrace, liveCallback: Boolean) {
         val position = signal.position
         val controller = CameraPreviewController
-        val resumeGear: (() -> Unit)? = position?.let { { if (active) openPreview(it, trace, liveCallback) } }
-        if (controller.deferGearDuringBsd(trace, position, resumeGear)) {
-            pendingOpen?.cancel()
+        val request = PreviewOpenRequest(if (signal == GearSignal.REVERSE) PreviewLaunchOrigin.REVERSE else PreviewLaunchOrigin.TURN)
+        // 回正仍走原清理路径；被忽略的是打开行为，不影响原始档位修订号。
+        if (position != null && !PreviewLaunchFilter.allow(app, request, trace, "gear_received")) {
+            cancelPendingOpen()
+            // 最新物理方向已经改变，旧的暂存倒车也不能在本轮报警后重放。
+            controller.discardAutomaticRecovery(trace, gearChanged = true)
+            return
+        }
+        val resumeGear: (() -> Unit)? = position?.let { { if (active) openPreview(it, trace, liveCallback, request) } }
+        if (controller.deferGearDuringBsd(trace, position, request, resumeGear)) {
+            cancelPendingOpen()
             return
         }
         if (position == null) {
-            pendingOpen?.cancel()
+            cancelPendingOpen()
             val state = controller.state.value
             if (state.phase == "opening" || state.phase == "open") controller.close(trace)
             else trace.log("ignored", "reason=no_open_preview phase=${state.phase}")
             return
         }
-        openPreview(position, trace, liveCallback)
+        openPreview(position, trace, liveCallback, request)
     }
 
-    private fun openPreview(target: String, trace: CameraTrace, liveCallback: Boolean) {
+    private fun openPreview(target: String, trace: CameraTrace, liveCallback: Boolean, request: PreviewOpenRequest) {
         val source = "海康档位 $target"
-        pendingOpen?.cancel()
+        cancelPendingOpen()
         val controller = CameraPreviewController
+        if (!PreviewLaunchFilter.allow(app, request, trace, "gear_open")) {
+            controller.discardAutomaticRecovery(trace)
+            return
+        }
         val mode = CameraPositionMapping.resolve(app, target)
         val wholeInput = CameraPositionMapping.usesWholeGearFrame(app, target)
         trace.log("mapping", "target=$target mode=${mode?.name} column=${mode?.column} row=${mode?.row} wholeInput=$wholeInput")
@@ -163,6 +176,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
             return
         }
+        pendingRequest = request
         pendingOpen = scope.launch {
             // 快速回正再转向时等旧页退出，后续档位或报警可替换正在等待的请求。
             if (controller.state.value.phase == "closing") {
@@ -171,11 +185,18 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             }
             runCatching {
                 controller.open(app, mode, source, fullscreen = true, trace = trace, wholeInput = wholeInput,
-                    diagnosticSignal = if (liveCallback) target else null)
+                    diagnosticSignal = if (liveCallback) target else null, request = request)
             }.onFailure { HikLog.e("CameraTrace id=${trace.id} stage=open_failed $source", it) }
         }.also { job ->
             job.invokeOnCompletion { if (it is CancellationException) trace.log("cancelled", "target=$target") }
         }
+    }
+
+    private fun cancelPendingOpen(onlyFiltered: Boolean = false) {
+        if (onlyFiltered && pendingRequest?.canCancel(onlyFiltered = true) != true) return
+        pendingOpen?.cancel()
+        pendingOpen = null
+        pendingRequest = null
     }
 
     fun stop() {
@@ -216,11 +237,12 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                     return@post
                 }
                 val source = "${if (simulated) "模拟 " else ""}BSD 报警 chanNo=$channel detailType=$detail"
-                CameraPreviewController.showBsdOverview(app, trace, receivedAt, source, simulated) {
+                CameraPreviewController.showBsdOverview(app, trace, receivedAt, source, simulated) { onlyFiltered ->
                     if (monitor?.active == true) {
-                        // 仅当告警接管画面时，作废旧档位查询和等待开页的转向请求。
-                        monitor.revision++
-                        monitor.pendingOpen?.cancel()
+                        // 告警接管时作废旧查询；忽略告警仅取消待开左右转，保留倒车。
+                        // 保留小集普通预览的分支不回调这里。
+                        if (!onlyFiltered) monitor.revision++
+                        monitor.cancelPendingOpen(onlyFiltered)
                     }
                 }
             }

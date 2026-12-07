@@ -14,14 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
-/** 续期和超时只接手仍在启动或显示的同一个报警页。 */
-internal fun CameraPreviewSession.currentBsdPage(page: Long?, finishing: Boolean): Long? =
-    page?.takeIf { it == token && !finishing && (state.phase == "opening" || state.phase == "open") }
-
-/** 当前报警可直接置前的页面必须已经 attach，过期或正在退出的页号交给关闭流程。 */
-internal fun CameraPreviewSession.hasOpenBsdPage(page: Long?, ownerAvailable: Boolean): Boolean =
-    ownerAvailable && page == token && state.phase == "open"
-
 /** H5/原生入口共用的设备执行器；未来 WS 适配器也调用这里，不另起一套摄像头生命周期。 */
 object CameraPreviewController {
     private const val LAUNCH_TIMEOUT_MS = 5_000L
@@ -35,13 +27,13 @@ object CameraPreviewController {
     )
     private class BsdSignal(
         val context: Context, val trace: CameraTrace, val receivedAt: Long, val source: String,
-        val simulated: Boolean, var page: Long?,
+        val simulated: Boolean, var page: Long?, val request: PreviewOpenRequest,
     ) {
         // 只限制同一条回调的自动恢复；下一条回调可继续复用页面。
         var triedRestore = false
     }
     private enum class WindowCheck { ALARM, HOME_CHANGE, STOPPED, RETRY }
-    private var deferredGear: (() -> Unit)? = null
+    private val deferredGear = DeferredPreviewOpen()
     private val retryBsdWindow = Runnable { lastBsd?.let { checkBsdWindow(it, WindowCheck.RETRY) } }
     private var lastBsd: BsdSignal? = null
         set(value) {
@@ -65,9 +57,10 @@ object CameraPreviewController {
         open(context, mode, source, fullscreen, CameraTrace())
     }
 
-    internal fun openFromMessage(context: Context, mode: CameraMode, source: String, signal: String) {
-        open(context, mode, source, false, CameraTrace(), sampleSignal = signal)
-    }
+    /** false 表示命中前台页面规则并已丢弃；调用方不再等待首帧或当作打开失败。 */
+    internal fun openFromMessage(context: Context, mode: CameraMode, source: String, signal: String): Boolean =
+        open(context, mode, source, false, CameraTrace(), sampleSignal = signal,
+            request = PreviewOpenRequest(PreviewLaunchOrigin.MESSAGE))
 
     /** 在测试页显式选择后，才将测试模式绑定到本次新建的业务页面。 */
     internal fun openDiagnosticPreview(context: Context, mode: CameraPreviewDiagnosticTrial.Mode) {
@@ -78,16 +71,23 @@ object CameraPreviewController {
 
     internal fun showBsdOverview(
         context: Context, trace: CameraTrace, receivedAt: Long, source: String, simulated: Boolean,
-        onRouteAlarm: () -> Unit,
+        cancelPendingGear: (onlyFiltered: Boolean) -> Unit,
     ) {
         checkMain()
+        val request = PreviewOpenRequest(PreviewLaunchOrigin.BSD)
+        if (!PreviewLaunchFilter.allow(context, request, trace, "bsd_received")) {
+            // 丢弃旧的待开转向和报警恢复，不能在离开匹配页面后再补开。
+            cancelPendingGear(true)
+            lastBsd?.let(::suppressBsdRecovery)
+            return
+        }
         val previous = lastBsd
         val owner = activity.get()
         if (session.keepPreviewDuringBsd(previous?.page, owner != null && !owner.isFinishing && !owner.isDestroyed)) {
             trace.log("bsd_keep_preview", "page=${session.token} mode=${session.state.mode} phase=${session.state.phase} source=$commandSource")
             return
         }
-        onRouteAlarm()
+        cancelPendingGear(false)
         if (session.state.phase == "open" && (owner == null || owner.isDestroyed)) {
             trace.log("bsd_owner_gone", "page=${session.token}")
             session.detach(session.token)
@@ -96,7 +96,7 @@ object CameraPreviewController {
         }
         val finishing = owner?.isFinishing == true
         val page = session.currentBsdPage(previous?.page, finishing)
-        val signal = BsdSignal(context.applicationContext, trace, receivedAt, source, simulated, page)
+        val signal = BsdSignal(context.applicationContext, trace, receivedAt, source, simulated, page, request)
         lastBsd = signal
         val gapMs = previous?.let { receivedAt - it.receivedAt }
         // 久未上报后是新的一轮，即使旧页面一直等不到画面，也要给这次请求完整的开页机会。
@@ -112,22 +112,49 @@ object CameraPreviewController {
     }
 
     private fun openBsdPage(signal: BsdSignal) {
+        if (lastBsd !== signal) return
+        if (!PreviewLaunchFilter.allow(signal.context, signal.request, signal.trace, "bsd_open")) {
+            suppressBsdRecovery(signal)
+            return
+        }
         if (session.state.phase == "closing") {
             signal.trace.log("wait_close", "target=overview page=${session.token}")
             return // detach 释放旧页面后再开，只重放最新一次报警。
         }
         runCatching {
-            open(signal.context, CameraMode.OVERVIEW, signal.source, true, signal.trace, bsdSignal = true,
-                diagnosticSignal = if (signal.simulated) null else "bsd")
-            checkBsdWindow(signal, WindowCheck.ALARM)
+            if (open(signal.context, CameraMode.OVERVIEW, signal.source, true, signal.trace, bsdSignal = true,
+                    diagnosticSignal = if (signal.simulated) null else "bsd", request = signal.request)) {
+                checkBsdWindow(signal, WindowCheck.ALARM)
+            } else suppressBsdRecovery(signal)
         }.onFailure { HikLog.e("CameraTrace id=${signal.trace.id} stage=open_failed ${signal.source}", it) }
     }
 
-    internal fun deferGearDuringBsd(trace: CameraTrace, position: String?, afterAlarm: (() -> Unit)?): Boolean {
-        if (lastBsd == null) return false
-        deferredGear = afterAlarm
+    internal fun deferGearDuringBsd(
+        trace: CameraTrace, position: String?, request: PreviewOpenRequest, afterAlarm: (() -> Unit)?,
+    ): Boolean {
+        // 已被忽略的告警只等待清理旧页，不能继续阻塞新收到的合法方向。
+        if (!deferredGear.defer(lastBsd?.request, request, afterAlarm)) return false
         trace.log("bsd_gear_deferred", "position=${position ?: "neutral"}")
         return true
+    }
+
+    private fun discardDeferredGear(trace: CameraTrace, onlyFiltered: Boolean = true) {
+        if (deferredGear.discard(onlyFiltered)) {
+            trace.log("bsd_gear_discarded", "reason=foreground_page_match onlyFiltered=$onlyFiltered")
+        }
+    }
+
+    internal fun discardAutomaticRecovery(trace: CameraTrace, gearChanged: Boolean = false) {
+        discardDeferredGear(trace, onlyFiltered = !gearChanged)
+        lastBsd?.let(::suppressBsdRecovery)
+    }
+
+    /** 保留已存在的截止时间供旧页清理，不续期、不再置前；仅丢弃受规则影响的暂存方向。 */
+    private fun suppressBsdRecovery(signal: BsdSignal) {
+        if (lastBsd !== signal) return
+        signal.request.discard()
+        main.removeCallbacks(retryBsdWindow)
+        discardDeferredGear(signal.trace)
     }
 
     private fun Activity.bsdWindow(): BsdWindow? {
@@ -171,6 +198,12 @@ object CameraPreviewController {
     }
 
     private fun checkBsdWindow(signal: BsdSignal, trigger: WindowCheck) {
+        if (lastBsd !== signal) return
+        if (!PreviewLaunchFilter.allow(activity.get() ?: signal.context, signal.request, signal.trace,
+                "bsd_window_${trigger.name.lowercase()}")) {
+            suppressBsdRecovery(signal)
+            return
+        }
         val windows = bsdWindows(signal)
         val opening = signal.page == session.token && session.state.phase == "opening" && activity.get() == null
         val owner = activity.get()
@@ -183,7 +216,7 @@ object CameraPreviewController {
             "home=${windows.home} preview=${windows.preview} frameAgeMs=${windows.frameAgeMs} " +
             "alarmBringToFront=$requestExisting requestFront=${requestExisting || restore && allowed}")
         if (requestExisting) {
-            bringToFront(signal.context, signal.trace)
+            bringToFront(signal.context, signal.trace, signal.request)
             return
         }
         // 启动中的旧请求允许完成交接；只有仍属于本次报警才在冷却结束后复核一次。
@@ -193,7 +226,7 @@ object CameraPreviewController {
         }
         if (!restore || !allowed) return
         signal.triedRestore = true
-        runCatching { bringToFront(signal.context, signal.trace) }
+        runCatching { bringToFront(signal.context, signal.trace, signal.request) }
             .onFailure { signal.trace.log("foreground_failed", "page=${signal.page} error=${it.javaClass.simpleName}") }
     }
 
@@ -201,14 +234,14 @@ object CameraPreviewController {
         val signal = lastBsd ?: return
         val phase = displayPhase(signal)
         val startedAt = SystemClock.elapsedRealtime()
-        if (bsdCountdown.update(phase, newSignal) { expired -> onBsdTimeout(expired, startedAt) }) {
+        if (bsdCountdown.update(phase, newSignal, allowUpdate = !signal.request.ignored) { expired -> onBsdTimeout(expired, startedAt) }) {
             signal.trace.log("bsd_display_timer", "page=${signal.page} phase=$phase timeoutMs=${phase.durationMs}")
         }
     }
 
     private fun onBsdTimeout(phase: Phase, startedAt: Long) {
         val signal = lastBsd ?: return
-        if (displayPhase(signal) != phase) {
+        if (!signal.request.ignored && displayPhase(signal) != phase) {
             syncBsdTimer()
             return
         }
@@ -217,10 +250,9 @@ object CameraPreviewController {
         val now = SystemClock.elapsedRealtime()
         signal.trace.log(if (phase == Phase.SHOWING_PICTURE) "bsd_timeout" else "bsd_display_unavailable",
             "page=${signal.page} visible=${session.state.visible} focus=${owner?.hasWindowFocus()} " +
-            "ready=${session.state.frameReady} error=${session.state.error} phaseMs=${now - startedAt} silenceMs=${now - signal.receivedAt} close=$owned")
-        val resumeGear = deferredGear
+            "ready=${session.state.frameReady} error=${session.state.error} phaseMs=${now - startedAt} silenceMs=${now - signal.receivedAt} close=$owned ignored=${signal.request.ignored}")
+        val resumeGear = deferredGear.take()
         lastBsd = null
-        deferredGear = null
         if (owned) close(signal.trace)
         resumeGear?.invoke()
     }
@@ -228,7 +260,7 @@ object CameraPreviewController {
     private fun cancelBsdSignal(reason: String) {
         val signal = lastBsd ?: return
         lastBsd = null
-        deferredGear = null
+        deferredGear.discard(onlyFiltered = false)
         bsdCountdown.cancel()
         signal.trace.log("bsd_timer_cancelled", "reason=$reason page=${signal.page}")
     }
@@ -244,9 +276,15 @@ object CameraPreviewController {
         diagnosticSignal: String? = null,
         immediateTrial: CameraPreviewDiagnosticTrial.Mode? = null,
         sampleSignal: String? = diagnosticSignal,
-    ) {
+        request: PreviewOpenRequest = PreviewOpenRequest(PreviewLaunchOrigin.MANUAL),
+    ): Boolean {
         checkMain()
         val owner = activity.get()
+        // 位于状态修改之前；档位等待旧页面退出后也从这里复核。
+        if (!PreviewLaunchFilter.allow(owner ?: context, request, trace, "open")) {
+            discardAutomaticRecovery(trace)
+            return false
+        }
         val before = session.state
         // 按最终画面去重，档位、报警类型和来源字符串都不参与判断。
         val reuse = fullscreen && before.isCurrentMode(mode, wholeInput)
@@ -273,9 +311,9 @@ object CameraPreviewController {
             if (bound != null || sampleSignal != null) owner?.sampleCurrentMode(manualBound = bound != null)
             syncBsdTimer()
             if (before.backgrounded && !bsdSignal && owner != null && SystemClock.uptimeMillis() >= foregroundRetryAt) {
-                bringToFront(context, trace)
+                return bringToFront(context, trace, request)
             }
-            return
+            return true
         }
         activeTrace = trace
         trace.log(if (launch) "launch" else "switch", "page=${session.token} source=$source mode=$mode " +
@@ -283,10 +321,10 @@ object CameraPreviewController {
         this.fullscreen = fullscreen
         publish()
         if (!launch) {
-            if (owner == null) return
+            if (owner == null) return true
             owner.applyRequestedMode(mode)
-            if (!bsdSignal && !session.state.visible) bringToFront(context, trace)
-            return
+            if (!bsdSignal && !session.state.visible) return bringToFront(context, trace, request)
+            return true
         }
         try {
             foregroundRetryAt = SystemClock.uptimeMillis() + LAUNCH_TIMEOUT_MS
@@ -301,6 +339,7 @@ object CameraPreviewController {
             publish()
             throw e
         }
+        return true
     }
 
     private fun guardLaunch(token: Long, trace: CameraTrace) {
@@ -325,7 +364,11 @@ object CameraPreviewController {
         }
     }
 
-    private fun bringToFront(context: Context, trace: CameraTrace) {
+    private fun bringToFront(context: Context, trace: CameraTrace, request: PreviewOpenRequest): Boolean {
+        if (!PreviewLaunchFilter.allow(activity.get() ?: context, request, trace, "bring_to_front")) {
+            lastBsd?.takeIf { it.request === request }?.let(::suppressBsdRecovery)
+            return false
+        }
         trace.log("foreground_request", "page=${session.token} phase=${session.state.phase} attached=${activity.get() != null}")
         main.removeCallbacks(retryBsdWindow)
         foregroundRetryAt = SystemClock.uptimeMillis() + LAUNCH_TIMEOUT_MS
@@ -339,6 +382,7 @@ object CameraPreviewController {
         if (owner == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (alarm) intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         caller.startActivity(intent)
+        return true
     }
 
     fun close() = close(CameraTrace())

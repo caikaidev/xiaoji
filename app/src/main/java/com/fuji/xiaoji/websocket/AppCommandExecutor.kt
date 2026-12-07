@@ -69,8 +69,11 @@ internal class AppCommandExecutor(context: Context) {
                         "摄像头方位未标定：${command.value}"
                     }
                     HikLog.i("[$source] 执行 operate_camera open/${command.value} → ${mode.name}")
-                    if (simulated) CameraPreviewController.open(app, mode, source)
-                    else CameraPreviewController.openFromMessage(app, mode, source, "ws")
+                    val opened = CameraPreviewController.openFromMessage(
+                        app, mode, source, if (simulated) "mock_ws" else "ws",
+                    )
+                    // 被规则忽略是正常执行结果，不等待不存在的预览首帧。
+                    if (!opened) return@withContext "当前前台页面匹配忽略规则，已忽略摄像头预览指令"
                     val result = withTimeout(12_000) {
                         CameraPreviewController.state.first { it.error != null || (it.visible && it.frameReady && it.mode == mode) }
                     }

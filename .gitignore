@@ -17,3 +17,9 @@ local.properties
 __pycache__/
 *.py[cod]
 .gstack/
+
+# 签名材料只由本机或 CI 注入，禁止进入仓库。
+*.jks
+*.keystore
+*.p12
+*.pfx

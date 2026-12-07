@@ -139,6 +139,7 @@ def build_info(apk: Path, artifact_id: str, artifact_url: str) -> dict:
         "apk_size_bytes": apk.stat().st_size,
         # 对暂存的 APK 字节本身求 SHA-256，而不是 artifact 压缩包摘要
         "apk_sha256": sha256_of(apk),
+        "apk_signer_sha256": require_env("PLATFORM_APK_CERT_SHA256"),
         "apk_artifact_id": int(artifact_id),
         "apk_artifact_url": artifact_url,
     }
@@ -160,6 +161,7 @@ def summary_markdown(info: dict) -> str:
         ("Run ID / attempt", f"`{info['run_id']}` / `{info['run_attempt']}`"),
         ("APK 文件名", code(info["apk_filename"])),
         ("APK SHA-256", code(info["apk_sha256"])),
+        ("APK 签名证书 SHA-256", code(info["apk_signer_sha256"])),
         ("APK artifact ID", code(info["apk_artifact_id"])),
         ("APK artifact", f"[下载]({info['apk_artifact_url']})"),
     ]

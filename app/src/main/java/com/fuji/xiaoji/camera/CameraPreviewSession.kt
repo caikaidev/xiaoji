@@ -1,5 +1,13 @@
 package com.fuji.xiaoji.camera
 
+/** 续期和超时只接手仍在启动或显示的同一个报警页。 */
+internal fun CameraPreviewSession.currentBsdPage(page: Long?, finishing: Boolean): Long? =
+    page?.takeIf { it == token && !finishing && (state.phase == "opening" || state.phase == "open") }
+
+/** 当前报警可直接置前的页面必须已经 attach，过期或正在退出的页号交给关闭流程。 */
+internal fun CameraPreviewSession.hasOpenBsdPage(page: Long?, ownerAvailable: Boolean): Boolean =
+    ownerAvailable && page == token && state.phase == "open"
+
 /** 纯状态层：阻止重复建页、关闭中的重开，以及迟到的旧页面覆盖新请求。 */
 class CameraPreviewSession {
     data class State(

@@ -12,6 +12,7 @@ class HikPreviewSignalsTest {
         assertTrue(signals.onGear(GearSignal.RIGHT))
         assertFalse(signals.onGear(GearSignal.CLOSE))
         assertTrue(signals.onGear(GearSignal.RIGHT))
+        assertTrue(signals.onGear(GearSignal.REVERSE))
         assertFalse(signals.onGear(GearSignal.REVERSE))
         assertTrue(signals.onGear(GearSignal.RIGHT))
     }

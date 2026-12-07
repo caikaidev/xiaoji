@@ -169,14 +169,6 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|navigation"
             android:exported="false"
             android:screenOrientation="landscape" />
-        <!-- 海康摄像头预览：配置变化不重建，避免 Surface 被销毁重建导致 HDS 重启会话 -->
-        <activity
-            android:name=".camera.HikCameraActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|navigation"
-            android:exported="false"
-            android:screenOrientation="landscape"
-            android:theme="@style/Theme.Xiaoji.Camera" />
-
         <service
             android:name=".location.LocationSamplingService"
             android:exported="false"

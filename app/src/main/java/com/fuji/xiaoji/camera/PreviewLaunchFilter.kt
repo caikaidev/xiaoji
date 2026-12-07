@@ -12,12 +12,11 @@ internal object PreviewLaunchFilter {
     private const val MAX_SNAPSHOT_AGE_MS = 1_000L
     @Volatile private var loadedRules: List<PreviewIgnoreRule>? = null
 
-    fun allow(context: Context, request: PreviewOpenRequest, trace: CameraTrace, stage: String,
-              targetPackage: String? = null): Boolean {
-        if (request.ignored) return false
-        if (!request.origin.checkForeground) return true
-        val rules = rules(context)
-        if (rules.isEmpty() && targetPackage == null) return true
+    fun decision(
+        context: Context, origin: PreviewLaunchOrigin, trace: CameraTrace, stage: String, targetPackage: String? = null,
+    ): PreviewIgnoreDecision {
+        val rules = if (origin.checkForeground) rules(context) else emptyList()
+        if (rules.isEmpty() && targetPackage == null) return PreviewIgnoreDecision.ALLOW
         val displayId = (context as? Activity)?.window?.peekDecorView()?.display?.displayId
             ?: Display.DEFAULT_DISPLAY
         val snapshot = ForegroundAppMonitor.current(context, displayId)
@@ -25,18 +24,18 @@ internal object PreviewLaunchFilter {
         val exact = snapshot.hasExactTaskData && snapshot.error == null && snapshot.displayId == displayId &&
             age in 0..MAX_SNAPSHOT_AGE_MS
         if (targetPackage != null && exact && snapshot.packageName == targetPackage) {
-            trace.log("external_already_foreground", "package=$targetPackage origin=${request.origin}")
-            return false
+            trace.log("external_already_foreground", "package=$targetPackage origin=$origin")
+            return PreviewIgnoreDecision.TARGET_FOREGROUND
         }
-        val decision = PreviewIgnoreRules.decide(rules, request.origin,
+        val decision = PreviewIgnoreRules.decide(rules, origin,
             snapshot.packageName, snapshot.activityName, exact)
         if (decision != PreviewIgnoreDecision.ALLOW) {
             trace.log(if (decision == PreviewIgnoreDecision.IGNORE) "preview_ignored" else "preview_foreground_unknown",
-                "requestStage=$stage origin=${request.origin} package=${snapshot.packageName} activity=${snapshot.activityName} " +
+                "requestStage=$stage origin=$origin package=${snapshot.packageName} activity=${snapshot.activityName} " +
                     "display=${snapshot.displayId} requestedDisplay=$displayId ageMs=$age source=${snapshot.source} " +
                     "error=${snapshot.error} action=${if (decision == PreviewIgnoreDecision.IGNORE) "drop" else "continue"}")
         }
-        return request.allow(decision)
+        return decision
     }
 
     private fun rules(context: Context): List<PreviewIgnoreRule> = loadedRules ?: synchronized(this) {

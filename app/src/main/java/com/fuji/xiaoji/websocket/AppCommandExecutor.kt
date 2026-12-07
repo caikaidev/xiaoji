@@ -7,16 +7,14 @@ import android.net.Uri
 import android.os.Bundle
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
-import com.fuji.xiaoji.camera.CameraPositionMapping
+import com.fuji.xiaoji.camera.HikPreviewApp
+import com.fuji.xiaoji.camera.PreviewLaunchOrigin
 import com.fuji.xiaoji.camera.HikLog
-import com.fuji.xiaoji.camera.CameraPreviewController
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.web.WebActivity
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import timber.log.Timber
 
 /** 主线程上的唯一业务执行适配器；等待可观察的设备结果，不把启动请求当成画面成功。 */
@@ -60,25 +58,11 @@ internal class AppCommandExecutor(context: Context) {
             }
             "operate_camera" -> {
                 if (command.operation == "close") {
-                    HikLog.i("[$source] 执行 operate_camera close")
-                    CameraPreviewController.close()
-                    withTimeout(7_000) { CameraPreviewController.state.first { it.phase in setOf("closed", "error") } }
-                    "摄像头预览已关闭"
+                    HikLog.i("[$source] ${HikPreviewApp.CLOSE_MESSAGE}")
+                    HikPreviewApp.CLOSE_MESSAGE
                 } else {
-                    val mode = checkNotNull(CameraPositionMapping.resolve(app, command.value)) {
-                        "摄像头方位未标定：${command.value}"
-                    }
-                    HikLog.i("[$source] 执行 operate_camera open/${command.value} → ${mode.name}")
-                    val opened = CameraPreviewController.openFromMessage(
-                        app, mode, source, if (simulated) "mock_ws" else "ws",
-                    )
-                    // 被规则忽略是正常执行结果，不等待不存在的预览首帧。
-                    if (!opened) return@withContext "当前前台页面匹配忽略规则，已忽略摄像头预览指令"
-                    val result = withTimeout(12_000) {
-                        CameraPreviewController.state.first { it.error != null || (it.visible && it.frameReady && it.mode == mode) }
-                    }
-                    check(result.error == null) { "摄像头未就绪：${result.error}" }
-                    "摄像头画面已就绪"
+                    val caller = if (simulated) "模拟 $source" else source
+                    HikPreviewApp.open(app, PreviewLaunchOrigin.MESSAGE, "$caller/open/${command.value}").message
                 }
             }
             "rec_sound" -> VoiceController.controlRecording(command.value)

@@ -12,8 +12,9 @@ import com.fuji.xiaoji.MainActivity
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.SettingsActivity
 import com.fuji.xiaoji.camera.CameraPositionMapping
-import com.fuji.xiaoji.camera.CameraPreviewController
-import com.fuji.xiaoji.camera.CameraPreviewSession
+import com.fuji.xiaoji.camera.CameraMode
+import com.fuji.xiaoji.camera.HikPreviewApp
+import com.fuji.xiaoji.camera.PreviewLaunchOrigin
 import com.fuji.xiaoji.voice.HomeVoiceRuntime
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.VoiceRecognitionEvents
@@ -25,7 +26,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.util.Locale
 
 /** WebView 适配层：固定接收函数、主线程调度、页面信任校验和能力白名单。 */
 class HomeBridgeHost(private val activity: MainActivity, private val web: WebView) {
@@ -74,21 +74,20 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         session.register("camera.getState") { _, reply -> reply(BridgeReply(cameraState())) }
         session.register("camera.open") { params, reply ->
             requireVisibleCameraHost()
-            val mode = (params.opt("mode") as? String)?.let { CameraPositionMapping.resolve(activity, it) }
-                ?: throw BridgeFailure("INVALID_PARAMS", "无法解析摄像头模式或方位未标定")
-            if (CameraPreviewController.state.value.phase == "closing") throw BridgeFailure("BUSY", "摄像头正在关闭")
-            val opened = CameraPreviewController.openFromMessage(activity, mode, "H5", "h5")
+            val mode = params.opt("mode") as? String
+            if (mode == null || (mode !in CameraPositionMapping.positions && CameraMode.fromWire(mode) == null))
+                throw BridgeFailure("INVALID_PARAMS", "无法解析摄像头模式")
+            val result = HikPreviewApp.open(activity, PreviewLaunchOrigin.MESSAGE, "H5/open/$mode")
             reply(BridgeReply(accepted().put("state", cameraState()).apply {
-                if (!opened) put("ignored", true).put("reason", "foreground_page_match")
+                when (result) {
+                    HikPreviewApp.Result.IGNORED -> put("ignored", true).put("reason", "foreground_page_match")
+                    HikPreviewApp.Result.ALREADY_FOREGROUND -> put("reason", "already_foreground")
+                    HikPreviewApp.Result.REQUESTED -> put("reason", "launch_requested")
+                }
             }))
         }
         session.register("camera.close") { _, reply ->
-            requireVisibleCameraHost()
-            CameraPreviewController.close()
-            reply(BridgeReply(accepted().put("state", cameraState())))
-        }
-        scope.launch {
-            CameraPreviewController.state.collect { session.event("camera.stateChanged", cameraState(it)) }
+            reply(BridgeReply(accepted().put("state", cameraState()).put("ignored", true).put("reason", "external_preview")))
         }
         scope.launch {
             VoiceRecognitionEvents.events.collect { session.event("voice.recognized", recognition(it, false)) }
@@ -143,9 +142,8 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
     private fun requireVisibleCameraHost() {
         if (com.fuji.foundation.update.RequiredUpdate.required.value)
             throw BridgeFailure("UPDATE_REQUIRED", "请先完成强制更新")
-        // 相机覆盖首页后仍允许 H5 切换/关闭；切到其他 App 或锁屏不能从此接口强行拉起。
-        if (!resumed && !CameraPreviewController.state.value.visible) {
-            throw BridgeFailure("NOT_FOREGROUND", "H5 设备操作要求首页或预览可见；后台车况由原生通道处理")
+        if (!resumed) {
+            throw BridgeFailure("NOT_FOREGROUND", "H5 设备操作要求首页可见；后台车况由原生通道处理")
         }
         val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
         if (keyguard.isKeyguardLocked) throw BridgeFailure("NOT_FOREGROUND", "锁屏车况由原生通道处理")
@@ -207,12 +205,11 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
                 JSONObject().put("requestId", it.id).put("stage", it.stage).put("outcome", it.outcome).put("atMillis", it.atMillis)
             }))
     }
-    private fun cameraState(state: CameraPreviewSession.State = CameraPreviewController.state.value) = JSONObject()
-        .put("phase", state.phase).put("mode", state.mode.name.lowercase(Locale.ROOT)).put("visible", state.visible)
-        .put("frameReady", state.frameReady).put("error", state.error ?: JSONObject.NULL)
+    private fun cameraState() = JSONObject().put("phase", "external").put("package", HikPreviewApp.PACKAGE)
+        .put("mode", JSONObject.NULL).put("visible", JSONObject.NULL).put("frameReady", JSONObject.NULL)
+        .put("error", JSONObject.NULL)
     private fun recognition(value: VoiceRecognitionEvents.Recognition, replayed: Boolean) = JSONObject()
         .put("eventId", value.id).put("text", value.text).put("atMillis", value.atMillis)
         .put("handledBy", "native").put("replayed", replayed).put("actionable", false)
     private fun accepted() = JSONObject().put("accepted", true)
 }
-

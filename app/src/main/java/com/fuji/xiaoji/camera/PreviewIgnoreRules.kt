@@ -10,7 +10,7 @@ internal enum class PreviewLaunchOrigin(val checkForeground: Boolean) {
     MANUAL(false), TURN(true), REVERSE(false), MESSAGE(true), BSD(true),
 }
 
-internal enum class PreviewIgnoreDecision { ALLOW, IGNORE, UNKNOWN }
+internal enum class PreviewIgnoreDecision { ALLOW, IGNORE, UNKNOWN, TARGET_FOREGROUND }
 
 internal object PreviewIgnoreRules {
     private val packagePattern = Regex("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*")

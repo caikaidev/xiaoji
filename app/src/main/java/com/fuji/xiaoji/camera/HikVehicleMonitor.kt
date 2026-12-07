@@ -5,8 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.widget.Toast
-import com.fuji.xiaoji.websocket.ExternalAppLauncher
 import com.hikauto.sdk.record.bean.BSDAlarmResponse
 import com.hikauto.sdk.record.constant.RecordErrorCode
 import com.hikauto.sdk.record.manager.HikRecordEngineeringTruckManager
@@ -15,10 +13,8 @@ import com.hikauto.sdk.record.observer.HikRecordEngineeringTruckObserver
 import com.hikauto.sdk.record.observer.HikRecordNotificationObserver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -28,7 +24,6 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var active = true
     private var revision = 0L
-    private var pendingOpen: Job? = null
     private val signals = HikPreviewSignals()
 
     private val listener = object : HikRecordNotificationObserver() {
@@ -45,7 +40,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
             main.post {
                 if (active) {
                     revision++
-                    applyGear(signal, trace, liveCallback = true)
+                    applyGear(signal, trace)
                 } else trace.log("ignored", "reason=monitor_stopped")
             }
         }
@@ -113,7 +108,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                     when {
                         !active || request != revision -> trace.log("ignored", "reason=stale_query")
                         signal == null -> trace.log("ignored", "reason=unknown_gear")
-                        else -> applyGear(signal, trace, liveCallback = false)
+                        else -> applyGear(signal, trace)
                     }
                 }
             }
@@ -132,41 +127,10 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
         }
     }
 
-    private fun applyGear(signal: GearSignal, trace: CameraTrace, liveCallback: Boolean) {
-        val newTurn = signals.onGear(signal)
-        if (signal != GearSignal.REVERSE) {
-            pendingOpen?.cancel()
-            val controller = CameraPreviewController
-            if (controller.reversePreviewActive) controller.close(trace)
-            if (newTurn) openExternalPreview(app, PreviewLaunchOrigin.TURN, "海康档位 ${signal.position}", trace)
-            return
-        }
-
-        val target = requireNotNull(signal.position)
-        val controller = CameraPreviewController
-        val source = "海康档位 $target"
-        pendingOpen?.cancel()
-        val mode = CameraPositionMapping.resolve(app, target)
-        val wholeInput = CameraPositionMapping.usesWholeGearFrame(app, target)
-        trace.log("mapping", "target=$target mode=${mode?.name} column=${mode?.column} row=${mode?.row} wholeInput=$wholeInput")
-        if (mode == null) {
-            controller.close(trace)
-            val message = "请标定${CameraPositionMapping.positions[target] ?: target}摄像头"
-            HikLog.w("$source，$message")
-            Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
-            return
-        }
-        pendingOpen = scope.launch {
-            // 快速回正再转向时等旧页退出，后续档位或报警可替换正在等待的请求。
-            if (controller.state.value.phase == "closing") {
-                trace.log("wait_close", "mode=$mode")
-                controller.state.first { it.phase != "closing" }
-            }
-            runCatching {
-                controller.open(app, mode, source, fullscreen = true, trace = trace, wholeInput = wholeInput,
-                    diagnosticSignal = if (liveCallback) target else null, request = PreviewOpenRequest(PreviewLaunchOrigin.REVERSE))
-            }.onFailure { HikLog.e("CameraTrace id=${trace.id} stage=open_failed $source", it) }
-        }
+    private fun applyGear(signal: GearSignal, trace: CameraTrace) {
+        if (!signals.onGear(signal)) return
+        val origin = if (signal == GearSignal.REVERSE) PreviewLaunchOrigin.REVERSE else PreviewLaunchOrigin.TURN
+        requestPreview(app, origin, "海康档位 ${signal.position}", trace)
     }
 
     fun stop() {
@@ -211,27 +175,20 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                     trace.log("ignored", "reason=continuous_bsd")
                     return@post
                 }
-                if (openExternalPreview(app, PreviewLaunchOrigin.BSD, source, trace) && monitor != null) {
-                    // 已交给外部页面，旧查询或等待旧页释放的倒车请求不能再抢回前台。
+                if (requestPreview(app, PreviewLaunchOrigin.BSD, source, trace) && monitor != null) {
+                    // 已交给外部页面，告警前发出的档位查询不能再触发启动。
                     monitor.revision++
-                    monitor.pendingOpen?.cancel()
                 }
             }
         }
 
-        private fun openExternalPreview(app: Application, origin: PreviewLaunchOrigin, source: String, trace: CameraTrace): Boolean {
-            if (!PreviewLaunchFilter.allow(app, PreviewOpenRequest(origin), trace, "external_open", PREVIEW_PACKAGE)) return false
-            return try {
-                ExternalAppLauncher.open(app, PREVIEW_PACKAGE, source)
-                trace.log("external_launch_requested", "package=$PREVIEW_PACKAGE origin=$origin")
-                true
-            } catch (e: RuntimeException) {
-                HikLog.w("CameraTrace id=${trace.id} stage=external_launch_failed package=$PREVIEW_PACKAGE origin=$origin", e)
+        private fun requestPreview(app: Application, origin: PreviewLaunchOrigin, source: String, trace: CameraTrace): Boolean =
+            try {
+                HikPreviewApp.open(app, origin, source, trace) != HikPreviewApp.Result.IGNORED
+            } catch (_: RuntimeException) {
+                // 启动失败已记入本次车辆事件的日志，继续监听后续事件。
                 false
             }
-        }
-
-        private const val PREVIEW_PACKAGE = "com.hikauto.preview"
 
         fun start(app: Application): HikVehicleMonitor? {
             val trace = CameraTrace()

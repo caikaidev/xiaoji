@@ -65,11 +65,11 @@ Native 新增能力使用 `BridgeSession.register(method, handler)`；调用 H5 
 ```
 
 ```json
-{"v":1,"type":"response","sessionId":"<session>","id":"h5:2","ok":true,"result":{"accepted":true,"state":{"phase":"opening","mode":"ch2","visible":false,"frameReady":false,"error":null}}}
+{"v":1,"type":"response","sessionId":"<session>","id":"h5:2","ok":true,"result":{"accepted":true,"state":{"phase":"external","package":"com.hikauto.preview","mode":null,"visible":null,"frameReady":null,"error":null}}}
 ```
 
 ```json
-{"v":1,"type":"event","sessionId":"<session>","event":"camera.stateChanged","data":{"phase":"open","mode":"ch2","visible":true,"frameReady":true,"error":null}}
+{"v":1,"type":"event","sessionId":"<session>","event":"camera.stateChanged","data":{"phase":"external","package":"com.hikauto.preview","mode":null,"visible":null,"frameReady":null,"error":null}}
 ```
 
 - `bridge.ready` 返回 sessionId、协议版本、可调用方法及大小/并发上限。先安装事件监听，再握手，以接收初始状态快照。
@@ -89,32 +89,21 @@ Native 新增能力使用 `BridgeSession.register(method, handler)`；调用 H5 
 | H5 → Native → H5 | `bridge.pingH5` | Native 发起 RPC 调用 H5 的 bridge.ping，回传结果 |
 | H5 → Native | `app.getState` | 首页可见性、语音处理方、相机状态、车况连接状态 |
 | H5 → Native | `settings.open` | 首页可见时打开原生设置 |
-| H5 → Native | `camera.open` | `mode` 必填：overview/ch1/ch2/ch3/ch4 或 front/behind/left/right；重复调用复用页面并切换模式 |
-| H5 → Native | `camera.close` | 请求关闭预览；已关闭时无副作用 |
+| H5 → Native | `camera.open` | `mode` 必填：overview/ch1/ch2/ch3/ch4 或 front/behind/left/right；参数保留兼容，统一按包名启动海康预览 |
+| H5 → Native | `camera.close` | 兼容关闭请求，返回 ignored=true 和 reason=external_preview |
 | H5 → Native | `camera.getState` | 查询预览状态 |
 | Native → H5 事件 | `app.state` | 握手完成后的当前状态 |
 | Native → H5 事件 | `app.visibilityChanged` | 首页可见性变化 |
-| Native → H5 事件 | `camera.stateChanged` | 页面状态、通道、可见性、是否收到帧、错误 |
+| Native → H5 事件 | `camera.stateChanged` | 握手时报告由外部应用管理 |
 | Native → H5 事件 | `voice.recognized` | 识别文本、eventId、时间及处理归属 |
 
 旧的 `window.XiaojiNative.openSettings()` 保留兼容；新代码使用 Promise API。
 
 ## 摄像头语义
 
-H5 和业务 WS 共用[车机方位映射](hik-camera.md)。状态中的 mode 使用 overview/ch1/ch2/ch3/ch4；ch3 表示左下象限。
+首页可见且设备未锁屏时，`camera.open` 按包名启动 `com.hikauto.preview`。保留已有 mode 校验，当前通道由海康应用选择。正常返回的 reason 为 `launch_requested` 或 `already_foreground`；命中配置的前台忽略规则仍返回 `ignored: true` 和 `foreground_page_match`。未安装或启动失败会返回错误。
 
-`accepted` 仅表示指令被接收；`phase=open` 表示预览 Activity 已建立；`visible=true` 表示 Activity 处于 resumed；`frameReady=true` 表示本次页面已收到可显示的视频帧，不是持续视频健康证明。不能用 accepted 替代出图验收。
-
-共用 `CameraPreviewController` / `CameraPreviewSession` 处理：
-
-- 连续打开不重复建立 Activity；打开过程中的模式变化以最后收到的模式为准。
-- 打开尚未完成就关闭，迟到的页面直接结束，不初始化 SDK。
-- 关闭中收到新 open 返回 BUSY；等待 closed 后重新下发当前有效意图。
-- 5 秒未建立页面报 `LAUNCH_TIMEOUT`；旧 token 的迟到页面不会覆盖新会话。
-- 用户退出或页面销毁发送 closed；切换模式只调整原来的象限展示，不重建 SDK。
-- 配置变化由现有 manifest 的 configChanges 覆盖；进程死亡/未覆盖的 Activity 重建不自动重放旧车况指令，需新通道恢复时同步最新状态。
-
-H5 手动操作只允许首页或预览可见且未锁屏。预览覆盖 H5 后，已有 H5 仍可请求切换/关闭；不把这一点扩展成后台可靠性承诺。真正的后台车况入口将走 Native 连接与受控展示方案，不绕过 Bridge 的限制。
+`camera.getState` 和握手快照返回 `phase: "external"`。小集没有海康的画面反馈，因此 mode、visible、frameReady 返回 null。`camera.close` 不改变前台应用。语音返回沿用 WS 的 `open_app`，目标包名为 `com.fuji.xiaoji`。
 
 服务端正式协议还需确定：commandId、车辆/会话标识、严格递增序号、有效期与时钟误差处理、断线后的当前状态快照、ACK 阶段、通道映射和优先级。重连时不得回放已过期的转向/倒车瞬时指令。H5 与 Native 不应各持一条重复执行相同车况命令的连接。
 
@@ -127,7 +116,7 @@ H5 手动操作只允许首页或预览可见且未锁屏。预览覆盖 H5 后�
 - voice.cancel：取消当前轮次与未完成的服务器请求。
 - app.getState：voiceOwner=native、voiceBackend=websocket；voiceConfigured 表示是否填写地址。
 
-唤醒仍请求恢复本地首页，但请求不等待网页就绪；远程无 Bridge 时使用原生浮层。摄像头执行仍要求首页或预览可见且设备未锁屏。未配置服务器时提示配置，不使用 H5 决策兜底。
+唤醒仍请求恢复本地首页，但请求不等待网页就绪；远程无 Bridge 时使用原生浮层。H5 打开摄像头仍要求首页可见且设备未锁屏。未配置服务器时提示配置，不使用 H5 决策兜底。
 
 H5 手动摄像头按钮、双向 Bridge 和页面信任规则保持不变。Mock 的自动切换演示仅用于联调。
 
@@ -137,7 +126,7 @@ H5 手动摄像头按钮、双向 Bridge 和页面信任规则保持不变。Moc
 - 固定资源白名单增加 xiaoji-bridge.js；原网络/file/content/iframe/CSP 限制保持。
 - 8 项 Node SDK/Mock 测试：`node --test scripts/tests/bridge.test.cjs`，覆盖握手、20 次调用、超时、错误、旧会话、订阅取消、反向 RPC、重复请求、卸载和超限消息。
 - 新增 JVM 协议与相机状态测试，随 `./gradlew test` 执行。
-- 必须在 Android 14/16 海康设备验证：真实 Bridge 双向调用、release 混淆、切换相机不重建、预览覆盖 H5 后关闭、快速 open/close、无帧/启动失败、真实语音事件、后台/锁屏行为。Node/JVM 测试不能替代这些验收。
+- 必须在 Android 14/16 海康设备验证：真实 Bridge 双向调用、release 混淆、外部启动、重复指令、兼容 close、海康未安装和语音返回、真实语音事件、后台/锁屏行为。Node/JVM 测试不能替代这些验收。
 
 ### 语音恢复验收补充（Android 14 / 16，均待真机）
 

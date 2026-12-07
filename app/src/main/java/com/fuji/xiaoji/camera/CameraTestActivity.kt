@@ -74,6 +74,11 @@ class CameraTestActivity : PermissionGuardActivity() {
         lifecycleScope.launch { probe.result.collect { status.text = it } }
     }
 
+    override fun onDestroy() {
+        HikVehicleMonitor.stopStandaloneTest()
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         DebugSettingsAccess.allowPage(this)

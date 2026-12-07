@@ -18,6 +18,8 @@ import android.view.Display
 import com.fuji.foundation.permission.PlatformPermissions
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 
 /**
@@ -34,9 +36,9 @@ object ForegroundAppMonitor {
     private var usageCursor = 0L
     private var session: Session? = null
 
-    @Volatile
-    var latest = unknown(Display.DEFAULT_DISPLAY, "not_started")
-        private set
+    private val samples = MutableStateFlow(unknown(Display.DEFAULT_DISPLAY, "not_started"))
+    val snapshots = samples.asStateFlow()
+    val latest: ForegroundAppSnapshot get() = samples.value
 
     /** 调用瞬间重新查询；不会在查询失败时返回上次缓存的组件。 */
     fun current(context: Context, displayId: Int = Display.DEFAULT_DISPLAY): ForegroundAppSnapshot {
@@ -166,7 +168,7 @@ object ForegroundAppMonitor {
 
     private fun publish(snapshot: ForegroundAppSnapshot) {
         val previous = latest
-        latest = snapshot
+        samples.value = snapshot
         if (previous.packageName != snapshot.packageName || previous.activityName != snapshot.activityName ||
             previous.displayId != snapshot.displayId || previous.taskId != snapshot.taskId || previous.source != snapshot.source ||
             previous.error != snapshot.error) {

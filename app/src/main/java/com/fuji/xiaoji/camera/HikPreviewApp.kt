@@ -14,12 +14,21 @@ internal object HikPreviewApp {
         IGNORED("当前前台页面匹配忽略规则，已忽略摄像头预览指令"),
     }
 
+    fun openForVehicle(context: Context, origin: PreviewLaunchOrigin, source: String, trace: CameraTrace): Result? =
+        try {
+            open(context, origin, source, trace)
+        } catch (_: RuntimeException) {
+            null // 启动异常已记入车辆事件日志，继续接收后续信号。
+        }
+
     fun open(context: Context, origin: PreviewLaunchOrigin, source: String, trace: CameraTrace = CameraTrace()): Result {
         trace.log("external_open", "origin=$origin source=$source target=$PACKAGE")
-        when (PreviewLaunchFilter.decision(context, origin, trace, "external_open", PACKAGE)) {
-            PreviewIgnoreDecision.TARGET_FOREGROUND -> return Result.ALREADY_FOREGROUND
-            PreviewIgnoreDecision.IGNORE -> return Result.IGNORED
-            else -> Unit
+        val decision = PreviewLaunchFilter.decision(context, origin, trace, "external_open", PACKAGE)
+        if (decision == PreviewIgnoreDecision.IGNORE) return Result.IGNORED
+        val explicitOpen = origin == PreviewLaunchOrigin.MANUAL || origin == PreviewLaunchOrigin.MESSAGE
+        if (decision == PreviewIgnoreDecision.TARGET_FOREGROUND) {
+            if (explicitOpen) HikVehicleMonitor.releaseBsdReturn()
+            return Result.ALREADY_FOREGROUND
         }
         try {
             ExternalAppLauncher.open(context, PACKAGE, "$source cameraTrace=${trace.id}")
@@ -27,6 +36,7 @@ internal object HikPreviewApp {
             HikLog.w("CameraTrace id=${trace.id} stage=external_launch_failed package=$PACKAGE origin=$origin", e)
             throw e
         }
+        if (explicitOpen) HikVehicleMonitor.releaseBsdReturn()
         trace.log("external_launch_requested", "package=$PACKAGE origin=$origin")
         return Result.REQUESTED
     }

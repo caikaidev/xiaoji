@@ -17,13 +17,14 @@ class HikPreviewSignalsTest {
         assertTrue(signals.onGear(GearSignal.RIGHT))
     }
 
-    @Test fun continuousCallbacksAllowVoiceReturnUntilAnotherAlarmStarts() {
+    @Test fun activeGearHoldsPreviewUntilNeutral() {
         val signals = HikPreviewSignals()
-        assertTrue(signals.onAlarm(0))
-        assertFalse(signals.onAlarm(4_999))
-        assertFalse(signals.onAlarm(8_000))
-        assertFalse(signals.onAlarm(7_000))
-        assertFalse(signals.onAlarm(12_999))
-        assertTrue(signals.onAlarm(17_999))
+        assertFalse(signals.gearNeedsPreview)
+        for (gear in listOf(GearSignal.LEFT, GearSignal.RIGHT, GearSignal.REVERSE)) {
+            signals.onGear(gear)
+            assertTrue(signals.gearNeedsPreview)
+        }
+        signals.onGear(GearSignal.CLOSE)
+        assertFalse(signals.gearNeedsPreview)
     }
 }

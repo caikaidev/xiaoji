@@ -26,12 +26,13 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.xiaoji.AppHostActivity
+import com.fuji.xiaoji.web.HomePageSettings
 import com.fuji.xiaoji.MainActivity
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
 
-/** 开机无法后台恢复录音时提供手动入口；只在主线程调用，不在后台直接开启录音。 */
+/** 开机先自动打开可见首页，失败再提供手动入口；只在主线程调用，不在后台直接开启录音。 */
 internal class VoiceRecoveryPrompt(private val context: Context) {
     private val application = context.applicationContext as Application
     private val windows = context.getSystemService(WindowManager::class.java)
@@ -114,23 +115,45 @@ internal class VoiceRecoveryPrompt(private val context: Context) {
             interactive = power.isInteractive,
             locked = keyguard.isKeyguardLocked,
             needsMicrophone = blocked,
+            remoteHome = !HomePageSettings.page(context).bridgeEnabled,
             voiceReady = state.status == VoiceController.Status.WAITING_WAKE && state.audioReady,
             voiceFailed = state.status in setOf(
                 VoiceController.Status.ERROR, VoiceController.Status.NOT_CONFIGURED,
             ),
         )
         val previousPhase = recovery.phase
-        val action = recovery.next(snapshot)
+        var action = recovery.next(snapshot)
         if (previousPhase != BootVoiceRecoveryPolicy.Phase.FALLBACK &&
             recovery.phase == BootVoiceRecoveryPolicy.Phase.FALLBACK
         ) {
             Timber.w("BootVoiceRecovery fallback from=%s status=%s audioReady=%s boot=%d",
                 previousPhase, state.status, state.audioReady, bootCount)
         }
-        persistRecovery()
+        if (!persistRecovery() && action == BootVoiceRecoveryPolicy.Action.OPEN_HOME) {
+            // 无法可靠记账时不自动拉起，避免进程反复重启后不断抢前台。
+            recovery.onLaunchFailed()
+            action = BootVoiceRecoveryPolicy.Action.SHOW_PROMPT
+            Timber.w("BootVoiceRecovery persist_failed; keep manual recovery")
+        }
         needed = active && ((backgroundRestore && blocked) ||
             recovery.phase == BootVoiceRecoveryPolicy.Phase.FALLBACK)
         when (action) {
+            BootVoiceRecoveryPolicy.Action.OPEN_HOME -> {
+                observeRecovery()
+                scheduleTimeout()
+                Timber.i("BootVoiceRecovery open_home boot=%d", bootCount)
+                runCatching {
+                    context.startActivity(Intent(context, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        putExtra(BootVoiceRecoveryPolicy.EXTRA_AUTOMATIC_BOOT_RECOVERY, true)
+                    })
+                }.onFailure {
+                    Timber.w(it, "BootVoiceRecovery open_home_failed boot=%d", bootCount)
+                    recovery.onLaunchFailed()
+                    driveRecovery()
+                }
+                // startActivity 返回不表示页面已经可见；继续等生命周期回执和录音就绪。
+            }
             BootVoiceRecoveryPolicy.Action.RECOVERED -> {
                 Timber.i("BootVoiceRecovery ready boot=%d audioReady=true", bootCount)
                 needed = false

@@ -10,30 +10,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BootVoiceRecoveryPolicyTest {
-    @Test fun unlockedBootRequestsManualRecoveryWithoutLaunchTimeout() {
+    @Test fun unlockedBootClaimsOneAttemptBeforeOpeningHome() {
         val policy = bootPolicy()
 
         assertEquals(BOOT_COUNT, policy.pendingBoot)
         assertEquals(-1, policy.attemptedBoot)
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
 
+        // 调用方拿到 OPEN_HOME 时，已能先持久化认领记录，再执行页面启动。
         assertEquals(BOOT_COUNT, policy.attemptedBoot)
-        assertEquals(Phase.FALLBACK, policy.phase)
-        assertNull(policy.deadlineMillis)
+        assertEquals(Phase.OPENING_HOME, policy.phase)
+        assertEquals(6_000L, policy.deadlineMillis)
         assertTrue(policy.monitoring)
     }
 
     @Test fun repeatedServiceAndStateCallbacksDoNotOpenHomeAgain() {
         val policy = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
 
         policy.onServiceStarted(fromBoot = true)
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(nowMillis = 1_100L)))
+        assertEquals(Action.WAIT, policy.next(snapshot(nowMillis = 1_100L)))
         policy.onServiceStarted(fromBoot = false)
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(nowMillis = 2_000L)))
+        assertEquals(Action.WAIT, policy.next(snapshot(nowMillis = 2_000L)))
 
         assertEquals(BOOT_COUNT, policy.attemptedBoot)
-        assertNull(policy.deadlineMillis)
+        assertEquals(6_000L, policy.deadlineMillis)
     }
 
     @Test fun lockedBootWaitsWithoutConsumingAttemptOrStartingTimeout() {
@@ -45,9 +46,9 @@ class BootVoiceRecoveryPolicyTest {
         assertEquals(-1, policy.attemptedBoot)
         assertNull(policy.deadlineMillis)
 
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(nowMillis = 30_100L)))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot(nowMillis = 30_100L)))
         assertEquals(BOOT_COUNT, policy.attemptedBoot)
-        assertNull(policy.deadlineMillis)
+        assertEquals(35_100L, policy.deadlineMillis)
     }
 
     @Test fun screenOffWaitsEvenWhenKeyguardIsNotLocked() {
@@ -57,7 +58,7 @@ class BootVoiceRecoveryPolicyTest {
         assertEquals(-1, policy.attemptedBoot)
         assertNull(policy.deadlineMillis)
 
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(nowMillis = 2_000L)))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot(nowMillis = 2_000L)))
     }
 
     @Test fun pendingUnlockSurvivesProcessRecreation() {
@@ -73,12 +74,12 @@ class BootVoiceRecoveryPolicyTest {
         recreated.onServiceStarted(fromBoot = false)
         assertEquals(Action.WAIT, recreated.next(snapshot(nowMillis = 2_000L, locked = true)))
         assertEquals(-1, recreated.attemptedBoot)
-        assertEquals(Action.SHOW_PROMPT, recreated.next(snapshot(nowMillis = 3_000L)))
+        assertEquals(Action.OPEN_HOME, recreated.next(snapshot(nowMillis = 3_000L)))
     }
 
     @Test fun processRecreatedAfterClaimUsesFallbackWithoutAnotherAutomaticLaunch() {
         val original = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, original.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, original.next(snapshot()))
 
         val recreated = BootVoiceRecoveryPolicy(
             bootCount = BOOT_COUNT,
@@ -100,7 +101,7 @@ class BootVoiceRecoveryPolicyTest {
         // Worker、应用升级、系统重建均由调用层传入 fromBoot=false。
         repeat(3) { policy.onServiceStarted(fromBoot = false) }
         policy.onActivityResumed(1_100L)
-        policy.awaitManualRecovery()
+        policy.onLaunchFailed()
 
         assertEquals(Action.NONE, policy.next(snapshot(nowMillis = 2_000L)))
         assertEquals(-1, policy.pendingBoot)
@@ -120,7 +121,7 @@ class BootVoiceRecoveryPolicyTest {
         assertEquals(Action.NONE, policy.next(snapshot()))
         policy.onServiceStarted(fromBoot = true)
 
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(nowMillis = 2_000L)))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot(nowMillis = 2_000L)))
         assertEquals(nextBoot, policy.pendingBoot)
         assertEquals(nextBoot, policy.attemptedBoot)
     }
@@ -130,7 +131,7 @@ class BootVoiceRecoveryPolicyTest {
 
         policy.onServiceStarted(fromBoot = true)
         policy.onActivityResumed(1_100L)
-        policy.awaitManualRecovery()
+        policy.onLaunchFailed()
 
         assertEquals(Action.NONE, policy.next(snapshot(nowMillis = 2_000L)))
         assertEquals(-1, policy.attemptedBoot)
@@ -138,14 +139,27 @@ class BootVoiceRecoveryPolicyTest {
         assertNull(policy.deadlineMillis)
     }
 
+    @Test fun silentlyBlockedLaunchFallsBackExactlyAfterFiveSeconds() {
+        val policy = bootPolicy()
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
+
+        assertEquals(Action.WAIT, policy.next(snapshot(nowMillis = 5_999L)))
+        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(nowMillis = 6_000L)))
+
+        assertEquals(Phase.FALLBACK, policy.phase)
+        assertNull(policy.deadlineMillis)
+        policy.onServiceStarted(fromBoot = true)
+        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(nowMillis = 6_100L)))
+    }
+
     @Test fun resumedActivityStartsSeparateTwentySecondAudioTimeout() {
         val policy = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
         policy.onActivityResumed(1_200L)
 
         assertEquals(Phase.WAITING_AUDIO, policy.phase)
         assertEquals(21_200L, policy.deadlineMillis)
-        // 页面已到前台，应等待录音初始化完成。
+        // 页面已到前台，原先五秒的页面启动期限不应再触发兜底。
         assertEquals(Action.WAIT, policy.next(snapshot(nowMillis = 6_000L, needsMicrophone = false)))
         assertEquals(Action.WAIT, policy.next(snapshot(nowMillis = 21_199L, needsMicrophone = false)))
         assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(nowMillis = 21_200L, needsMicrophone = false)))
@@ -153,7 +167,7 @@ class BootVoiceRecoveryPolicyTest {
 
     @Test fun repeatedResumeDoesNotExtendAudioInitializationTimeout() {
         val policy = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
         policy.onActivityResumed(1_200L)
         policy.onActivityResumed(3_000L)
         policy.onActivityResumed(21_199L)
@@ -164,10 +178,10 @@ class BootVoiceRecoveryPolicyTest {
 
     @Test fun manuallyOpeningHomeAfterFallbackCanWaitForAudioAndRecover() {
         val policy = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
         assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(nowMillis = 6_000L)))
 
-        // 用户可通过卡片、通知或桌面图标手动恢复。
+        // 自动拉起超时不妨碍用户稍后通过卡片、通知或桌面图标手动恢复。
         policy.onActivityResumed(8_000L)
         assertEquals(Phase.WAITING_AUDIO, policy.phase)
         assertEquals(28_000L, policy.deadlineMillis)
@@ -188,7 +202,7 @@ class BootVoiceRecoveryPolicyTest {
 
     @Test fun waitingWakeWithoutReadyAudioDoesNotCompleteRecovery() {
         val policy = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
         policy.onActivityResumed(1_200L)
 
         // WAITING_WAKE 但 audioReady=false 时，调用方必须仍传 voiceReady=false。
@@ -204,7 +218,7 @@ class BootVoiceRecoveryPolicyTest {
 
     @Test fun readyAudioCompletesRecoveryAndClearsPendingWithoutResettingAttempt() {
         val policy = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
         policy.onActivityResumed(1_200L)
 
         assertEquals(Action.RECOVERED, policy.next(snapshot(
@@ -237,7 +251,7 @@ class BootVoiceRecoveryPolicyTest {
             assertNull(policy.deadlineMillis)
 
             policy.onActivityResumed(2_000L)
-            policy.awaitManualRecovery()
+            policy.onLaunchFailed()
             assertEquals(Action.NONE, policy.next(blocked.copy(nowMillis = 30_000L)))
         }
     }
@@ -250,11 +264,11 @@ class BootVoiceRecoveryPolicyTest {
         )
         for (blocked in blockedSnapshots) {
             val policy = bootPolicy()
-            assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+            assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
             assertEquals(Action.CANCELLED, policy.next(blocked))
 
             policy.onActivityResumed(3_000L)
-            policy.awaitManualRecovery()
+            policy.onLaunchFailed()
             policy.onServiceStarted(fromBoot = true)
             assertEquals(Action.NONE, policy.next(blocked.copy(nowMillis = 30_000L)))
             assertEquals(-1, policy.pendingBoot)
@@ -266,11 +280,11 @@ class BootVoiceRecoveryPolicyTest {
 
     @Test fun explicitStopAfterLaunchIgnoresLateResumeFailureAndBootCallbacks() {
         val policy = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
         policy.cancel()
 
         policy.onActivityResumed(2_000L)
-        policy.awaitManualRecovery()
+        policy.onLaunchFailed()
         policy.onServiceStarted(fromBoot = true)
 
         assertEquals(Action.NONE, policy.next(snapshot(nowMillis = 30_000L, active = false)))
@@ -288,7 +302,7 @@ class BootVoiceRecoveryPolicyTest {
         policy.onServiceStarted(fromBoot = true)
         assertEquals(Action.NONE, policy.next(snapshot(nowMillis = 2_000L)))
         policy.onActivityResumed(3_000L)
-        policy.awaitManualRecovery()
+        policy.onLaunchFailed()
         assertEquals(Action.NONE, policy.next(snapshot(nowMillis = 30_000L)))
         assertEquals(-1, policy.pendingBoot)
         assertFalse(policy.monitoring)
@@ -298,10 +312,10 @@ class BootVoiceRecoveryPolicyTest {
         assertEquals(Action.NONE, recreated.next(snapshot(nowMillis = 31_000L)))
     }
 
-    @Test fun manualRecoveryPromptWaitsForUnlockAndScreenOn() {
+    @Test fun launchExceptionImmediatelyFallsBackAndWaitsForUnlockToShowPrompt() {
         val policy = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
-        policy.awaitManualRecovery()
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
+        policy.onLaunchFailed()
 
         assertEquals(Action.WAIT, policy.next(snapshot(nowMillis = 1_100L, locked = true)))
         assertEquals(Action.WAIT, policy.next(snapshot(nowMillis = 1_200L, interactive = false)))
@@ -312,7 +326,7 @@ class BootVoiceRecoveryPolicyTest {
 
     @Test fun voiceFailureUsesFallbackWithoutWaitingForAudioDeadline() {
         val policy = bootPolicy()
-        assertEquals(Action.SHOW_PROMPT, policy.next(snapshot()))
+        assertEquals(Action.OPEN_HOME, policy.next(snapshot()))
         policy.onActivityResumed(1_200L)
 
         assertEquals(Action.SHOW_PROMPT, policy.next(snapshot(
@@ -322,6 +336,17 @@ class BootVoiceRecoveryPolicyTest {
         )))
         assertEquals(Phase.FALLBACK, policy.phase)
         assertNull(policy.deadlineMillis)
+    }
+
+    @Test fun configuredRemoteHomeWaitsForUserToRecoverAudio() {
+        val policy = bootPolicy()
+        val remote = snapshot().copy(remoteHome = true)
+        assertEquals(Action.WAIT, policy.next(remote.copy(locked = true)))
+        assertEquals(Action.SHOW_PROMPT, policy.next(remote))
+        assertEquals(Action.SHOW_PROMPT, policy.next(remote.copy(nowMillis = 10_000L)))
+        assertNull(policy.deadlineMillis)
+        policy.onActivityResumed(11_000L)
+        assertEquals(Action.RECOVERED, policy.next(remote.copy(voiceReady = true)))
     }
 
     private fun bootPolicy() = BootVoiceRecoveryPolicy(bootCount = BOOT_COUNT).apply {

@@ -141,6 +141,7 @@ object VoiceController {
     private var engine: AikitEngine? = null
     private var audio: AudioCapture? = null
     private var reply: ReplyPlayer? = null
+    private var presenter: VoicePanelPresenter? = null
     private var iat: XfIatClient? = null
     // 每句听写有独立代次，防止上一句迟到的超时/回调污染手动模式的下一句。
     @Volatile private var listenGeneration = 0
@@ -175,6 +176,7 @@ object VoiceController {
      */
     fun start(context: Context, micAllowed: Boolean) {
         appContext = context.applicationContext
+        if (presenter == null) presenter = VoicePanelPresenter(appContext, panel)
         handler.post { doStart(micAllowed) }
     }
 
@@ -544,9 +546,7 @@ object VoiceController {
             }.also { handler.postDelayed(it, timeoutMs) }
         }
         WakeHaptics.play(appContext)
-        mainHandler.post {
-            if (_panel.value?.session == session) VoicePanelPresenter.show(session)
-        }
+        presenter?.show(session)
     }
 
     private fun playReply(session: Int) {

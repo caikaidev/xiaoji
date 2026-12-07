@@ -65,6 +65,21 @@ class BsdAlarmWindowTest {
         assertEquals(listOf(0L), f.ended)
     }
 
+    @Test fun incomingSignalDuringForegroundCheckDefersExpiry() {
+        val f = Fixture()
+        f.window.received(0)
+        var checks = 0
+        f.window.accept(0) {
+            if (++checks == 1) f.window.received(4999)
+            if (f.window.isQuiet()) f.ended.add(f.time)
+        }
+        f.fire(5000)
+        assertTrue(f.ended.isEmpty())
+        assertEquals(BsdAlarmWindow.Signal.CONTINUING, f.receive(4999, 5001))
+        f.fire(9999)
+        assertEquals(listOf(9999L), f.ended)
+    }
+
     @Test fun stoppedOrSupersededTimerCannotRestoreAnOldTask() {
         val f = Fixture()
         f.receive(0)

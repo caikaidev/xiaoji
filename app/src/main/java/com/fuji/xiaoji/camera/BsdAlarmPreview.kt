@@ -9,6 +9,7 @@ import com.fuji.xiaoji.websocket.ExternalAppLauncher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -66,6 +67,19 @@ internal class BsdAlarmPreview(private val app: Application, private val gearNee
                 if (ExternalAppLauncher.restoreOwnTask(app, owner.originalTask)) "restore_requested" else "task_gone"
             } catch (error: RuntimeException) {
                 "restore_failed_${error.javaClass.simpleName}"
+            }
+        }
+        if (reason == "restore_requested") {
+            val originalTask = owner?.originalTask
+            CoroutineScope(Dispatchers.IO).launch {
+                delay(1_000)
+                val after = ForegroundAppMonitor.current(app)
+                val observed = when {
+                    !after.isKnown || !after.hasExactTaskData -> "unknown"
+                    after.packageName == app.packageName && after.taskId == originalTask -> "original_task"
+                    else -> "other_task"
+                }
+                trace.log("bsd_return_observed", "result=$observed task=${after.taskId} activity=${after.activityName}")
             }
         }
         trace.log("bsd_quiet", "result=$reason originalTask=${owner?.originalTask} top=${top?.packageName}/${top?.activityName}")

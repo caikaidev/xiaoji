@@ -32,10 +32,15 @@ internal class BsdAlarmWindow(
             override fun run() {
                 if (pending !== this) return
                 // 回调可能已到达 SDK 线程，但其主线程消息还排在本定时器之后。
-                if (isQuiet()) onQuiet()
-                if (pending !== this) return
                 val remaining = latestReceipt.get() + SILENCE_MS - now()
-                if (remaining > 0) schedule(this, remaining) else pending = null
+                if (remaining > 0) {
+                    schedule(this, remaining)
+                    return
+                }
+                onQuiet()
+                if (pending !== this) return
+                val renewed = latestReceipt.get() + SILENCE_MS - now()
+                if (renewed > 0) schedule(this, renewed) else pending = null
             }
         }
         pending = timer

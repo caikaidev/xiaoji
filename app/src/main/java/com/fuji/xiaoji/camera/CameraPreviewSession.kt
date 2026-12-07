@@ -21,6 +21,11 @@ class CameraPreviewSession {
     var token = 0L
         private set
 
+    /** 保留正在启动或仍在前台的非告警预览，即使首帧尚未到达。 */
+    internal fun keepPreviewDuringBsd(alarmPage: Long?, ownerAvailable: Boolean): Boolean =
+        alarmPage != token && (state.phase == "opening" ||
+            (state.phase == "open" && ownerAvailable && !state.backgrounded))
+
     /** 返回 true 表示需要新建页面，false 表示仅切换已有/正在启动页面的模式。 */
     fun open(mode: CameraMode, wholeInput: Boolean = false): Boolean {
         check(state.phase != "closing") { "摄像头页面正在关闭" }

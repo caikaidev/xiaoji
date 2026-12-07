@@ -25,6 +25,38 @@ class CameraPreviewSessionTest {
         assertEquals(CameraMode.CH3, session.state.renderMode)
     }
 
+    @Test fun alarmKeepsAnOpeningOrVisibleOrdinaryPreviewRegardlessOfChannelOrFirstFrame() {
+        for (mode in listOf(CameraMode.CH2, CameraMode.OVERVIEW)) {
+            val session = CameraPreviewSession()
+            session.open(mode)
+            val page = session.token
+            assertTrue(session.keepPreviewDuringBsd(null, ownerAvailable = false))
+            session.attach(page)
+            assertTrue(session.keepPreviewDuringBsd(null, ownerAvailable = true))
+            session.update(page, visible = true)
+            assertTrue(session.keepPreviewDuringBsd(null, ownerAvailable = true))
+            session.update(page, frameReady = true)
+            assertTrue(session.keepPreviewDuringBsd(page - 1, ownerAvailable = true))
+            assertFalse(session.keepPreviewDuringBsd(null, ownerAvailable = false))
+            session.update(page, visible = false)
+            assertFalse(session.keepPreviewDuringBsd(null, ownerAvailable = true))
+            session.close()
+            assertFalse(session.keepPreviewDuringBsd(null, ownerAvailable = true))
+            session.detach(page)
+            assertFalse(session.keepPreviewDuringBsd(null, ownerAvailable = false))
+        }
+    }
+
+    @Test fun alarmOwnedPreviewStillAcceptsRepeatedAlarmsDuringLaunchAndDisplay() {
+        val session = CameraPreviewSession()
+        session.open(CameraMode.OVERVIEW)
+        val page = session.token
+        assertFalse(session.keepPreviewDuringBsd(page, ownerAvailable = false))
+        session.attach(page)
+        session.update(page, visible = true, frameReady = true)
+        assertFalse(session.keepPreviewDuringBsd(page, ownerAvailable = true))
+    }
+
     @Test fun eachAlarmTargetsTheSameAttachedPageEvenWhenPictureIsReady() {
         val session = CameraPreviewSession()
         session.open(CameraMode.OVERVIEW)

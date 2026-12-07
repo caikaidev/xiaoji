@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.view.Display
 import androidx.annotation.MainThread
 import com.fuji.foundation.foreground.ForegroundAppMonitor
+import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +56,11 @@ internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
                 intent.flags.toString(16), host?.javaClass?.simpleName ?: "Application",
                 host?.taskId, host?.hasWindowFocus(),
             )
-            caller.startActivity(intent)
+            if (packageName == caller.packageName) {
+                caller.startActivity(intent)
+            } else {
+                VoiceController.launchExternalApp(packageName) { caller.startActivity(intent) }
+            }
         } catch (e: RuntimeException) {
             Timber.tag(TAG).w(e, "event=failed source=%s package=%s", source, packageName)
             if (e is ActivityNotFoundException) {

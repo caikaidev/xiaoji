@@ -142,6 +142,13 @@ object VoiceController {
     private var audio: AudioCapture? = null
     private var reply: ReplyPlayer? = null
     private var presenter: VoicePanelPresenter? = null
+
+    @androidx.annotation.MainThread
+    internal fun launchExternalApp(packageName: String, launch: () -> Unit) {
+        val current = presenter
+        if (current == null) launch() else current.launchExternalApp(packageName, launch)
+    }
+
     private var iat: XfIatClient? = null
     // 每句听写有独立代次，防止上一句迟到的超时/回调污染手动模式的下一句。
     @Volatile private var listenGeneration = 0

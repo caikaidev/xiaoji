@@ -8,7 +8,6 @@ import com.fuji.xiaoji.websocket.AppCommandProtocol
 import com.fuji.xiaoji.websocket.DownlinkDiagnostics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -18,7 +17,6 @@ import org.json.JSONObject
 internal class CameraCommandProbe(private val app: Context, private val scope: CoroutineScope) {
     data class Action(val label: String, val camera: String?)
     companion object {
-        var active: CameraCommandProbe? = null
         val actions = listOf(Action("总览", "all"), Action("左转", "left"), Action("右转", "right"),
             Action("倒车", "behind"), Action("视频 1 · 左上", "ch1"), Action("视频 2 · 右上", "ch2"),
             Action("视频 3 · 左下", "ch3"), Action("视频 4 · 右下", "ch4"), Action("关闭预览", null))
@@ -62,8 +60,6 @@ internal class CameraCommandProbe(private val app: Context, private val scope: C
                 val outcome = executor.execute(command, trace, simulated = true)
                 success = true
                 record(outcome)
-            } catch (timeout: TimeoutCancellationException) {
-                record("等待设备超时 phase=${CameraPreviewController.state.value.phase} | ${HikCameraSource.statsLine()}")
             } catch (cancelled: CancellationException) {
                 record("测试取消")
                 throw cancelled

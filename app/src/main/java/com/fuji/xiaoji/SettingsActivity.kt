@@ -14,8 +14,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.fuji.foundation.permission.checklist.ChecklistState
 import com.fuji.foundation.permission.checklist.PermissionChecklist
 import com.fuji.foundation.service.KeepAlive
-import com.fuji.xiaoji.camera.CameraMode
-import com.fuji.xiaoji.camera.CameraPreviewController
+import com.fuji.xiaoji.camera.PreviewLaunchOrigin
+import com.fuji.xiaoji.camera.HikPreviewApp
 import com.fuji.xiaoji.camera.CameraTestActivity
 import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
 import com.fuji.xiaoji.permission.StartupPermissions
@@ -226,11 +226,10 @@ open class SettingsActivity : AppHostActivity() {
         dialog.show()
     }
 
-    /** 走业务预览通道，与语音指令、H5 打开的是同一个海康取流页面。 */
     private fun openCameraPreview() {
         try {
-            CameraPreviewController.open(this, CameraMode.OVERVIEW, "设置页入口")
-        } catch (e: IllegalStateException) {
+            HikPreviewApp.open(this, PreviewLaunchOrigin.MANUAL, "设置页入口")
+        } catch (e: RuntimeException) {
             Toast.makeText(this, R.string.settings_camera_unavailable, Toast.LENGTH_SHORT).show()
         }
     }

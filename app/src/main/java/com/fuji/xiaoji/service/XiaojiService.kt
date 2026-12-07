@@ -10,6 +10,7 @@ import android.os.Looper
 import android.telephony.TelephonyManager
 import android.telecom.TelecomManager
 import com.fuji.foundation.service.KeepAlive
+import com.fuji.foundation.foreground.ForegroundAppMonitor
 import androidx.core.content.ContextCompat
 import com.fuji.foundation.service.KeepAliveNotification
 import com.fuji.foundation.service.KeepAliveService
@@ -138,6 +139,7 @@ class XiaojiService : KeepAliveService() {
             (getForegroundServiceType() and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
         Timber.d("XiaojiService running (source=%s, micAllowed=%s)", source, micAllowed)
         recoveryPrompt.onServiceStarted(source, micAllowed)
+        ForegroundAppMonitor.start(this)
         ServerWebSocket.start(this)
         logUpload.start()
         if (vehicleMonitor == null) vehicleMonitor = HikVehicleMonitor.start(application)
@@ -159,6 +161,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onKeepAliveStop() {
+        ForegroundAppMonitor.stop()
         vehicleMonitor?.stop()
         vehicleMonitor = null
         businessStarted = false
@@ -178,6 +181,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onDestroy() {
+        ForegroundAppMonitor.stop()
         vehicleMonitor?.stop()
         vehicleMonitor = null
         businessStarted = false

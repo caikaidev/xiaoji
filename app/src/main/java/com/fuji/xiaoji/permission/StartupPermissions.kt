@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import com.fuji.foundation.permission.BackgroundPermission
+import com.fuji.foundation.permission.PlatformPermissionInitializer
+import com.fuji.foundation.permission.PlatformRuntimePermission
 import com.fuji.foundation.permission.checklist.PermissionAccess
 import com.fuji.foundation.permission.checklist.PermissionChecklist
 import com.fuji.foundation.permission.checklist.PermissionRequirement
@@ -49,6 +51,18 @@ object StartupPermissions {
         PermissionRequirement("lock_screen", "允许锁屏显示", "用于锁屏时展示恢复或唤醒界面。小米、vivo 等系统可能需要单独开启。",
             PermissionAccess.Background(BackgroundPermission.LOCK_SCREEN)),
     ).also(PermissionChecklist::validate)
+
+    /** 仅在 Application 初始化阶段调用，ready/requireReady 始终只负责现有门禁。 */
+    fun initializePlatformPermissions(context: Context) = PlatformPermissionInitializer.initialize(
+        context,
+        requirements.flatMap { item ->
+            val access = item.access as? PermissionAccess.Runtime ?: return@flatMap emptyList()
+            (listOf(access.permission) + access.additionalPermissions).map { permission ->
+                PlatformRuntimePermission(permission, access.minSdk,
+                    restricted = permission == Manifest.permission.READ_CALL_LOG)
+            }
+        } + PlatformRuntimePermission(Manifest.permission.POST_NOTIFICATIONS, minSdk = 33),
+    )
 
     fun ready(context: Context) = PermissionChecklist.ready(context, requirements)
 

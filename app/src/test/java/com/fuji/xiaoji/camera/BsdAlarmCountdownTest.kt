@@ -89,4 +89,27 @@ class BsdAlarmCountdownTest {
         assertTrue(outcomes.isEmpty())
         assertEquals(1, queue.size)
     }
+
+    @Test fun ignoredAlarmCannotCreateACountdownOrScheduleADeferredOpen() {
+        val request = PreviewOpenRequest(PreviewLaunchOrigin.BSD)
+        assertFalse(request.allow(PreviewIgnoreDecision.IGNORE))
+        assertFalse(timer.update(Phase.WAITING_FOR_PICTURE, true, allowUpdate = !request.ignored) { outcomes.add(it) })
+        advanceTo(60_000)
+        assertTrue(queue.isEmpty())
+        assertTrue(outcomes.isEmpty())
+        assertFalse(request.allow(PreviewIgnoreDecision.ALLOW))
+    }
+
+    @Test fun suppressedAlarmRecoveryKeepsTheOldDeadlineAndCannotRenewIt() {
+        val request = PreviewOpenRequest(PreviewLaunchOrigin.BSD)
+        update(Phase.SHOWING_PICTURE, true)
+        advanceTo(4_000)
+        request.discard()
+        assertFalse(timer.update(Phase.WAITING_FOR_PICTURE, true, allowUpdate = !request.ignored) { outcomes.add(it) })
+        advanceTo(4_999)
+        assertTrue(outcomes.isEmpty())
+        advanceTo(5_000)
+        assertEquals(listOf(Phase.SHOWING_PICTURE), outcomes)
+        assertTrue(queue.isEmpty())
+    }
 }

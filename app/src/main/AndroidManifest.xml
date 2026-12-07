@@ -38,6 +38,18 @@
     <!-- 车机按服务端指定的包名判断是否安装，包括没有启动页的应用。 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
+    <!-- 车机平台签名授予这些能力，仍保持独立应用 UID；普通手机未授予时走手动流程。 -->
+    <uses-permission android:name="android.permission.GRANT_RUNTIME_PERMISSIONS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.WHITELIST_RESTRICTED_PERMISSIONS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.MANAGE_APP_OPS_MODES" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.DEVICE_POWER" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.START_FOREGROUND_SERVICES_FROM_BACKGROUND" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.REAL_GET_TASKS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" tools:ignore="ProtectedPermissions" />
+    <!-- 普通手机测试只能在用户允许使用情况访问后读取近似状态。 -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+
     <!-- 讯飞 SDK 自带存储权限声明，资源放在 App 私有目录，不需要 -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -157,14 +169,6 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|navigation"
             android:exported="false"
             android:screenOrientation="landscape" />
-        <!-- 海康摄像头预览：配置变化不重建，避免 Surface 被销毁重建导致 HDS 重启会话 -->
-        <activity
-            android:name=".camera.HikCameraActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|navigation"
-            android:exported="false"
-            android:screenOrientation="landscape"
-            android:theme="@style/Theme.Xiaoji.Camera" />
-
         <service
             android:name=".location.LocationSamplingService"
             android:exported="false"

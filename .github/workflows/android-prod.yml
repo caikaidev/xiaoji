@@ -26,6 +26,9 @@ jobs:
       - name: Test H5 Bridge
         run: node --test scripts/tests/bridge.test.cjs
 
+      - name: Test APK Signing Gate
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -50,22 +53,23 @@ jobs:
           export-env: true
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          KEYSTORE_BASE64: op://Android-Release-CI/release-signing/keystore_base64
-          SIGNING_KEYSTORE_PASSWORD: op://Android-Release-CI/release-signing/store_password
-          SIGNING_KEY_ALIAS: op://Android-Release-CI/release-signing/key_alias
-          SIGNING_KEY_PASSWORD: op://Android-Release-CI/release-signing/key_password
+          KEYSTORE_BASE64: op://Android-Release-CI/platform-signing/keystore_base64
+          SIGNING_KEYSTORE_PASSWORD: op://Android-Release-CI/platform-signing/store_password
+          SIGNING_KEY_ALIAS: op://Android-Release-CI/platform-signing/key_alias
+          SIGNING_KEY_PASSWORD: op://Android-Release-CI/platform-signing/key_password
 
       # 2. 将 Base64 还原为临时签名文件
       - name: Prepare Keystore File
         if: env.HAS_OP_TOKEN == 'true'
         run: |
+          umask 077
           mkdir -p ~/.android/signing
-          echo "$KEYSTORE_BASE64" | base64 --decode > ~/.android/signing/release.jks
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > ~/.android/signing/platform.jks
 
       - name: Require Prod Signing
         run: |
-          if [ ! -s "$HOME/.android/signing/release.jks" ]; then
-            echo "::error::Prod 构建需要正式签名，请检查 1Password CI 配置。"
+          if [ ! -s "$HOME/.android/signing/platform.jks" ]; then
+            echo "::error::Prod 构建需要车机平台签名，请检查 1Password platform-signing 配置。"
             exit 1
           fi
 
@@ -94,7 +98,7 @@ jobs:
           ./gradlew :foundation:test :app:testProdUnitTest :app:assembleProd :app:bundleProd \
             --no-daemon --stacktrace --console=plain
         env:
-          SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/release.jks
+          SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/platform.jks
           # 与本机 local.properties 对应；密钥只从 Secrets 注入。
           # 仓库变量仍为旧默认地址时，让 Gradle 使用新版默认值。
           XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL != 'http://120.26.47.4:9611' && vars.XIAOJI_HTTP_URL || '' }}
@@ -110,6 +114,9 @@ jobs:
           XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL != 'ws://120.26.47.4:9611/app-api/app/ws' && vars.XIAOJI_WS_URL || '' }}
 
       # 4. 要求恰好一个 APK，原样复制到暂存目录，文件名追加 checkout 短 SHA / run ID / attempt
+      - name: Verify Platform APK Signature
+        run: python3 .github/scripts/verify_platform_apk.py
+
       - name: Stage APK
         id: stage_apk
         run: >-
@@ -167,3 +174,7 @@ jobs:
           path: ${{ runner.temp }}/build-info/build-info.json
           if-no-files-found: error
           retention-days: 3
+
+      - name: Clean Signing File
+        if: always()
+        run: rm -f "$HOME/.android/signing/platform.jks"

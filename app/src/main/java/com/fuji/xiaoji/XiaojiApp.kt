@@ -8,6 +8,7 @@ import com.fuji.foundation.update.ApkDownloadManager
 import com.fuji.foundation.update.UpdateConfig
 import com.fuji.foundation.update.DeviceIds
 import com.fuji.xiaoji.camera.CameraTestEvidence
+import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.update.ServerVersionClient
 import com.fuji.xiaoji.update.UpdateAnnouncer
 import com.fuji.xiaoji.websocket.ExternalAppLauncher
@@ -60,6 +61,8 @@ class XiaojiApp : Application() {
                 ),
             )
         )
+        // 平台授权在门禁和业务 SDK 之前完成；普通手机不调用管理接口，继续手动授权。
+        StartupPermissions.initializePlatformPermissions(this)
         CameraTestEvidence.cleanupOnStartup(this)
         ApkDownloadManager.cleanupPreviousInstallation(this)
         com.fuji.foundation.update.RequiredUpdate.restore(this)

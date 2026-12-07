@@ -13,7 +13,9 @@ internal class BsdAlarmCountdown(
     private var phase: Phase? = null
     private var pending: Runnable? = null
 
-    fun update(next: Phase, newSignal: Boolean, onTimeout: (Phase) -> Unit): Boolean {
+    fun update(next: Phase, newSignal: Boolean, allowUpdate: Boolean = true, onTimeout: (Phase) -> Unit): Boolean {
+        // 被前台页面规则丢弃的回调不能新建、续期或改写已有的清理期限。
+        if (!allowUpdate) return false
         if (phase == next && !(newSignal && next == Phase.SHOWING_PICTURE)) return false
         cancel()
         phase = next

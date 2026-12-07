@@ -17,9 +17,7 @@ function action(id, method, params = {}) {
 }
 action('open-settings', 'settings.open');
 action('ping-h5', 'bridge.pingH5');
-action('camera-state', 'camera.getState');
-action('camera-close', 'camera.close');
-for (const mode of ['overview', 'ch1', 'ch2', 'ch3', 'ch4']) action('camera-' + mode, 'camera.open', {mode});
+action('camera-overview', 'camera.open', {mode: 'overview'});
 for (const event of ['app.state', 'app.visibilityChanged', 'camera.stateChanged', 'voice.recognized', 'voice.state']) {
     window.XiaojiBridge.on(event, data => {
         log.textContent = (event + ': ' + JSON.stringify(data) + '\n' + log.textContent).slice(0, 6000);
@@ -33,23 +31,6 @@ action('voice-cancel', 'voice.cancel');
 window.XiaojiBridge.ready().then(async result => {
     show('页面通信已连接 · 协议 v' + result.protocolVersion);
 }).catch(error);
-
-// 预览覆盖首页后也通过 H5 调用切换和关闭，便于没有 adb 的设备联调。
-document.getElementById('camera-demo').addEventListener('click', async () => {
-    const button = document.getElementById('camera-demo');
-    button.disabled = true;
-    status.classList.remove('error');
-    try {
-        await window.XiaojiBridge.call('camera.open', {mode: 'overview'});
-        await new Promise(resolve => window.setTimeout(resolve, 2000));
-        await window.XiaojiBridge.call('camera.open', {mode: 'ch2'});
-        await new Promise(resolve => window.setTimeout(resolve, 2000));
-        await window.XiaojiBridge.call('camera.close');
-        show('已发送打开、切换、关闭请求；请核对事件日志和实际画面。');
-    } catch (value) { error(value); }
-    finally { button.disabled = false; }
-});
-
 
 // 诊断页观察原生常驻连接，不在 H5 中创建网络连接。
 const downlinks = [];
@@ -114,4 +95,3 @@ window.XiaojiBridge.ready().then(async () => {
 }).catch(error => {
     document.getElementById('ws-summary').textContent = '诊断不可用：' + error.message + '；请在 App 内置页面中打开';
 });
-

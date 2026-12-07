@@ -23,11 +23,19 @@ def verify(apk_dir: Path, fingerprint_file: Path, sdk: Path) -> str:
         [str(signer), "verify", "--verbose", "--print-certs", str(apks[0])],
         capture_output=True, text=True, check=True,
     )
-    certificates = re.findall(
-        r"^Signer (?:#\d+|\(minSdkVersion=\d+(?: \(dev release=true\))?, maxSdkVersion=\d+\))"
-        r" certificate SHA-256 digest:[ \t]*([0-9a-fA-F]{64})[ \t]*$",
-        result.stdout, re.MULTILINE,
-    )
+    certificates = []
+    for line in result.stdout.splitlines():
+        label, marker, digest = line.strip().partition(" certificate SHA-256 digest:")
+        if not marker or label == "Source Stamp Signer":
+            continue
+        # 37.0.0 使用带方案的标签，例如 V3.0 Signer:；遇到未知签名者格式时拒绝放行。
+        if not re.fullmatch(
+            r"(?:V\d+(?:\.\d+)? )?Signer(?: #\d+)?[:]?"
+            r"(?: \(minSdkVersion=\d+(?: \(dev release=true\))?, maxSdkVersion=\d+\))?",
+            label,
+        ) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest.strip()):
+            raise ValueError(f"apksigner {signer.parent.name} 返回未识别的证书指纹行")
+        certificates.append(digest.strip())
     if len(certificates) != 1:
         raise ValueError(f"要求一个 APK 签名证书指纹，apksigner {signer.parent.name} 解析到 {len(certificates)} 个")
     if certificates[0].upper() != expected:

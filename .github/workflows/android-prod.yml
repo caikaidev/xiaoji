@@ -5,6 +5,11 @@ on:
     branches: [main]
     types: [closed]
   workflow_dispatch:
+    inputs:
+      field_test:
+        description: 构建可与预装小集并存的测试版
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -96,8 +101,9 @@ jobs:
       - name: Build APK and AAB
         run: |
           ./gradlew :foundation:test :app:testProdUnitTest :app:assembleProd :app:bundleProd \
-            --no-daemon --stacktrace --console=plain
+            "-Pxiaoji.fieldTest=$FIELD_TEST" --no-daemon --stacktrace --console=plain
         env:
+          FIELD_TEST: ${{ inputs.field_test && 'true' || 'false' }}
           SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/platform.jks
           # 与本机 local.properties 对应；密钥只从 Secrets 注入。
           # 仓库变量仍为旧默认地址时，让 Gradle 使用新版默认值。

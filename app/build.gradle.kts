@@ -68,6 +68,7 @@ android {
 
     defaultConfig {
         applicationId = "com.fuji.xiaoji"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 26
         targetSdk = 34
         versionCode = 15
@@ -151,6 +152,10 @@ android {
         }
         create("prod") {
             initWith(getByName("release"))
+            if (providers.gradleProperty("xiaoji.fieldTest").orNull == "true") {
+                applicationIdSuffix = ".fieldtest"
+                manifestPlaceholders["appLabel"] = "@string/app_name_field_test"
+            }
             matchingFallbacks += "release"
             ndk { abiFilters.add("arm64-v8a") }
             // 交付包使用车机平台签名，首次迁移由现场卸载旧包后安装。
@@ -177,7 +182,8 @@ android {
         outputs.all {
             val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
             val suffix = if (variant.buildType.name == "release") "" else "-${variant.buildType.name}"
-            output.outputFileName = "xiaoji-v${variant.versionName}-$buildTimestamp$suffix.apk"
+            val appName = if (variant.applicationId.endsWith(".fieldtest")) "xiaoji-fieldtest" else "xiaoji"
+            output.outputFileName = "$appName-v${variant.versionName}-$buildTimestamp$suffix.apk"
         }
     }
 }

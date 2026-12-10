@@ -70,8 +70,8 @@ android {
         applicationId = "com.fuji.xiaoji"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "0.1.5"
+        versionCode = 16
+        versionName = "0.1.6"
 
         buildConfigField("String", "BUILD_TIME", "\"$buildTimeLabel\"")
         buildConfigField("String", "BUILD_ID", "\"$buildId\"")

@@ -70,8 +70,8 @@ android {
         applicationId = "com.fuji.xiaoji"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "0.1.5"
+        versionCode = 16
+        versionName = "0.1.6"
 
         buildConfigField("String", "BUILD_TIME", "\"$buildTimeLabel\"")
         buildConfigField("String", "BUILD_ID", "\"$buildId\"")
@@ -152,7 +152,6 @@ android {
         create("prod") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
-            ndk { abiFilters.add("arm64-v8a") }
             // 交付包使用车机平台签名，首次迁移由现场卸载旧包后安装。
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("boolean", "PRODUCTION", "true")
@@ -216,8 +215,9 @@ tasks.configureEach {
 
 androidComponents {
     onVariants(selector().withBuildType("prod")) { variant ->
-        // 车机直接下载 APK，压缩 ARM64 原生库，安装时由系统解压所需架构。
-        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+        // 车机预装包和从 AAB 生成的 APK 都直接加载未压缩的原生库。
+        variant.packaging.jniLibs.useLegacyPackaging.set(false)
+        variant.packaging.jniLibs.useLegacyPackagingFromBundle.set(false)
     }
 }
 

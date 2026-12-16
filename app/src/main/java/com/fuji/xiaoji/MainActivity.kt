@@ -2,10 +2,13 @@ package com.fuji.xiaoji
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.util.TypedValue
 import android.webkit.WebView
 import android.widget.Toast
 import android.widget.TextView
@@ -24,6 +27,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import kotlin.math.roundToInt
 import com.fuji.foundation.update.UpdateManager
 import com.fuji.xiaoji.web.HomeBridge
 import com.fuji.xiaoji.web.bridge.HomeBridgeHost
@@ -74,6 +78,49 @@ class MainActivity : AppHostActivity() {
         startHomeServices(savedInstanceState)
     }
 
+    // 分屏只改变主窗口尺寸，不必重建正在加载或已登录的 WebView。
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        updateHomeWindowLayout(isInMultiWindowMode)
+    }
+
+    private fun updateHomeWindowLayout(split: Boolean = isInMultiWindowMode) {
+        val bar = findViewById<View>(R.id.home_action_bar) ?: return
+        // 分屏仅收紧工具栏留白，保留按钮原有 48dp 的点击区域。
+        val verticalPadding = if (split) 4 else 12
+        val minHeight = if (split) 56 else 72
+        fun dp(value: Int) = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), bar.resources.displayMetrics,
+        ).roundToInt()
+        bar.minimumHeight = dp(minHeight)
+        bar.setPaddingRelative(bar.paddingStart, dp(verticalPadding), bar.paddingEnd, dp(verticalPadding))
+    }
+
+    private fun observeHomeWindowLayout(root: View, web: WebView) {
+        var lastGeometry: String? = null
+        val report = Runnable {
+            if (!root.isAttachedToWindow || web.width == 0 || web.height == 0) return@Runnable
+            val windowSize = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                windowManager.currentWindowMetrics.bounds.let { "${it.width()}x${it.height()}" }
+            } else {
+                "${window.decorView.width}x${window.decorView.height}"
+            }
+            val geometry = "multiWindow=$isInMultiWindowMode window=$windowSize " +
+                "root=${root.width}x${root.height} web=${web.width}x${web.height} " +
+                "padding=${root.paddingLeft},${root.paddingTop},${root.paddingRight},${root.paddingBottom}"
+            if (geometry != lastGeometry) {
+                lastGeometry = geometry
+                Timber.i("HomeWindow %s", geometry)
+            }
+        }
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            root.removeCallbacks(report)
+            root.post(report)
+        }
+        root.addOnLayoutChangeListener(listener)
+        web.addOnLayoutChangeListener(listener)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun createHomeWebView(savedInstanceState: Bundle?) {
         page = HomePageSettings.page(this)
@@ -112,6 +159,8 @@ class MainActivity : AppHostActivity() {
         }
         ViewCompat.requestApplyInsets(root)
         webView = findViewById(R.id.home_web_view)
+        updateHomeWindowLayout()
+        observeHomeWindowLayout(root, webView)
         val provider = WebView.getCurrentWebViewPackage()
         Timber.i("H5 WebView provider=%s version=%s sdk=%d local=%s",
             provider?.packageName, provider?.versionName, android.os.Build.VERSION.SDK_INT, page.bridgeEnabled)

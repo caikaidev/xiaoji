@@ -91,6 +91,8 @@
         android:theme="@style/Theme.Xiaoji">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:resizeableActivity="true"
             android:launchMode="singleTask"
             android:exported="true"
             android:screenOrientation="landscape">

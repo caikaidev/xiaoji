@@ -2,6 +2,7 @@ package com.fuji.xiaoji
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -73,6 +74,7 @@ class MainActivity : AppHostActivity() {
                 }
             }
         })
+        updateHomeWindowOrientation(isInMultiWindowMode, "create")
         createHomeWebView(savedInstanceState)
         // 保留原首页启动顺序，与 WebView 生命周期分离。
         startHomeServices(savedInstanceState)
@@ -81,7 +83,28 @@ class MainActivity : AppHostActivity() {
     // 分屏只改变主窗口尺寸，不必重建正在加载或已登录的 WebView。
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (permissionGateBlocked || isFinishing || isDestroyed) return
+        updateHomeWindowOrientation(isInMultiWindowMode, "modeChanged")
         updateHomeWindowLayout(isInMultiWindowMode)
+    }
+
+    private fun updateHomeWindowOrientation(split: Boolean, reason: String) {
+        val target = if (split) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        val before = requestedOrientation
+        var error = "none"
+        if (before != target) {
+            try {
+                requestedOrientation = target
+            } catch (e: RuntimeException) {
+                // 厂商系统可能拒绝方向请求；不影响首页继续运行。
+                error = e.javaClass.simpleName
+            }
+        }
+        Timber.i(
+            "HomeWindowOrientation reason=%s multiWindow=%s before=%d target=%d after=%d configOrientation=%d error=%s",
+            reason, split, before, target, requestedOrientation, resources.configuration.orientation, error,
+        )
     }
 
     private fun updateHomeWindowLayout(split: Boolean = isInMultiWindowMode) {
@@ -100,13 +123,26 @@ class MainActivity : AppHostActivity() {
         var lastGeometry: String? = null
         val report = Runnable {
             if (!root.isAttachedToWindow || web.width == 0 || web.height == 0) return@Runnable
-            val windowSize = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                windowManager.currentWindowMetrics.bounds.let { "${it.width()}x${it.height()}" }
-            } else {
-                "${window.decorView.width}x${window.decorView.height}"
+            fun frame(view: View): String {
+                val pos = IntArray(2)
+                view.getLocationOnScreen(pos)
+                return "${pos[0]},${pos[1]}+${view.width}x${view.height}"
             }
-            val geometry = "multiWindow=$isInMultiWindowMode window=$windowSize " +
-                "root=${root.width}x${root.height} web=${web.width}x${web.height} " +
+            fun bounds(rect: android.graphics.Rect) =
+                "${rect.left},${rect.top}+${rect.width()}x${rect.height()}"
+            val decor = window.decorView
+            val windowFrame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                bounds(windowManager.currentWindowMetrics.bounds)
+            } else frame(decor)
+            // Maximum metrics 是同一显示器的最大窗口参考，不代表分屏槽位。
+            val maxWindow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                bounds(windowManager.maximumWindowMetrics.bounds)
+            } else "n/a"
+            val bar = findViewById<View>(R.id.home_action_bar)
+            val geometry = "multiWindow=$isInMultiWindowMode requested=$requestedOrientation " +
+                "configOrientation=${resources.configuration.orientation} window=$windowFrame maxWindow=$maxWindow " +
+                "decor=${frame(decor)} root=${frame(root)} web=${frame(web)} " +
+                "bar=${bar?.let { frame(it) } ?: "n/a"} " +
                 "padding=${root.paddingLeft},${root.paddingTop},${root.paddingRight},${root.paddingBottom}"
             if (geometry != lastGeometry) {
                 lastGeometry = geometry

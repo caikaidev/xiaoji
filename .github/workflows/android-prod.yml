@@ -95,7 +95,7 @@ jobs:
       # 3. 执行 Gradle 云端编译签名
       - name: Build APK and AAB
         run: |
-          ./gradlew :foundation:test :app:testProdUnitTest :app:assembleProd :app:bundleProd \
+          ./gradlew :foundation:test :app:testXiaojiProdUnitTest :app:assembleXiaojiProd :app:bundleXiaojiProd \
             --no-daemon --stacktrace --console=plain
         env:
           SIGNING_KEYSTORE_PATH: /Users/ian/.android/signing/platform.jks
@@ -121,18 +121,18 @@ jobs:
         id: stage_apk
         run: >-
           python3 .github/scripts/apk_provenance.py stage
-          --apk-dir "app/build/outputs/apk/prod"
+          --apk-dir "app/build/outputs/apk/xiaoji/prod"
           --staging-dir "$RUNNER_TEMP/apk-staging"
 
       # 5. AAB 与 APK 同名，并以此作为 GitHub 产物名
       - name: Prepare Artifact Names
         run: |
-          APK=$(ls "app/build/outputs/apk/prod/"*.apk | head -n 1)
+          APK=$(ls "app/build/outputs/apk/xiaoji/prod/"*.apk | head -n 1)
           BASE=$(basename "$APK" .apk)
-          BUNDLE_DIR="app/build/outputs/bundle/prod"
+          BUNDLE_DIR="app/build/outputs/bundle/xiaojiProd"
           mv "$BUNDLE_DIR/"*.aab "$BUNDLE_DIR/${BASE}.aab"
           echo "ARTIFACT_BASE=${BASE}" >> "$GITHUB_ENV"
-          ls -l "app/build/outputs/apk/prod/" "$BUNDLE_DIR/"
+          ls -l "app/build/outputs/apk/xiaoji/prod/" "$BUNDLE_DIR/"
 
       # 6. 直接上传单个原始 APK（不打 ZIP），artifact 名即暂存文件名
       - name: Upload APK
@@ -149,7 +149,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.ARTIFACT_BASE }}-aab
-          path: app/build/outputs/bundle/prod/*.aab
+          path: app/build/outputs/bundle/xiaojiProd/*.aab
           retention-days: 3
 
       # 8. 生成构建溯源 build-info.json，并写入 Actions Summary

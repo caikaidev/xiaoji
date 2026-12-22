@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 司机端资源覆盖：同名资源会替换 src/main 中的版本。 -->
+<resources>
+    <string name="app_name">小集司机端</string>
+</resources>

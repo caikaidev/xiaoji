@@ -104,14 +104,15 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 宿主 Manifest 需声明自己的 Service 及其 `foregroundServiceType` 对应权限，其余权限、Receiver、FileProvider 由 foundation 合并进来。
 
 ## 构建
-- 本地调试用 `./gradlew assembleDebug`，交付用 `./gradlew :app:assembleProd`。
-- `./gradlew test`
+- 工程按 `app` 维度分为两个 flavor：`xiaoji`（小集，包名 `com.fuji.xiaoji`）和 `driver`（小集司机端，包名 `com.fuji.xiaoji.driver`），两者可同机安装。司机端专属代码、资源和 Manifest 覆盖放在 `app/src/driver/`。
+- 本地调试用 `./gradlew :app:assembleXiaojiDebug` 或 `./gradlew :app:assembleDriverDebug`；交付用 `./gradlew :app:assembleXiaojiProd`（司机端为 `assembleDriverProd`）。`assembleProd` 会同时打两个 flavor。
+- `./gradlew test`，或按变体运行 `:app:testXiaojiProdUnitTest`、`:app:testDriverProdUnitTest`
 - 升级接口统一使用业务 HTTP 地址（`xiaoji.http.url`）下的 `/app-api/app/version`。
-- Prod 需要正式签名。本地构建时设置 `SIGNING_KEYSTORE_PATH`、`SIGNING_KEYSTORE_PASSWORD`、`SIGNING_KEY_ALIAS` 和 `SIGNING_KEY_PASSWORD`。
-- 本地 Prod APK 命名为 `xiaoji-v{versionName}-{yyyyMMdd-HHmmss}-prod.apk`。CI 上传前会在 `-prod` 后追加提交短 SHA、run ID 和 attempt。
+- 两个 flavor 的 Prod 都使用车机平台签名，打包前都经过 `verifyProdPlatformSigning` 检查。本地构建时设置 `SIGNING_KEYSTORE_PATH`、`SIGNING_KEYSTORE_PASSWORD`、`SIGNING_KEY_ALIAS` 和 `SIGNING_KEY_PASSWORD`。
+- 本地 Prod APK 命名为 `xiaoji-v{versionName}-{yyyyMMdd-HHmmss}-prod.apk`（输出到 `app/build/outputs/apk/xiaoji/prod/`）；司机端为 `xiaoji-driver-v…-prod.apk`（`apk/driver/prod/`）。CI 上传前会在 `-prod` 后追加提交短 SHA、run ID 和 attempt。
 
 ## 发布（GitHub Actions + 1Password）
-- 每个 PR 合入 `main` 后只构建一次 Prod，产出正式签名的 APK 和 AAB。Prod 的调试设置可通过密码解锁。
+- 每个 PR 合入 `main` 后只构建一次小集 Prod（`xiaoji` flavor），产出正式签名的 APK 和 AAB。Prod 的调试设置可通过密码解锁。
 - 合入前需要测试时，在 Actions 选择 `Build and Sign Android Prod`，点击 `Run workflow` 并选择当前分支。构建成功后可在该次运行的 Artifacts 中下载 `.apk`。
 - 前置：仓库 Secret `OP_SERVICE_ACCOUNT_TOKEN`（1Password 服务账号 Token，`ops_...`）；1Password Vault `Android-Release-CI` 下的 Item `release-signing`，字段 `keystore_base64`、`store_password`、`key_alias`、`key_password`。
 

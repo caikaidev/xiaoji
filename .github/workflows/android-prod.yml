@@ -98,7 +98,7 @@ jobs:
           ./gradlew :foundation:test :app:testProdUnitTest :app:assembleProd :app:bundleProd \
             --no-daemon --stacktrace --console=plain
         env:
-          SIGNING_KEYSTORE_PATH: /home/runner/.android/signing/platform.jks
+          SIGNING_KEYSTORE_PATH: /Users/ian/.android/signing/platform.jks
           # 与本机 local.properties 对应；密钥只从 Secrets 注入。
           # 仓库变量仍为旧默认地址时，让 Gradle 使用新版默认值。
           XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL != 'http://120.26.47.4:9611' && vars.XIAOJI_HTTP_URL || '' }}

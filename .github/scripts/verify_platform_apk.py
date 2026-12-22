@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """校验实际产物的签名；不读取或打印私钥与签名口令。"""
 
+import argparse
 import os
 import re
 import subprocess
@@ -44,12 +45,15 @@ def verify(apk_dir: Path, fingerprint_file: Path, sdk: Path) -> str:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apk-dir", default="app/build/outputs/apk/xiaoji/prod")
+    args = parser.parse_args()
     sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     if not sdk:
         print("::error::缺少 Android SDK 路径", file=sys.stderr)
         return 1
     try:
-        actual = verify(Path("app/build/outputs/apk/prod"), Path("config/platform-signing.sha256"), Path(sdk))
+        actual = verify(Path(args.apk_dir), Path("config/platform-signing.sha256"), Path(sdk))
     except ValueError as error:
         print(f"::error::平台 APK 签名验证失败：{error}", file=sys.stderr)
         return 1

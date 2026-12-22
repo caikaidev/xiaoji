@@ -85,7 +85,7 @@ CI 服务账号需要能读取此条目。原 `release-signing` 条目可保留�
 
 ## 5. 验收
 
-PR 的 `Validate Android Changes` 工作流编译 Prod 源码并运行应用／基础库单元测试、H5 Bridge 测试和签名发布门禁测试。此阶段只做编译测试，不依赖平台私钥。合并后的正式 APK/AAB 继续由 `android-prod.yml` 构建。
+PR 的 `Validate Android Changes` 工作流编译小集与司机端的 Prod 源码、打司机端 Debug 包，并运行应用／基础库单元测试、H5 Bridge 测试和签名发布门禁测试。此阶段只做编译测试，不依赖平台私钥。合并后的正式 APK/AAB 继续由 `android-prod.yml` 构建。
 
 1. **新签名与独立 UID**：CI 两级证书校验通过，`build-info.json` 的签名指纹与上述值一致；目标车机实际获授任务与权限管理能力，未使用 system UID。
 2. **全新车机安装**：记录初始化前后授权状态；可自动处理的项目不再弹框。仍未核实的厂商项保持原有提示；完成后验证后台语音、重启、自启动与海康取流。

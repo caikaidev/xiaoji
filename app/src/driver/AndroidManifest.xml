@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    司机端 Manifest 覆盖层：与 src/main/AndroidManifest.xml 合并。
+    司机端专属的 Activity、Service、权限或对 main 组件的覆盖（tools:node / tools:replace）写在这里。
+    组件里需要引用包名时使用 ${applicationId}，不要写死 com.fuji.xiaoji。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application />
+
+</manifest>

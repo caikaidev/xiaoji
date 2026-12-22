@@ -15,8 +15,8 @@ concurrency:
 
 jobs:
   validate:
-    name: Compile Prod and Run Tests
-    runs-on: ubuntu-latest
+    name: Compile Prod/Driver and Run Tests
+    runs-on: [self-hosted, macOS, ARM64, mini]
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -41,8 +41,10 @@ jobs:
       - name: Grant Execute Permission for gradlew
         run: chmod +x gradlew
 
-      # UnitTest 编译真实 Prod 源码及资源，不执行 APK/AAB 打包，不需要签名密钥。
+      # UnitTest 编译小集与司机端的真实 Prod 源码及资源，不执行 Prod APK/AAB 打包，不需要签名密钥。
+      # 司机端 Debug 包使用 debug 签名，用于检查 driver Manifest 合并与打包。
       - name: Compile and Test Android
         run: >-
-          ./gradlew :foundation:testDebugUnitTest :app:testProdUnitTest
+          ./gradlew :foundation:testDebugUnitTest
+          :app:testXiaojiProdUnitTest :app:testDriverProdUnitTest :app:assembleDriverDebug
           --no-daemon --stacktrace --console=plain

@@ -119,6 +119,21 @@ android {
         buildConfigField("int", "VOICE_IAT_VAD_EOS", buildValue("xiaoji.voice.iatVadEos", "1000"))
     }
 
+    // app 维度区分同一套代码产出的不同 App；各 flavor 包名不同，可在同一台设备共存。
+    // 专属代码与资源放在 src/<flavor>/，运行时用 BuildConfig.FLAVOR 区分。
+    flavorDimensions += "app"
+    productFlavors {
+        create("xiaoji") {
+            dimension = "app"
+            // 保持原包名与产物，未指定 flavor 的 IDE 同步与调试默认选它。
+            isDefault = true
+        }
+        create("driver") {
+            dimension = "app"
+            applicationIdSuffix = ".driver"
+        }
+    }
+
     signingConfigs {
         // 正式签名从环境变量读取（CI 中由 1Password 注入），不要把密码提交进仓库
         create("release") {
@@ -170,13 +185,15 @@ android {
     kotlinOptions {
         jvmTarget = "11"
     }
-    // APK 命名：xiaoji-v{版本号}-{打包时间}.apk，如 xiaoji-v0.0.1-20261018-1630.apk；非 release 追加构建类型后缀
+    // APK 命名：xiaoji-v{版本号}-{打包时间}.apk，如 xiaoji-v0.0.1-20261018-1630.apk；非 release 追加构建类型后缀。
+    // 司机端以 xiaoji-driver- 开头，避免与小集产物混淆。
     applicationVariants.all {
         val variant = this
         outputs.all {
             val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
             val suffix = if (variant.buildType.name == "release") "" else "-${variant.buildType.name}"
-            output.outputFileName = "xiaoji-v${variant.versionName}-$buildTimestamp$suffix.apk"
+            val app = if (variant.flavorName == "xiaoji") "xiaoji" else "xiaoji-${variant.flavorName}"
+            output.outputFileName = "$app-v${variant.versionName}-$buildTimestamp$suffix.apk"
         }
     }
 }
@@ -207,8 +224,17 @@ val verifyProdPlatformSigning = tasks.register("verifyProdPlatformSigning") {
         }
     }
 }
+// 所有 flavor 的 Prod 都使用车机平台签名，签名与打包任务统一挂上门禁。
+val prodSigningGatedTasks: Set<String> = buildSet {
+    add("assembleProd")
+    add("bundleProd")
+    android.productFlavors.forEach { flavor ->
+        val variant = flavor.name.replaceFirstChar { it.uppercase() } + "Prod"
+        addAll(listOf("validateSigning$variant", "package$variant", "sign${variant}Bundle", "assemble$variant", "bundle$variant"))
+    }
+}
 tasks.configureEach {
-    if (name in setOf("validateSigningProd", "packageProd", "signProdBundle", "assembleProd", "bundleProd")) {
+    if (name in prodSigningGatedTasks) {
         dependsOn(verifyProdPlatformSigning)
     }
 }

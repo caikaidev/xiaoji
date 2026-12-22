@@ -13,7 +13,7 @@ jobs:
   build:
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     name: Build Prod APK & AAB
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, ARM64, mini]
     env:
       # APK 文件名中的时间戳按北京时间生成
       TZ: Asia/Shanghai

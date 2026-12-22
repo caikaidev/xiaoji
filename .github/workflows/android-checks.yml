@@ -16,7 +16,7 @@ concurrency:
 jobs:
   validate:
     name: Compile Prod/Driver and Run Tests
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, ARM64, mini]
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4

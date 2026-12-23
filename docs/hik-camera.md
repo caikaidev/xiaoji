@@ -36,7 +36,7 @@ WS 和 H5 的关闭指令均返回已忽略，保留当前前台应用。H5 返�
 | 信号 | 小集行为 |
 | --- | --- |
 | 左转（17）、右转（18） | 按包名启动 `com.hikauto.preview` 的系统入口，画面和通道由海康应用决定。同一方向持续上报仅处理一次，回正后再转或改变方向可触发新请求。 |
-| BSD 告警 | 首条回调请求打开同一外部应用。连续回调按接收时间去重，安静至少 5 秒后再来报视为新告警。告警停止后保留当前前台应用。 |
+| BSD 告警 | 首条回调打开海康，后续每条 BSD 回调按本机接收时间续期。最后一条之后静默 5 秒即结束本轮。若告警原本打断主屏全屏的小集、海康仍在前台、没有持续转向或倒车，则将小集原任务置前。 |
 | 倒车（16） | 同样按包名打开海康应用；持续倒车只触发一次。 |
 | 回正（0～15） | 重置档位去重状态，保持当前页面。 |
 | 语音返回小集 | 后端沿用 `open_app`，传 `data.package = "com.fuji.xiaoji"`，客户端明确唤回小集主任务。 |
@@ -46,13 +46,13 @@ WS 和 H5 的关闭指令均返回已忽略，保留当前前台应用。H5 返�
 ## 现场日志怎么查
 
 - 首次启动查 `PlatformPermissions`。逐项授权和回读之后，`event=startup_gate` 汇总能否进入业务、阻塞项及其状态、此次跳过的未知厂商项。结果变化时才写新行。
-- 从 `gear_received` 或 `bsd_received` 找到 `CameraTrace id`，沿同一 ID 查处理结果。回正、重复档位分别记为 `neutral_keep_foreground`、`duplicate_gear`（每段只记一次原因）。BSD 连报或乱序会记录 `gapMs`。模拟 BSD 在入口标为 `origin=mock`，会绕过真实告警去重。
+- 从 `gear_received` 或 `bsd_received` 找到 `CameraTrace id`，沿同一 ID 查处理结果。回正、重复档位分别记为 `neutral_keep_foreground`、`duplicate_gear`（每段只记一次原因）。BSD 连报记录 `gapMs`，过期或乱序回调标为 `stale_bsd`。模拟 BSD 标为 `origin=mock`，同样参与计时。查 `bsd_return_armed`、`bsd_quiet` 可核对原任务和恢复或跳过的原因；`bsd_return_observed` 记录请求恢复约一秒后实际采样的任务和页面。
 - `external_open` 给出入口来源，可关联 WS 指令流水号或 H5 请求 ID。前台判断记录包名、完整 Activity、屏幕、规则数和采样来源；`external_already_foreground` 表示当前实现按目标包去重。`external_launch_failed` 表示提交启动时抛出异常。
 - `external_launch_requested` 表示系统已接收启动请求。按同一个 `cameraTrace`（语音返回小集按同一 WS 流水号）查 `AppLaunch event=host_after_launch`：约一秒后的 `observed` 区分目标包、其他包和无法准确判断，`topActivity` 给出当时的页面。连续切页时以采样时刻为准，首帧及实际通道需要在海康画面核对。
 
 ## 现场验收
 
 1. 在设置中点「打开海康预览」，确认系统前台包为 `com.hikauto.preview`。用 H5 和 WS 分别指定总览、后视和通道编号，验证均进入同一应用。
-2. 分别触发左转、右转、倒车和 BSD。回正、告警静默超过 5 秒、或下发关闭指令时，海康应用继续显示。
+2. 在小集设置页触发 BSD，确认打开海康；第 4 秒再触发一次，应在第 9 秒左右回到原设置页。告警前在导航或海康、途中切走、超时时还在倒车或转向时，验证不会抢回小集。单独触发档位、手动打开或下发关闭指令仍按原流程。
 3. 语音唤醒后由服务端下发 `open_app` 打开 `com.fuji.xiaoji`；确认返回小集。同一持续档位或连续告警不会重复拉起。新一轮信号仍可打开海康。
 4. 在现场测试页点「导出诊断日志和历史快照」。小集能记录启动请求及失败原因；外部应用的首帧、截图和实际镜头需在车机核对。

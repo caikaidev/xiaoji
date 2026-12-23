@@ -25,6 +25,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     private var active = true
     private var revision = 0L
     private val signals = HikPreviewSignals()
+    private val alarms = BsdAlarmPreview(app) { signals.gearNeedsPreview }
     private var lastLoggedSkippedGear: GearSignal? = null
 
     private val listener = object : HikRecordNotificationObserver() {
@@ -93,7 +94,12 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
 
         override fun onServiceDisConnected() {
             registration.log("sdk_disconnected", "observer=record")
-            main.post { if (active) revision++ }
+            main.post {
+                if (active) {
+                    revision++
+                    alarms.cancel()
+                }
+            }
         }
     }
 
@@ -140,13 +146,14 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
         }
         lastLoggedSkippedGear = null
         val origin = if (signal == GearSignal.REVERSE) PreviewLaunchOrigin.REVERSE else PreviewLaunchOrigin.TURN
-        requestPreview(app, origin, "海康档位 ${signal.position}", trace)
+        HikPreviewApp.openForVehicle(app, origin, "海康档位 ${signal.position}", trace)
     }
 
     fun stop() {
         registration.log("monitor_stop", "observer=detach")
         if (registered === this) registered = null
         active = false
+        alarms.cancel()
         scope.cancel()
         runCatching { HikRecordNotificationManager.getInstance().detachRecordNotificationObserver(listener) }
             .onSuccess { registration.log("monitor_detached", "accepted=$it") }
@@ -156,6 +163,17 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
     companion object {
         private val main = Handler(Looper.getMainLooper())
         private var registered: HikVehicleMonitor? = null
+        private var standaloneTest: BsdAlarmPreview? = null
+
+        fun releaseBsdReturn() {
+            registered?.alarms?.clearTarget()
+            standaloneTest?.clearTarget()
+        }
+
+        fun stopStandaloneTest() {
+            standaloneTest?.cancel()
+            standaloneTest = null
+        }
 
         /** 现场采集的样本，时间字段保留原值以便核对。只供调试测试页调用。 */
         fun simulateBsdAlarm(app: Application) {
@@ -167,6 +185,9 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
 
         private fun dispatchBsdAlarm(app: Application, alarm: BSDAlarmResponse?, monitor: HikVehicleMonitor?, simulated: Boolean) {
             val receivedAt = SystemClock.elapsedRealtime()
+            // 没有录像服务时仍可从现场测试页模拟一整轮。该入口只在主线程调用。
+            val controller = monitor?.alarms ?: standaloneTest ?: BsdAlarmPreview(app) { false }.also { standaloneTest = it }
+            controller.received(receivedAt)
             val trace = CameraTrace()
             val monitorId = monitor?.registration?.id
             val channel = alarm?.chanNo
@@ -176,34 +197,17 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                 "payload=${alarm != null} chanNo=$channel detailType=$detail alarmTime=$alarmTime " +
                 "speed=${alarm?.speed} picture=${!alarm?.picName.isNullOrBlank()} video=${!alarm?.videoName.isNullOrBlank()}")
             main.post {
-                if (!simulated && monitor?.active != true) {
+                if (monitor?.active == false || (monitor == null && controller !== standaloneTest)) {
                     trace.log("ignored", "reason=monitor_stopped")
                     return@post
                 }
                 val source = "${if (simulated) "模拟 " else ""}BSD 报警 chanNo=$channel detailType=$detail"
-                if (!simulated && monitor != null) {
-                    val previous = monitor.signals.lastAlarmAt
-                    if (!monitor.signals.onAlarm(receivedAt)) {
-                        val gapMs = previous?.let { receivedAt - it }
-                        val reason = if (gapMs != null && gapMs < 0) "out_of_order_bsd" else "continuous_bsd"
-                        trace.log("ignored", "reason=$reason gapMs=$gapMs monitor=$monitorId")
-                        return@post
-                    }
-                }
-                if (requestPreview(app, PreviewLaunchOrigin.BSD, source, trace) && monitor != null) {
+                if (controller.handle(receivedAt, source, trace) && monitor != null) {
                     // 已交给外部页面，告警前发出的档位查询不能再触发启动。
                     monitor.revision++
                 }
             }
         }
-
-        private fun requestPreview(app: Application, origin: PreviewLaunchOrigin, source: String, trace: CameraTrace): Boolean =
-            try {
-                HikPreviewApp.open(app, origin, source, trace) != HikPreviewApp.Result.IGNORED
-            } catch (_: RuntimeException) {
-                // 启动失败已记入本次车辆事件的日志，继续监听后续事件。
-                false
-            }
 
         fun start(app: Application): HikVehicleMonitor? {
             val trace = CameraTrace()
@@ -215,6 +219,7 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
                 HikRecordEngineeringTruckManager.init(app)
                 val monitor = HikVehicleMonitor(app, trace)
                 if (HikRecordNotificationManager.getInstance().attachRecordNotificationObserver(monitor.listener)) {
+                    stopStandaloneTest()
                     registered = monitor
                     trace.log("monitor_attached", "accepted=true")
                     monitor.queryGear()

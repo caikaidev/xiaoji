@@ -1,6 +1,7 @@
 package com.fuji.xiaoji.websocket
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -24,7 +25,8 @@ import timber.log.Timber
 /** 按包名拉起外部应用或返回小集主任务。启动与宿主生命周期在主线程，系统前台观测在后台线程。 */
 internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
     private const val TAG = "AppLaunch"
-    private val resumed = linkedMapOf<Activity, Long>()
+    private data class Resume(val sequence: Long, val since: Long)
+    private val resumed = linkedMapOf<Activity, Resume>()
     private var resumeSequence = 0L
     private val handler = Handler(Looper.getMainLooper())
     private val observations = CoroutineScope(Dispatchers.IO)
@@ -120,13 +122,38 @@ internal object ExternalAppLauncher : Application.ActivityLifecycleCallbacks {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
     }
 
+    /** 只恢复信号到达时已有焦点的全屏页面，后排队的信号不能认领刚打开的小集。 */
+    @MainThread
+    fun focusedTaskAt(receivedAt: Long): Int? {
+        val host = currentActivity() ?: return null
+        val resume = resumed[host] ?: return null
+        if (resume.since > receivedAt || !host.hasWindowFocus() || host.isInMultiWindowMode ||
+            host.isInPictureInPictureMode || host.window.peekDecorView()?.display?.displayId != Display.DEFAULT_DISPLAY ||
+            host is com.fuji.xiaoji.voice.ui.VoicePanelActivity) return null
+        return host.taskId.takeIf { it >= 0 }
+    }
+
+    /** 仅将仍然存在的小集任务置前，保留栈顶设置页等原页面。 */
+    @Suppress("DEPRECATION")
+    @MainThread
+    fun restoreOwnTask(context: Context, taskId: Int): Boolean {
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return false
+        val task = manager.appTasks.firstOrNull {
+            val info = it.taskInfo
+            val id = if (android.os.Build.VERSION.SDK_INT >= 29) info.taskId else info.id
+            id == taskId
+        } ?: return false
+        task.moveToFront()
+        return true
+    }
+
     private fun currentActivity(): Activity? {
         val active = resumed.keys.filterNot { it.isFinishing || it.isDestroyed }
         return active.lastOrNull { it.hasWindowFocus() } ?: active.lastOrNull()
     }
 
     override fun onActivityResumed(activity: Activity) {
-        resumed[activity] = ++resumeSequence
+        resumed[activity] = Resume(++resumeSequence, SystemClock.elapsedRealtime())
     }
 
     override fun onActivityPaused(activity: Activity) { resumed.remove(activity) }

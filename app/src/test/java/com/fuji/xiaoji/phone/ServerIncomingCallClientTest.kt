@@ -15,37 +15,30 @@ import java.io.IOException
 
 class ServerIncomingCallClientTest {
     @Test
-    fun `来电上报发送设备号与号码并解析开启接听和播报字段`() = runBlocking {
+    fun `只上报设备号与号码且车机播报不会开启手机监听`() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(
                 MockResponse().setBody(
-                    """{"code":0,"msg":"success","data":{"enableAnswer":true,"listen":true,"content":"调度员来电，是否接听？"}}""",
+                    """{"code":0,"msg":"success","data":{"type":"app","equipCode":"vehicle","cmdType":"tts","timestamp":123456789,"content":"语音播报内容","listen":true}}""",
                 ),
             )
-            val before = System.currentTimeMillis()
-            val decision = ServerIncomingCallClient(OkHttpClient(), clientType = "phone").reportCancellable(
+            val decision = ServerIncomingCallClient(OkHttpClient()).reportCancellable(
                 baseUrl = server.url("/gateway/").toString(),
                 equipCode = "driver-uuid-1",
-                version = "0.1.8",
                 phone = "13800138000",
-                callerName = "张调度",
             )
             val request = server.takeRequest()
             assertEquals("POST", request.method)
-            assertEquals("/gateway/app-api/app/incomingCall", request.path)
+            assertEquals("/gateway/app-api/app/phone-call/incoming", request.path)
             assertTrue(request.getHeader("Content-Type")!!.startsWith("application/json"))
             val body = JSONObject(request.body.readUtf8())
-            assertEquals("app", body.getString("type"))
+            assertEquals(2, body.length())
             assertEquals("driver-uuid-1", body.getString("equipCode"))
-            assertEquals("0.1.8", body.getString("version"))
-            assertEquals("phone", body.getString("client_type"))
             assertEquals("13800138000", body.getString("phone"))
-            assertEquals("张调度", body.getString("callerName"))
-            assertTrue(body.getLong("timestamp") in before..System.currentTimeMillis())
-
-            assertTrue(decision.enableAnswer)
-            assertTrue(decision.listen)
-            assertEquals("调度员来电，是否接听？", decision.announcement)
+            assertTrue(decision.vehicleTts)
+            assertFalse(decision.enableAnswer)
+            assertFalse(decision.listen)
+            assertNull(decision.announcement)
         }
     }
 
@@ -71,26 +64,18 @@ class ServerIncomingCallClientTest {
         assertTrue(ServerIncomingCallClient.parse("""{"code":0,"data":{"answerEnabled":"1"}}""").enableAnswer)
         assertTrue(ServerIncomingCallClient.parse("""{"code":0,"data":{"enabled":1}}""").enableAnswer)
         val listenOnly = ServerIncomingCallClient.parse("""{"code":0,"data":{"listen":true}}""")
-        assertTrue(listenOnly.enableAnswer)
+        assertFalse(listenOnly.enableAnswer)
         assertTrue(listenOnly.listen)
     }
 
     @Test
-    fun `无号码和无 clientType 时省略可选字段`() {
+    fun `无号码时不发送请求`() {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody("""{"code":0,"data":{"enableAnswer":false}}"""))
-            val decision = ServerIncomingCallClient(OkHttpClient(), clientType = "").report(
-                baseUrl = server.url("/").toString(),
-                equipCode = "device-1",
-                version = "1.0.0",
-                phone = null,
-                callerName = null,
-            )
-            assertFalse(decision.enableAnswer)
-            val body = JSONObject(server.takeRequest().body.readUtf8())
-            assertFalse(body.has("client_type"))
-            assertFalse(body.has("phone"))
-            assertFalse(body.has("callerName"))
+            val base = server.url("/").toString()
+            assertThrows(IllegalArgumentException::class.java) {
+                ServerIncomingCallClient().report(base, "device-1", null)
+            }
+            assertEquals(0, server.requestCount)
         }
     }
 
@@ -105,8 +90,8 @@ class ServerIncomingCallClientTest {
             )) {
                 server.enqueue(MockResponse().setResponseCode(code).setBody(body))
                 assertThrows(IOException::class.java) {
-                    ServerIncomingCallClient(OkHttpClient(), clientType = "phone")
-                        .report(server.url("/").toString(), "device-1", "1.0", "13800138000")
+                    ServerIncomingCallClient(OkHttpClient())
+                        .report(server.url("/").toString(), "device-1", "13800138000")
                 }
             }
         }

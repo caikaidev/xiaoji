@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 /** 后端对司机端来电的决策结果；默认不开启，避免干扰司机私人电话。 */
 internal data class IncomingCallDecision(
     val enableAnswer: Boolean,
+    val vehicleTts: Boolean = false,
     val announcement: String? = null,
     val listen: Boolean = false,
 )
@@ -28,30 +29,23 @@ internal data class IncomingCallDecision(
 internal class ServerIncomingCallClient(
     private val client: OkHttpClient = defaultHttpClient,
     private val codec: ServerPacketCodec = ServerPacketCodec.http(),
-    private val clientType: String = BuildConfig.CLIENT_TYPE,
     private val path: String = BuildConfig.INCOMING_CALL_PATH,
 ) {
     fun report(
         baseUrl: String,
         equipCode: String,
-        version: String,
         phone: String?,
-        callerName: String? = null,
-        clientType: String = this.clientType,
     ): IncomingCallDecision {
-        val request = buildRequest(baseUrl, equipCode, version, phone, callerName, clientType)
+        val request = buildRequest(baseUrl, equipCode, phone)
         return client.newCall(request).execute().use(::parseResponse)
     }
 
     suspend fun reportCancellable(
         baseUrl: String,
         equipCode: String,
-        version: String,
         phone: String?,
-        callerName: String? = null,
-        clientType: String = this.clientType,
     ): IncomingCallDecision {
-        val request = buildRequest(baseUrl, equipCode, version, phone, callerName, clientType)
+        val request = buildRequest(baseUrl, equipCode, phone)
         return suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
@@ -74,31 +68,20 @@ internal class ServerIncomingCallClient(
     private fun buildRequest(
         baseUrl: String,
         equipCode: String,
-        version: String,
         phone: String?,
-        callerName: String?,
-        clientType: String,
     ): Request {
         require(equipCode.isNotBlank()) { "设备编号为空" }
-        val body = JSONObject()
-            .put("type", "app")
-            .put("equipCode", equipCode)
-            .put("timestamp", System.currentTimeMillis())
-            .put("version", version)
-        if (clientType.isNotBlank()) body.put("client_type", clientType)
         val cleanPhone = phone?.trim().orEmpty()
-        if (cleanPhone.isNotBlank()) body.put("phone", cleanPhone)
-        val cleanCaller = callerName?.trim().orEmpty()
-        if (cleanCaller.isNotBlank()) body.put("callerName", cleanCaller)
+        require(cleanPhone.isNotBlank()) { "来电号码为空" }
+        val body = JSONObject().put("equipCode", equipCode).put("phone", cleanPhone)
         val endpoint = baseUrl.trimEnd('/') + "/" + path.trimStart('/')
         val request = Request.Builder()
             .url(endpoint)
             .post(codec.body(body.toString()))
             .build()
         Timber.tag("CellularCallDiag").i(
-            "event=incoming_report_request method=POST path=%s hasPhone=%s hasCaller=%s",
+            "event=incoming_report_request method=POST path=%s",
             request.url.encodedPath,
-            cleanPhone.isNotBlank(), cleanCaller.isNotBlank(),
         )
         return request
     }
@@ -135,9 +118,13 @@ internal class ServerIncomingCallClient(
                 Timber.tag("CellularCallDiag").w("event=incoming_report_invalid_data")
                 throw IOException("来电上报 data 格式错误")
             }
+            // HTTP 回显的车机指令由后端通过 WS 投递，手机不重复播放或开启麦克风。
+            if (data.optString("cmdType") == "tts") {
+                return IncomingCallDecision(enableAnswer = false, vehicleTts = true)
+            }
             val listen = data.optionalFlag("listen") ?: false
             val enableAnswer = data.optionalFlag("enableAnswer", "voiceAnswer", "answerEnabled", "enabled")
-                ?: listen
+                ?: false
             val announcement = listOf("content", "ttsContent", "message", "announcement")
                 .firstNotNullOfOrNull { key ->
                     (data.opt(key) as? String)?.trim()?.takeIf { it.isNotEmpty() && it.length <= 1_000 }

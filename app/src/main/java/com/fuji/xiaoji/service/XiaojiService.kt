@@ -304,7 +304,7 @@ class XiaojiService : KeepAliveService() {
         if (callState != TelephonyManager.CALL_STATE_RINGING ||
             number.isBlank() || announcementStarted || number == incomingNumber) return
         incomingNumber = number
-        CellularCallDiagnostics.caller = "已收到号码，正在匹配通讯录"
+        CellularCallDiagnostics.caller = "已收到来电号码"
         lookupCaller(callGeneration)
     }
 
@@ -312,6 +312,15 @@ class XiaojiService : KeepAliveService() {
         if (!isRinging(session) || announcementStarted) return
         val number = incomingNumber
         if (number == null && !allowUnknown) return
+        if (BuildConfig.INCOMING_CALL_SERVER_GATE) {
+            if (number.isNullOrBlank()) {
+                CellularCallDiagnostics.stage = "未获取来电号码，暂不上报"
+                return
+            }
+            CellularCallDiagnostics.caller = "已收到来电号码"
+            reportIncomingCallToServer(session, number)
+            return
+        }
         val request = ++lookupGeneration
         scope.launch {
             val label = withContext(Dispatchers.IO) {
@@ -325,16 +334,12 @@ class XiaojiService : KeepAliveService() {
                 "陌生号码" -> "号码未匹配到联系人"
                 else -> "已匹配通讯录联系人"
             }
-            if (BuildConfig.INCOMING_CALL_SERVER_GATE) {
-                reportIncomingCallToServer(session, number, label)
-            } else {
-                maybeAnnounce(session)
-            }
+            maybeAnnounce(session)
         }
     }
 
     /** 司机端：来电为个人手机，必须先上报后端并等待返回是否开启语音接听。 */
-    private fun reportIncomingCallToServer(session: Int, number: String?, label: String) {
+    private fun reportIncomingCallToServer(session: Int, number: String) {
         if (!isRinging(session)) return
         incomingCallReportJob?.cancel()
         CellularCallDiagnostics.stage = "正在上报来电，等待后端确认"
@@ -342,15 +347,18 @@ class XiaojiService : KeepAliveService() {
             try {
                 val equipCode = AppDeviceIdentity.equipCode(this@XiaojiService)
                 val baseUrl = ServerEndpointSettings.httpUrl(this@XiaojiService)
-                val callerName = label.takeUnless { it == "有电话" || it == "陌生号码" }
                 val decision = incomingCallClient.reportCancellable(
                     baseUrl = baseUrl,
                     equipCode = equipCode,
-                    version = BuildConfig.VERSION_NAME,
                     phone = number,
-                    callerName = callerName,
                 )
                 if (!isRinging(session)) return@launch
+                if (decision.vehicleTts) {
+                    serverCallGateState = ServerCallGateState.DENIED
+                    CellularCallDiagnostics.stage = "来电上报成功，车机播报由后端下发"
+                    CellularCallDiagnostics.trace("incoming_report_decision", "target=vehicle")
+                    return@launch
+                }
                 if (!decision.enableAnswer) {
                     serverCallGateState = ServerCallGateState.DENIED
                     serverCallDecision = decision

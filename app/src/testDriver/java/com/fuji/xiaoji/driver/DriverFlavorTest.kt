@@ -42,7 +42,7 @@ class DriverFlavorTest {
     }
 
     @Test
-    fun driverSendsPhoneClientTypeInTokenVersionAndIncomingCallApis() {
+    fun driverSendsClientTypeOnlyInTokenAndVersionRequests() {
         MockWebServer().use { server ->
             val base = server.url("/").toString()
 
@@ -59,9 +59,10 @@ class DriverFlavorTest {
             assertEquals("driver-uuid", versionBody.getString("equipCode"))
 
             server.enqueue(MockResponse().setBody("""{"code":0,"data":{"enableAnswer":true}}"""))
-            val decision = ServerIncomingCallClient(OkHttpClient()).report(base, "driver-uuid", "0.1.8", "13800138000")
+            val decision = ServerIncomingCallClient(OkHttpClient()).report(base, "driver-uuid", "13800138000")
             val callBody = JSONObject(server.takeRequest().body.readUtf8())
-            assertEquals("phone", callBody.getString("client_type"))
+            assertEquals(2, callBody.length())
+            assertEquals("13800138000", callBody.getString("phone"))
             assertEquals("driver-uuid", callBody.getString("equipCode"))
             assertTrue(decision.enableAnswer)
         }

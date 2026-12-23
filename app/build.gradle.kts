@@ -93,7 +93,7 @@ android {
         buildConfigField("String", "CAMERA_RIGHT", quotedBuildValue("xiaoji.camera.right"))
         buildConfigField("String", "CAMERA_BEHIND", quotedBuildValue("xiaoji.camera.behind"))
         buildConfigField("String", "HTTP_URL", quotedBuildValue("xiaoji.http.url", productionHttpUrl))
-        buildConfigField("String", "INCOMING_CALL_PATH", quotedBuildValue("xiaoji.http.incomingCallPath", "/app-api/app/incomingCall"))
+        buildConfigField("String", "INCOMING_CALL_PATH", quotedBuildValue("xiaoji.http.incomingCallPath", "/app-api/app/phone-call/incoming"))
         buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url", productionWsUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

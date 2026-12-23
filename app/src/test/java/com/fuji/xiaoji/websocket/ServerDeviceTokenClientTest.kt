@@ -57,7 +57,7 @@ class ServerDeviceTokenClientTest {
     @Test fun `配置首页只带当前 token 和发送给接口的设备编号`() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"code":0,"data":{"user":{"token":"a+&=?#","equipCode":"other","name":"driver"}}}"""))
-            val url = ServerDeviceTokenClient(OkHttpClient()).fetchHomeUrl(
+            val url = ServerDeviceTokenClient(OkHttpClient(), clientType = "phone").fetchHomeUrl(
                 "http://192.0.2.1:8080/home?source=app&token=old&token=older&equipCode=old#/home",
                 server.url("/").toString(), "设备+1", "1.2.3",
             ).toHttpUrl()

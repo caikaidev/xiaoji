@@ -13,7 +13,7 @@ jobs:
   build:
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     name: Build Prod APKs & AABs (Xiaoji + Driver)
-    runs-on: [self-hosted, macOS, ARM64, mini]
+    runs-on: ubuntu-latest
     env:
       # APK 文件名中的时间戳按北京时间生成
       TZ: Asia/Shanghai
@@ -63,12 +63,12 @@ jobs:
         if: env.HAS_OP_TOKEN == 'true'
         run: |
           umask 077
-          mkdir -p ~/.android/signing
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > ~/.android/signing/platform.jks
+          mkdir -p ${{ runner.temp }}
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > ${{ runner.temp }}/platform.jks
 
       - name: Require Prod Signing
         run: |
-          if [ ! -s "$HOME/.android/signing/platform.jks" ]; then
+          if [ ! -s "${{ runner.temp }}/platform.jks" ]; then
             echo "::error::Prod 构建需要车机平台签名，请检查 1Password platform-signing 配置。"
             exit 1
           fi
@@ -103,7 +103,7 @@ jobs:
             :app:assembleDriverProd :app:bundleDriverProd \
             --no-daemon --stacktrace --console=plain
         env:
-          SIGNING_KEYSTORE_PATH: /Users/ian/.android/signing/platform.jks
+          SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/platform.jks
           # 与本机 local.properties 对应；密钥只从 Secrets 注入。
           # 仓库变量仍为旧默认地址时，让 Gradle 使用新版默认值。
           XIAOJI_HTTP_URL: ${{ vars.XIAOJI_HTTP_URL != 'http://120.26.47.4:9611' && vars.XIAOJI_HTTP_URL || '' }}
@@ -242,4 +242,4 @@ jobs:
 
       - name: Clean Signing File
         if: always()
-        run: rm -f "$HOME/.android/signing/platform.jks"
+        run: rm -f "${{ runner.temp }}/platform.jks"

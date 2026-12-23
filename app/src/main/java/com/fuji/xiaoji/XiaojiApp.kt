@@ -6,6 +6,7 @@ import com.fuji.foundation.Foundation
 import com.fuji.foundation.FoundationConfig
 import com.fuji.foundation.update.ApkDownloadManager
 import com.fuji.foundation.update.UpdateConfig
+import com.fuji.xiaoji.audio.StartupVolumePolicy
 import com.fuji.xiaoji.camera.CameraTestEvidence
 import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.permission.StartupPermissions
@@ -69,6 +70,8 @@ class XiaojiApp : Application() {
         )
         // 平台授权在门禁和业务 SDK 之前完成；普通手机不调用管理接口，继续手动授权。
         StartupPermissions.initializePlatformPermissions(this)
+        // 车机端启动后将系统所有音量流调至最大；司机端通过 BuildConfig 开关跳过。
+        StartupVolumePolicy.applyOnStartup(this)
         CameraTestEvidence.cleanupOnStartup(this)
         ApkDownloadManager.cleanupPreviousInstallation(this)
         com.fuji.foundation.update.RequiredUpdate.restore(this)

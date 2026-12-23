@@ -128,20 +128,22 @@ android {
             dimension = "app"
             // 保持原包名与产物，未指定 flavor 的 IDE 同步与调试默认选它。
             isDefault = true
-            // 车机端不传 client_type（服务端默认 terminal），保持定位上传、原 ANDROID_ID 与本机来电策略。
+            // 车机端不传 client_type（服务端默认 terminal），保持定位上传、原 ANDROID_ID、本机来电策略与启动音量最大化。
             buildConfigField("String", "CLIENT_TYPE", "\"\"")
             buildConfigField("boolean", "LOCATION_UPLOAD_ENABLED", "true")
             buildConfigField("boolean", "USE_GENERATED_EQUIP_CODE", "false")
             buildConfigField("boolean", "INCOMING_CALL_SERVER_GATE", "false")
+            buildConfigField("boolean", "MAX_SYSTEM_VOLUME_ON_STARTUP", "true")
         }
         create("driver") {
             dimension = "app"
             applicationIdSuffix = ".driver"
-            // 司机端：client_type=phone、关闭定位上传、使用自生成 UUID equipCode、来电须经后端确认。
+            // 司机端：client_type=phone、关闭定位上传、使用自生成 UUID equipCode、来电须经后端确认、不调整系统音量。
             buildConfigField("String", "CLIENT_TYPE", "\"phone\"")
             buildConfigField("boolean", "LOCATION_UPLOAD_ENABLED", "false")
             buildConfigField("boolean", "USE_GENERATED_EQUIP_CODE", "true")
             buildConfigField("boolean", "INCOMING_CALL_SERVER_GATE", "true")
+            buildConfigField("boolean", "MAX_SYSTEM_VOLUME_ON_STARTUP", "false")
         }
     }
 

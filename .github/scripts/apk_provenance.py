@@ -11,6 +11,8 @@
 仅依赖 Python 标准库。
 """
 
+from __future__ import annotations
+
 import argparse
 import datetime
 import hashlib
@@ -117,7 +119,12 @@ def pr_metadata(event_name: str, event: dict) -> dict:
     }
 
 
-def build_info(apk: Path, artifact_id: str, artifact_url: str) -> dict:
+def build_info(
+    apk: Path,
+    artifact_id: str,
+    artifact_url: str,
+    flavor: str | None = None,
+) -> dict:
     repository = require_env("GITHUB_REPOSITORY")
     run_id = require_env("GITHUB_RUN_ID")
     server_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
@@ -135,6 +142,7 @@ def build_info(apk: Path, artifact_id: str, artifact_url: str) -> dict:
         "generated_at": datetime.datetime.now(datetime.timezone.utc)
         .replace(microsecond=0)
         .strftime("%Y-%m-%dT%H:%M:%SZ"),
+        **({"flavor": flavor} if flavor else {}),
         "apk_filename": apk.name,
         "apk_size_bytes": apk.stat().st_size,
         # 对暂存的 APK 字节本身求 SHA-256，而不是 artifact 压缩包摘要
@@ -151,6 +159,8 @@ def summary_markdown(info: dict) -> str:
         return "—" if value is None else f"`{value}`"
 
     rows = []
+    if info.get("flavor"):
+        rows.append(("Flavor", code(info["flavor"])))
     if info["pr_number"] is not None:
         rows += [
             ("PR", f"#{info['pr_number']}"),
@@ -165,7 +175,8 @@ def summary_markdown(info: dict) -> str:
         ("APK artifact ID", code(info["apk_artifact_id"])),
         ("APK artifact", f"[下载]({info['apk_artifact_url']})"),
     ]
-    lines = ["## APK 构建溯源", "", "| 项 | 值 |", "| --- | --- |"]
+    heading = f"## APK 构建溯源（{info['flavor']}）" if info.get("flavor") else "## APK 构建溯源"
+    lines = [heading, "", "| 项 | 值 |", "| --- | --- |"]
     lines += [f"| {k} | {v} |" for k, v in rows]
     if info["pr_number"] is not None:
         note = (
@@ -186,15 +197,16 @@ def cmd_build_info(args: argparse.Namespace) -> None:
     if not args.artifact_url.startswith("https://"):
         fail("APK artifact URL 无效")
 
-    info = build_info(apk, args.artifact_id, args.artifact_url)
+    info = build_info(apk, args.artifact_id, args.artifact_url, flavor=args.flavor)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(output.read_text(encoding="utf-8"))
 
-    # 元数据 artifact 名与 APK 使用同一短 SHA / run ID / attempt，保证唯一
-    artifact_name = "build-info-{}-run{}-attempt{}".format(
-        info["checkout_sha"][:SHORT_SHA_LEN], info["run_id"], info["run_attempt"]
+    # 元数据 artifact 名按 flavor（若指定）与短 SHA / run ID / attempt 区分，保证多包构建唯一。
+    prefix = f"build-info-{args.flavor}" if args.flavor else "build-info"
+    artifact_name = "{}-{}-run{}-attempt{}".format(
+        prefix, info["checkout_sha"][:SHORT_SHA_LEN], info["run_id"], info["run_attempt"]
     )
     write_outputs({"artifact_name": artifact_name})
 
@@ -218,6 +230,7 @@ def main() -> None:
     info.add_argument("--artifact-id", required=True)
     info.add_argument("--artifact-url", required=True)
     info.add_argument("--output", required=True)
+    info.add_argument("--flavor", default=None, help="可选 flavor 名称，用于多包构建区分产物名与溯源")
     info.set_defaults(func=cmd_build_info)
 
     args = parser.parse_args()

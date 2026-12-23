@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    车机端（xiaoji flavor）专属 Manifest 覆盖层：与 src/main/AndroidManifest.xml 合并。
+    司机端（driver flavor）不合并此文件，避免在个人手机引入修改系统音量的权限声明。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 车机端启动后将系统所有音量流调至最大（平台签名授予受保护音频权限）。 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission
+        android:name="android.permission.MODIFY_AUDIO_ROUTING"
+        tools:ignore="ProtectedPermissions" />
+
+</manifest>

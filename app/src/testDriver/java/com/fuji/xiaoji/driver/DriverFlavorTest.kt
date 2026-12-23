@@ -1,6 +1,8 @@
 package com.fuji.xiaoji.driver
 
+import com.fuji.foundation.audio.SystemVolumeMaximizeReport
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.audio.StartupVolumePolicy
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.phone.ServerIncomingCallClient
 import com.fuji.xiaoji.update.ServerVersionClient
@@ -11,6 +13,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,7 +26,19 @@ class DriverFlavorTest {
         assertFalse(BuildConfig.LOCATION_UPLOAD_ENABLED)
         assertTrue(BuildConfig.USE_GENERATED_EQUIP_CODE)
         assertTrue(BuildConfig.INCOMING_CALL_SERVER_GATE)
+        assertFalse(BuildConfig.MAX_SYSTEM_VOLUME_ON_STARTUP)
         assertFalse(StartupPermissions.requirements.any { it.id == "location" })
+    }
+
+    @Test
+    fun driverDisablesStartupSystemVolumeMaximization() {
+        var called = 0
+        val report = StartupVolumePolicy.applyIfEnabled {
+            called++
+            SystemVolumeMaximizeReport(volumeFixed = false, ringerModeResult = null, results = emptyList())
+        }
+        assertEquals(0, called)
+        assertNull(report)
     }
 
     @Test

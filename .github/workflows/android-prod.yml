@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
-    name: Build Prod APK & AAB
+    name: Build Prod APKs & AABs (Xiaoji + Driver)
     runs-on: [self-hosted, macOS, ARM64, mini]
     env:
       # APK 文件名中的时间戳按北京时间生成
@@ -92,10 +92,15 @@ jobs:
             echo "- $name: $state" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      # 3. 执行 Gradle 云端编译签名
-      - name: Build APK and AAB
+      # 3. 清理旧产物后一次构建车机端（xiaoji）与司机端（driver）两个 Prod 包；
+      # Gradle 签名门禁 verifyProdPlatformSigning 会覆盖两个 flavor 的全部打包任务。
+      - name: Build Xiaoji and Driver APKs and AABs
         run: |
-          ./gradlew :foundation:test :app:testXiaojiProdUnitTest :app:assembleXiaojiProd :app:bundleXiaojiProd \
+          rm -rf app/build/outputs/apk app/build/outputs/bundle
+          ./gradlew :foundation:test \
+            :app:testXiaojiProdUnitTest :app:testDriverProdUnitTest \
+            :app:assembleXiaojiProd :app:bundleXiaojiProd \
+            :app:assembleDriverProd :app:bundleDriverProd \
             --no-daemon --stacktrace --console=plain
         env:
           SIGNING_KEYSTORE_PATH: /Users/ian/.android/signing/platform.jks
@@ -113,65 +118,125 @@ jobs:
           XIAOJI_IFLYTEK_APISECRET: ${{ secrets.XIAOJI_IFLYTEK_APISECRET || vars.XIAOJI_IFLYTEK_APISECRET }}
           XIAOJI_WS_URL: ${{ vars.XIAOJI_WS_URL != 'ws://120.26.47.4:9611/app-api/app/ws' && vars.XIAOJI_WS_URL || '' }}
 
-      # 4. 要求恰好一个 APK，原样复制到暂存目录，文件名追加 checkout 短 SHA / run ID / attempt
-      - name: Verify Platform APK Signature
-        run: python3 .github/scripts/verify_platform_apk.py
+      # 4. 两个 flavor 的 Prod APK 均须通过实际证书指纹门禁
+      - name: Verify Platform APK Signatures (Xiaoji + Driver)
+        run: >-
+          python3 .github/scripts/verify_platform_apk.py
+          --apk-dir "app/build/outputs/apk/xiaoji/prod"
+          --apk-dir "app/build/outputs/apk/driver/prod"
 
-      - name: Stage APK
-        id: stage_apk
+      # 5. 分别暂存车机与司机 APK（文件名分别以 xiaoji-v... 与 xiaoji-driver-v... 区分）
+      - name: Stage Xiaoji APK
+        id: stage_xiaoji_apk
         run: >-
           python3 .github/scripts/apk_provenance.py stage
           --apk-dir "app/build/outputs/apk/xiaoji/prod"
-          --staging-dir "$RUNNER_TEMP/apk-staging"
+          --staging-dir "$RUNNER_TEMP/apk-staging/xiaoji"
 
-      # 5. AAB 与 APK 同名，并以此作为 GitHub 产物名
+      - name: Stage Driver APK
+        id: stage_driver_apk
+        run: >-
+          python3 .github/scripts/apk_provenance.py stage
+          --apk-dir "app/build/outputs/apk/driver/prod"
+          --staging-dir "$RUNNER_TEMP/apk-staging/driver"
+
+      # 6. AAB 与对应 flavor 的 APK 同名，并以此区分 GitHub 产物名
       - name: Prepare Artifact Names
         run: |
-          APK=$(ls "app/build/outputs/apk/xiaoji/prod/"*.apk | head -n 1)
-          BASE=$(basename "$APK" .apk)
-          BUNDLE_DIR="app/build/outputs/bundle/xiaojiProd"
-          mv "$BUNDLE_DIR/"*.aab "$BUNDLE_DIR/${BASE}.aab"
-          echo "ARTIFACT_BASE=${BASE}" >> "$GITHUB_ENV"
-          ls -l "app/build/outputs/apk/xiaoji/prod/" "$BUNDLE_DIR/"
+          XIAOJI_APK=$(ls "app/build/outputs/apk/xiaoji/prod/"*.apk | head -n 1)
+          XIAOJI_BASE=$(basename "$XIAOJI_APK" .apk)
+          XIAOJI_BUNDLE_DIR="app/build/outputs/bundle/xiaojiProd"
+          mv "$XIAOJI_BUNDLE_DIR/"*.aab "$XIAOJI_BUNDLE_DIR/${XIAOJI_BASE}.aab"
+          echo "XIAOJI_ARTIFACT_BASE=${XIAOJI_BASE}" >> "$GITHUB_ENV"
 
-      # 6. 直接上传单个原始 APK（不打 ZIP），artifact 名即暂存文件名
-      - name: Upload APK
-        id: upload_apk
+          DRIVER_APK=$(ls "app/build/outputs/apk/driver/prod/"*.apk | head -n 1)
+          DRIVER_BASE=$(basename "$DRIVER_APK" .apk)
+          DRIVER_BUNDLE_DIR="app/build/outputs/bundle/driverProd"
+          mv "$DRIVER_BUNDLE_DIR/"*.aab "$DRIVER_BUNDLE_DIR/${DRIVER_BASE}.aab"
+          echo "DRIVER_ARTIFACT_BASE=${DRIVER_BASE}" >> "$GITHUB_ENV"
+
+          ls -l "app/build/outputs/apk/xiaoji/prod/" "$XIAOJI_BUNDLE_DIR/" \
+            "app/build/outputs/apk/driver/prod/" "$DRIVER_BUNDLE_DIR/"
+
+      # 7. 直接上传车机与司机原始 APK（不打 ZIP），artifact 名即各自暂存文件名
+      - name: Upload Xiaoji APK
+        id: upload_xiaoji_apk
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ steps.stage_apk.outputs.apk_path }}
+          path: ${{ steps.stage_xiaoji_apk.outputs.apk_path }}
           archive: false
           if-no-files-found: error
           retention-days: 3
 
-      # 7. 上传 Prod AAB (用于 Google Play 发布)
-      - name: Upload AAB
-        uses: actions/upload-artifact@v4
+      - name: Upload Driver APK
+        id: upload_driver_apk
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.ARTIFACT_BASE }}-aab
-          path: app/build/outputs/bundle/xiaojiProd/*.aab
+          path: ${{ steps.stage_driver_apk.outputs.apk_path }}
+          archive: false
+          if-no-files-found: error
           retention-days: 3
 
-      # 8. 生成构建溯源 build-info.json，并写入 Actions Summary
-      - name: Generate Build Provenance
-        id: provenance
+      # 8. 上传车机与司机 Prod AAB
+      - name: Upload Xiaoji AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.XIAOJI_ARTIFACT_BASE }}-aab
+          path: app/build/outputs/bundle/xiaojiProd/*.aab
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Upload Driver AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.DRIVER_ARTIFACT_BASE }}-aab
+          path: app/build/outputs/bundle/driverProd/*.aab
+          if-no-files-found: error
+          retention-days: 3
+
+      # 9. 分别生成两个 flavor 的构建溯源 build-info.json，并写入 Actions Summary
+      - name: Generate Xiaoji Build Provenance
+        id: provenance_xiaoji
         env:
-          APK_PATH: ${{ steps.stage_apk.outputs.apk_path }}
-          APK_ARTIFACT_ID: ${{ steps.upload_apk.outputs.artifact-id }}
-          APK_ARTIFACT_URL: ${{ steps.upload_apk.outputs.artifact-url }}
+          APK_PATH: ${{ steps.stage_xiaoji_apk.outputs.apk_path }}
+          APK_ARTIFACT_ID: ${{ steps.upload_xiaoji_apk.outputs.artifact-id }}
+          APK_ARTIFACT_URL: ${{ steps.upload_xiaoji_apk.outputs.artifact-url }}
         run: |
           python3 .github/scripts/apk_provenance.py build-info \
+            --flavor xiaoji \
             --apk "$APK_PATH" \
             --artifact-id "$APK_ARTIFACT_ID" \
             --artifact-url "$APK_ARTIFACT_URL" \
-            --output "$RUNNER_TEMP/build-info/build-info.json"
+            --output "$RUNNER_TEMP/build-info/xiaoji/build-info.json"
 
-      # 9. 单独上传溯源元数据（ZIP 包装），不与 APK 打包
-      - name: Upload Build Provenance
+      - name: Generate Driver Build Provenance
+        id: provenance_driver
+        env:
+          APK_PATH: ${{ steps.stage_driver_apk.outputs.apk_path }}
+          APK_ARTIFACT_ID: ${{ steps.upload_driver_apk.outputs.artifact-id }}
+          APK_ARTIFACT_URL: ${{ steps.upload_driver_apk.outputs.artifact-url }}
+        run: |
+          python3 .github/scripts/apk_provenance.py build-info \
+            --flavor driver \
+            --apk "$APK_PATH" \
+            --artifact-id "$APK_ARTIFACT_ID" \
+            --artifact-url "$APK_ARTIFACT_URL" \
+            --output "$RUNNER_TEMP/build-info/driver/build-info.json"
+
+      # 10. 分别上传两个 flavor 的溯源元数据（ZIP 包装），不与 APK 打包
+      - name: Upload Xiaoji Build Provenance
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.provenance.outputs.artifact_name }}
-          path: ${{ runner.temp }}/build-info/build-info.json
+          name: ${{ steps.provenance_xiaoji.outputs.artifact_name }}
+          path: ${{ runner.temp }}/build-info/xiaoji/build-info.json
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Upload Driver Build Provenance
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.provenance_driver.outputs.artifact_name }}
+          path: ${{ runner.temp }}/build-info/driver/build-info.json
           if-no-files-found: error
           retention-days: 3
 

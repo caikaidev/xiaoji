@@ -14,6 +14,7 @@ object PlatformPermissions {
     const val START_BACKGROUND_SERVICE = "android.permission.START_FOREGROUND_SERVICES_FROM_BACKGROUND"
     const val READ_TASKS = "android.permission.REAL_GET_TASKS"
     const val MANAGE_TASKS = "android.permission.MANAGE_ACTIVITY_TASKS"
+    const val MODIFY_AUDIO_ROUTING = "android.permission.MODIFY_AUDIO_ROUTING"
 
     fun granted(context: Context, permission: String): Boolean = try {
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

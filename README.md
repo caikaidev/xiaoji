@@ -112,8 +112,8 @@ PermissionGuide(this) { UpdateManager.checkAndPrompt(this) }.start()
 - 本地 Prod APK 命名为 `xiaoji-v{versionName}-{yyyyMMdd-HHmmss}-prod.apk`（输出到 `app/build/outputs/apk/xiaoji/prod/`）；司机端为 `xiaoji-driver-v…-prod.apk`（`apk/driver/prod/`）。CI 上传前会在 `-prod` 后追加提交短 SHA、run ID 和 attempt。
 
 ## 发布（GitHub Actions + 1Password）
-- 每个 PR 合入 `main` 后只构建一次小集 Prod（`xiaoji` flavor），产出正式签名的 APK 和 AAB。Prod 的调试设置可通过密码解锁。
-- 合入前需要测试时，在 Actions 选择 `Build and Sign Android Prod`，点击 `Run workflow` 并选择当前分支。构建成功后可在该次运行的 Artifacts 中下载 `.apk`。
+- 每个 PR 合入 `main` 后在自托管 macOS runner 上一次构建小集车机端（`xiaoji`）与司机端（`driver`）两个 Prod 包，两 flavor 均经过平台签名门禁，产出以 `xiaoji-v…` / `xiaoji-driver-v…` 区分的正式签名 APK、AAB 及 `build-info-{flavor}-…` 溯源元数据。Prod 的调试设置可通过密码解锁。
+- 合入前需要测试时，在 Actions 选择 `Build and Sign Android Prod`，点击 `Run workflow` 并选择当前分支。构建成功后可在该次运行的 Artifacts 中下载车机与司机两个 `.apk`。
 - 前置：仓库 Secret `OP_SERVICE_ACCOUNT_TOKEN`（1Password 服务账号 Token，`ops_...`）；1Password Vault `Android-Release-CI` 下的 Item `release-signing`，字段 `keystore_base64`、`store_password`、`key_alias`、`key_password`。
 
 

@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal object DownlinkDiagnostics {
     private val businessFields = listOf(
         "type", "cmdType", "equipCode", "timestamp", "messageId", "requestId",
-        "phone", "content", "operateType", "camera", "package", "message", "url", "status",
+        "phone", "action", "callId", "content", "operateType", "camera", "package", "message", "url", "status",
     )
     private val sequence = AtomicLong()
     private val mutableLatest = MutableStateFlow<JSONObject?>(null)
@@ -57,6 +57,7 @@ internal object DownlinkDiagnostics {
             text.length > 32_768 -> "消息过长，仅记录长度"
             packet == null -> "非 JSON 或未知编码，未处理"
             code == null || code.toDouble() != 0.0 -> "业务状态无效或失败，未处理"
+            type == "phone" && command == "call_action" -> "收到来电操作，等待校验"
             type != "app" -> "非 app 或未知类型，已忽略"
             command.isBlank() -> "缺少 cmdType，未处理"
             else -> "app 指令已收到，等待校验和执行"

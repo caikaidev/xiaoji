@@ -1,5 +1,6 @@
 package com.fuji.xiaoji.websocket
 
+import com.fuji.xiaoji.BuildConfig
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -75,5 +76,37 @@ class AppCommandProtocolTest {
         assertTrue(AppCommandProtocol.parse(packet("tts", ",\"content\":\"是否接听\",\"listen\":\"true\""), "d", 1).listen)
         assertFalse(AppCommandProtocol.parse(packet("tts", ",\"content\":\"你好\",\"listen\":1"), "d", 1).listen)
         assertFalse(AppCommandProtocol.parse(packet("open_app", ",\"package\":\"com.tencent.mm\",\"listen\":true"), "d", 1).listen)
+    }
+
+    @Test fun `司机端只接受指定设备的接听指令并按通话编号去重`() {
+        val raw = """{"code":0,"data":{"type":"phone","cmdType":"call_action","equipCode":"d","callId":"test1","phone":"13800138000","action":"answer","timestamp":20000}}"""
+        fun parse(input: String) = AppCommandProtocol.parse(input, "d", 20500)
+        for (input in listOf(
+            raw.replace("answer", "unknown"), raw.replace("call_action", "call_up"),
+            raw.replace("\"phone\",", "\"app\","), raw.replace("\"d\"", "\"other\""),
+            raw.replace("test1", ""), raw.replace("13800138000", ""),
+            raw.replace("timestamp", "missing"), raw.replace("\"code\":0", "\"code\":1"),
+        )) assertThrows(IllegalArgumentException::class.java) { parse(input) }
+        if (BuildConfig.FLAVOR != "driver") {
+            assertThrows(IllegalArgumentException::class.java) { parse(raw) }
+            return
+        }
+        val command = parse(raw)
+        assertTrue(command.answer!!.matches("+86 138-0013-8000", 10000, 20500))
+        assertTrue(command.deduplicate)
+        val ledger = CommandLedger()
+        assertTrue(ledger.claim(command.id, 20500))
+        assertFalse(ledger.claim(parse(raw.replace("20000", "21000")).id, 21500))
+        assertTrue(ledger.claim(parse(raw.replace("test1", "test2")).id, 21500))
+    }
+
+    @Test fun `迟到或不匹配的指令不能接听下一通电话`() {
+        val answer = RemoteAnswer("13800138000", 20000L)
+        assertFalse(answer.matches(null, 10000, 20500))
+        assertFalse(answer.matches("13900138000", 10000, 20500))
+        assertFalse(answer.matches("13800138000", 20100, 20500))
+        assertFalse(answer.matches("13800138000", 10000, 36000))
+        assertFalse(answer.matches("13800138000", 10000, 16000))
+        assertFalse(answer.matches("13800138000", 0, 20500))
     }
 }

@@ -1,5 +1,6 @@
 package com.fuji.xiaoji.websocket
 
+import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.camera.CameraMode
 import com.fuji.xiaoji.camera.CameraPositionMapping
 import org.json.JSONObject
@@ -17,6 +18,7 @@ internal object AppCommandProtocol {
         val deduplicate: Boolean = true,
         val missingAppMessage: String? = null,
         val listen: Boolean = false,
+        val answer: RemoteAnswer? = null,
     )
 
     fun parse(text: String, equipCode: String, now: Long): Command {
@@ -24,7 +26,9 @@ internal object AppCommandProtocol {
         val packet = JSONObject(text)
         require((packet.opt("code") as? Number)?.toDouble() == 0.0) { "业务状态未成功" }
         val data = packet.getJSONObject("data")
-        require(data.opt("type") == "app") { "非 app 指令" }
+        val phoneCommand = data.opt("type") == "phone"
+        require(data.opt("type") == "app" || (phoneCommand && BuildConfig.FLAVOR == "driver" &&
+            data.opt("cmdType") == "call_action")) { "非 app 指令" }
         require(equipCode.isNotBlank() && data.opt("equipCode") == equipCode) { "设备编号不匹配" }
         fun field(name: String, max: Int = 128): String {
             val value = (data.opt(name) as? String)?.trim()
@@ -34,6 +38,13 @@ internal object AppCommandProtocol {
         if (data.has("timestamp")) {
             val timestamp = (data.opt("timestamp") as? Number)?.toLong()
             require(timestamp != null && timestamp in (now - 120_000)..(now + 30_000)) { "指令已过期或设备时间异常" }
+        }
+        if (phoneCommand) {
+            require(data.opt("action") == "answer") { "不支持的来电操作" }
+            val timestamp = (data.opt("timestamp") as? Number)?.toLong()
+                ?: throw IllegalArgumentException("接听指令缺少时间戳")
+            val answer = RemoteAnswer(field("phone", 32), timestamp)
+            return Command("answer:" + field("callId"), null, "call_action", "", answer = answer)
         }
         val id = if (data.has("messageId")) field("messageId") else
             MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -85,5 +96,20 @@ internal class CommandLedger {
         if (entries.size >= 512) entries.remove(entries.keys.first())
         entries[id] = now
         return true
+    }
+}
+
+/** 仅匹配本次响铃。允许国内号码携带 +86 前缀，不做尾号匹配。 */
+internal class RemoteAnswer(private val phone: String, private val timestamp: Long) {
+    fun matches(current: String?, ringingSince: Long, now: Long): Boolean {
+        if (ringingSince <= 0 || timestamp < ringingSince || timestamp !in (now - 15_000)..(now + 3_000)) return false
+        val expected = normalize(phone) ?: return false
+        return expected == normalize(current)
+    }
+
+    private fun normalize(number: String?): String? {
+        val value = number?.filterNot { it in " ()-" } ?: return null
+        if (!value.matches(Regex("[+]?[0-9]{3,20}"))) return null
+        return if (value.matches(Regex("[+]861[0-9]{10}"))) value.drop(3) else value
     }
 }

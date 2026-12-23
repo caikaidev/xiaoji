@@ -92,6 +92,7 @@ object ServerWebSocket {
      * 返回 true 表示当前处于来电响铃流程并已接管讯飞听写，不再触发普通语音面板。
      */
     @Volatile internal var ttsListenInterceptor: (() -> Boolean)? = null
+    @Volatile internal var remoteAnswerHandler: ((RemoteAnswer) -> String)? = null
 
     internal const val OPEN_APP_TEST_PACKAGE = "com.baidu.BaiduMap"
     internal data class OpenAppTestState(val outcome: String = "", val running: Boolean = false)
@@ -297,6 +298,19 @@ object ServerWebSocket {
                     pendingCommands[id] = PendingCommand(command, message.connectionId)
                     VoiceRequestTracker.shared.received(command.requestId, command.id)
                     reportCommand(id, "指令已接受", false, false)
+                    // 仅真实 WS 可操作本机来电，在主线程立即处理，避免等待 H5 取令牌。
+                    if (command.answer != null) {
+                        val outcome = runCatching {
+                            check(commandConnectionValid(id, message.connectionId)) { "指令连接已失效" }
+                            check(!com.fuji.foundation.update.RequiredUpdate.required.value) { "请先完成强制更新" }
+                            val handler = checkNotNull(remoteAnswerHandler) { "司机端接听服务未就绪" }
+                            handler(command.answer)
+                        }
+                        reportCommand(id, outcome.getOrElse {
+                            if (it is IllegalStateException) it.message ?: "接听被拒绝" else "接听执行异常"
+                        }, outcome.isSuccess, true)
+                        return@collect
+                    }
                     if (!queue.trySend(Triple(id, message.connectionId, command)).isSuccess)
                         reportCommand(id, "执行失败：指令队列已满", false, true)
                 } catch (error: Exception) {

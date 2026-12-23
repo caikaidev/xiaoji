@@ -4,8 +4,30 @@
     司机端专属的 Activity、Service、权限或对 main 组件的覆盖（tools:node / tools:replace）写在这里。
     组件里需要引用包名时使用 ${applicationId}，不要写死 com.fuji.xiaoji。
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <application />
+    <!-- 司机端关闭速度与定位上传，合并时移除定位相关权限、硬件特性声明与定位服务 -->
+    <uses-permission
+        android:name="android.permission.ACCESS_COARSE_LOCATION"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_LOCATION"
+        tools:node="remove" />
+    <uses-feature
+        android:name="android.hardware.location.gps"
+        tools:node="remove" />
+    <uses-feature
+        android:name="android.hardware.location.network"
+        tools:node="remove" />
+
+    <application>
+        <service
+            android:name=".location.LocationSamplingService"
+            tools:node="remove" />
+    </application>
 
 </manifest>

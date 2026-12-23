@@ -134,6 +134,115 @@ class PlatformApkSigningTest(unittest.TestCase):
         self.assertEqual(info["apk_signer_sha256"], self.expected)
         self.assertIn(self.expected, provenance.summary_markdown(info))
 
+    def test_verify_all_passes_for_both_xiaoji_and_driver_flavors(self):
+        driver_dir = self.root / "driver-apk"
+        driver_dir.mkdir()
+        driver_apk = driver_dir / "xiaoji-driver-prod.apk"
+        driver_apk.write_bytes(b"driver-test-apk")
+        with patch.object(signing.subprocess, "run", return_value=self.completed(self.expected)) as run:
+            verified = signing.verify_all([self.apk_dir, driver_dir], self.fingerprint, self.sdk)
+        self.assertEqual(verified, [(self.apk, self.expected), (driver_apk, self.expected)])
+        self.assertEqual(run.call_count, 2)
+
+    def test_verify_all_rejects_when_driver_flavor_has_wrong_certificate(self):
+        driver_dir = self.root / "driver-apk"
+        driver_dir.mkdir()
+        (driver_dir / "xiaoji-driver-prod.apk").write_bytes(b"driver-test-apk")
+        with patch.object(
+            signing.subprocess,
+            "run",
+            side_effect=[self.completed(self.expected), self.completed("AB" * 32)],
+        ):
+            with self.assertRaises(ValueError):
+                signing.verify_all([self.apk_dir, driver_dir], self.fingerprint, self.sdk)
+
+    def test_verify_all_rejects_when_driver_apk_is_missing(self):
+        driver_dir = self.root / "driver-apk"
+        driver_dir.mkdir()
+        with patch.object(signing.subprocess, "run", return_value=self.completed(self.expected)):
+            with self.assertRaises(ValueError):
+                signing.verify_all([self.apk_dir, driver_dir], self.fingerprint, self.sdk)
+
+    def test_main_verifies_multiple_apk_dirs_and_writes_env_and_summary(self):
+        driver_dir = self.root / "driver-apk"
+        driver_dir.mkdir()
+        (driver_dir / "xiaoji-driver-prod.apk").write_bytes(b"driver-test-apk")
+        env_file = self.root / "github.env"
+        summary_file = self.root / "summary.md"
+        environment = {
+            "ANDROID_HOME": str(self.sdk),
+            "GITHUB_ENV": str(env_file),
+            "GITHUB_STEP_SUMMARY": str(summary_file),
+        }
+        with patch.dict(os.environ, environment, clear=True), \
+                patch.object(signing.subprocess, "run", return_value=self.completed(self.expected)):
+            code = signing.main([
+                "--apk-dir", str(self.apk_dir),
+                "--apk-dir", str(driver_dir),
+                "--fingerprint-file", str(self.fingerprint),
+            ])
+        self.assertEqual(code, 0)
+        self.assertEqual(env_file.read_text(encoding="utf-8"), f"PLATFORM_APK_CERT_SHA256={self.expected}\n")
+        summary = summary_file.read_text(encoding="utf-8")
+        self.assertIn("xiaoji-prod.apk", summary)
+        self.assertIn("xiaoji-driver-prod.apk", summary)
+
+    def test_provenance_distinguishes_xiaoji_and_driver_artifacts(self):
+        driver_dir = self.root / "driver-apk"
+        driver_dir.mkdir()
+        driver_apk = driver_dir / "xiaoji-driver-v0.1.8-20261223-113000-prod.apk"
+        driver_apk.write_bytes(b"driver-test-apk")
+        xiaoji_staging = self.root / "staging" / "xiaoji"
+        driver_staging = self.root / "staging" / "driver"
+        output_file = self.root / "github.output"
+        environment = {
+            "GITHUB_REPOSITORY": "caikaidev/xiaoji",
+            "GITHUB_RUN_ID": "123",
+            "GITHUB_RUN_ATTEMPT": "2",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_SHA": "b" * 40,
+            "PLATFORM_APK_CERT_SHA256": self.expected,
+            "GITHUB_OUTPUT": str(output_file),
+        }
+        with patch.dict(os.environ, environment, clear=True), \
+                patch.object(provenance, "checkout_sha", return_value="1234567" + "0" * 33):
+            provenance.cmd_stage(type("Args", (), {
+                "apk_dir": str(self.apk_dir),
+                "staging_dir": str(xiaoji_staging),
+            })())
+            provenance.cmd_stage(type("Args", (), {
+                "apk_dir": str(driver_dir),
+                "staging_dir": str(driver_staging),
+            })())
+            staged_xiaoji = next(xiaoji_staging.iterdir())
+            staged_driver = next(driver_staging.iterdir())
+            self.assertNotEqual(staged_xiaoji.name, staged_driver.name)
+            self.assertTrue(staged_xiaoji.name.startswith("xiaoji-prod-1234567-run123-attempt2"))
+            self.assertTrue(staged_driver.name.startswith("xiaoji-driver-v0.1.8-20261223-113000-prod-1234567-run123-attempt2"))
+
+            xiaoji_info_out = self.root / "build-info-xiaoji.json"
+            driver_info_out = self.root / "build-info-driver.json"
+            provenance.cmd_build_info(type("Args", (), {
+                "apk": str(staged_xiaoji),
+                "artifact_id": "101",
+                "artifact_url": "https://github.com/example/artifact/101",
+                "output": str(xiaoji_info_out),
+                "flavor": "xiaoji",
+            })())
+            provenance.cmd_build_info(type("Args", (), {
+                "apk": str(staged_driver),
+                "artifact_id": "102",
+                "artifact_url": "https://github.com/example/artifact/102",
+                "output": str(driver_info_out),
+                "flavor": "driver",
+            })())
+
+        outputs = output_file.read_text(encoding="utf-8")
+        self.assertIn("artifact_name=build-info-xiaoji-1234567-run123-attempt2", outputs)
+        self.assertIn("artifact_name=build-info-driver-1234567-run123-attempt2", outputs)
+        self.assertIn('"flavor": "xiaoji"', xiaoji_info_out.read_text(encoding="utf-8"))
+        self.assertIn('"flavor": "driver"', driver_info_out.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

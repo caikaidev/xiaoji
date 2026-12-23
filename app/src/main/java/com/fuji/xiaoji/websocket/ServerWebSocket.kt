@@ -2,7 +2,6 @@ package com.fuji.xiaoji.websocket
 
 import android.content.Context
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.annotation.MainThread
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Deferred
@@ -21,6 +20,7 @@ import com.fuji.foundation.websocket.WebSocketProblem
 import com.fuji.foundation.websocket.WebSocketState
 import com.fuji.foundation.websocket.WebSocketStatus
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.voice.ServerTtsPlayer
 import kotlinx.coroutines.CoroutineScope
@@ -86,6 +86,12 @@ object ServerWebSocket {
     private var commandJob: Job? = null
     private var ttsPlayer: ServerTtsPlayer? = null
     private var monitor: DefaultNetworkMonitor? = null
+
+    /**
+     * TTS 播报携带 listen=true 完成后的拦截钩子（由 XiaojiService 注册）：
+     * 返回 true 表示当前处于来电响铃流程并已接管讯飞听写，不再触发普通语音面板。
+     */
+    @Volatile internal var ttsListenInterceptor: (() -> Boolean)? = null
 
     internal const val OPEN_APP_TEST_PACKAGE = "com.baidu.BaiduMap"
     internal data class OpenAppTestState(val outcome: String = "", val running: Boolean = false)
@@ -181,17 +187,24 @@ object ServerWebSocket {
         }
         ttsPlayer = ServerTtsPlayer.create(context) { id, outcome, executed ->
             scope.launch {
-                val type = pendingCommands[id]?.command?.type ?: return@launch
-                Timber.tag("WsTts").i("播报状态：id=%d 状态=%s", id, outcome)
+                val pending = pendingCommands[id]
+                val command = pending?.command ?: return@launch
+                val type = command.type
+                Timber.tag("WsTts").i("播报状态：id=%d 状态=%s listen=%s", id, outcome, command.listen)
                 val terminal = outcome == "播放完成" || outcome.startsWith("播报失败") || outcome == "播放已取消"
                 if (type == "open_app") {
                     reportCommand(id, "执行失败：应用未安装（提示语：$outcome）", false, terminal)
                 } else {
                     reportCommand(id, outcome, executed, terminal)
+                    if (outcome == "播放完成" && executed && command.listen && !pending.simulated &&
+                        !com.fuji.foundation.update.RequiredUpdate.required.value
+                    ) {
+                        onTtsListenRequested(id)
+                    }
                 }
             }
         }
-        val equipCode = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+        val equipCode = AppDeviceIdentity.equipCode(context)
         deviceCode = equipCode
         val executor = AppCommandExecutor(context)
         val queue = kotlinx.coroutines.channels.Channel<Triple<Long, Long, AppCommandProtocol.Command>>(16)
@@ -382,6 +395,21 @@ object ServerWebSocket {
         val pending = pendingCommands[id] ?: return false
         return running && (pending.simulated ||
             (state.value.status == WebSocketStatus.CONNECTED && state.value.connectionId == connectionId))
+    }
+
+    private fun onTtsListenRequested(id: Long) {
+        Timber.tag("WsTts").i("TTS 播报完成且 listen=true，准备唤起讯飞听写：id=%d", id)
+        val intercepted = runCatching { ttsListenInterceptor?.invoke() == true }
+            .onFailure { Timber.tag("WsTts").w(it, "TTS listen 拦截器执行异常：id=%d", id) }
+            .getOrDefault(false)
+        if (intercepted) {
+            Timber.tag("WsTts").i("TTS listen 已由当前来电流程接管：id=%d", id)
+            return
+        }
+        VoiceController.wakeFromTtsListen(
+            onStarted = { Timber.tag("WsTts").i("TTS listen 已唤起讯飞听写：id=%d", id) },
+            onRejected = { reason -> Timber.tag("WsTts").w("TTS listen 未唤起讯飞听写：id=%d reason=%s", id, reason) },
+        )
     }
 
     private fun enqueueSpeech(id: Long, text: String, connectionId: Long, requestId: String?): Boolean =

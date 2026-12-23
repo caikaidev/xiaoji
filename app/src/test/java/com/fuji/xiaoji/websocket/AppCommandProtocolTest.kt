@@ -67,4 +67,13 @@ class AppCommandProtocolTest {
         val command = AppCommandProtocol.parse(packet("tts", ",\"content\":\"你好\""), "d", 1)
         assertFalse(command.deduplicate)
     }
+
+    @Test fun `TTS 支持解析 listen 标志且其他指令忽略`() {
+        assertFalse(AppCommandProtocol.parse(packet("tts", ",\"content\":\"你好\""), "d", 1).listen)
+        assertFalse(AppCommandProtocol.parse(packet("tts", ",\"content\":\"你好\",\"listen\":false"), "d", 1).listen)
+        assertTrue(AppCommandProtocol.parse(packet("tts", ",\"content\":\"是否接听\",\"listen\":true"), "d", 1).listen)
+        assertTrue(AppCommandProtocol.parse(packet("tts", ",\"content\":\"是否接听\",\"listen\":\"true\""), "d", 1).listen)
+        assertFalse(AppCommandProtocol.parse(packet("tts", ",\"content\":\"你好\",\"listen\":1"), "d", 1).listen)
+        assertFalse(AppCommandProtocol.parse(packet("open_app", ",\"package\":\"com.tencent.mm\",\"listen\":true"), "d", 1).listen)
+    }
 }

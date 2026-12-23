@@ -4,6 +4,7 @@ import android.Manifest
 import com.fuji.foundation.permission.checklist.ChecklistState
 import com.fuji.foundation.permission.checklist.PermissionAccess
 import com.fuji.foundation.permission.checklist.PermissionChecklist
+import com.fuji.xiaoji.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,12 +27,16 @@ class StartupPermissionsTest {
         assertEquals(StartupPermissions.requirements, StartupPermissions.startupItems(false) { ChecklistState.UNKNOWN })
     }
 
-    @Test fun locationIsOptionalAndRequestsBothAccuracyLevelsTogether() {
-        val location = StartupPermissions.requirements.single { it.id == "location" }
-        val runtime = location.access as PermissionAccess.Runtime
-        assertFalse(location.required)
-        assertEquals(Manifest.permission.ACCESS_COARSE_LOCATION, runtime.permission)
-        assertEquals(listOf(Manifest.permission.ACCESS_FINE_LOCATION), runtime.additionalPermissions)
+    @Test fun locationFollowsFlavorLocationUploadFlag() {
+        if (BuildConfig.LOCATION_UPLOAD_ENABLED) {
+            val location = StartupPermissions.requirements.single { it.id == "location" }
+            val runtime = location.access as PermissionAccess.Runtime
+            assertFalse(location.required)
+            assertEquals(Manifest.permission.ACCESS_COARSE_LOCATION, runtime.permission)
+            assertEquals(listOf(Manifest.permission.ACCESS_FINE_LOCATION), runtime.additionalPermissions)
+        } else {
+            assertFalse(StartupPermissions.requirements.any { it.id == "location" })
+        }
     }
 
     @Test(expected = IllegalArgumentException::class)

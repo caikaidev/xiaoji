@@ -18,7 +18,7 @@ class ServerDeviceTokenClientTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"code":0,"msg":"success","data":{"user":{"name":"device","carPlate":"浙BZH008","token":"a+&=?#","extra":123,"enabled":true,"empty":"","absent":null}}}"""))
             val before = System.currentTimeMillis()
-            val parameters = ServerDeviceTokenClient(OkHttpClient())
+            val parameters = ServerDeviceTokenClient(OkHttpClient(), clientType = "")
                 .fetch(server.url("/").toString(), "device", "1.2.3")
             val request = server.takeRequest()
             assertEquals("POST", request.method)
@@ -82,7 +82,7 @@ class ServerDeviceTokenClientTest {
             val client = OkHttpClient()
             val wsUrl = server.url("/app-api/app/ws?source=app&token=old&token=older&equipCode=old")
                 .toString().replaceFirst("http://", "ws://")
-            val url = ServerDeviceTokenClient(client).fetchWebSocketUrl(
+            val url = ServerDeviceTokenClient(client, clientType = "").fetchWebSocketUrl(
                 wsUrl, server.url("/gateway/").toString(), "设备+1", "1.2.3",
             )
             assertTrue(url.startsWith("ws://"))
@@ -172,10 +172,22 @@ class ServerDeviceTokenClientTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(500).setBody("secret-token"))
             val error = assertThrows(DeviceTokenHttpException::class.java) {
-                ServerDeviceTokenClient(OkHttpClient()).fetch(server.url("/").toString(), "device", "1")
+                ServerDeviceTokenClient(OkHttpClient(), clientType = "").fetch(server.url("/").toString(), "device", "1")
             }
             assertEquals(500, error.statusCode)
             assertFalse(error.message.orEmpty().contains("secret-token"))
+        }
+    }
+
+    @Test fun `指定 client_type 时在 token 请求体中携带`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"code":0,"data":{"user":{"token":"driver-token"}}}"""))
+            val parameters = ServerDeviceTokenClient(OkHttpClient(), clientType = "phone")
+                .fetch(server.url("/").toString(), "driver-uuid", "0.1.8")
+            val body = JSONObject(server.takeRequest().body.readUtf8())
+            assertEquals(setOf("type", "equipCode", "timestamp", "version", "client_type"), body.keys().asSequence().toSet())
+            assertEquals("phone", body.getString("client_type"))
+            assertEquals("driver-token", parameters["token"])
         }
     }
 }

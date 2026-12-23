@@ -6,7 +6,6 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.util.TypedValue
@@ -30,6 +29,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import kotlin.math.roundToInt
 import com.fuji.foundation.update.UpdateManager
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.web.HomeBridge
 import com.fuji.xiaoji.web.bridge.HomeBridgeHost
 import com.fuji.xiaoji.web.HomePagePolicy
@@ -226,7 +226,7 @@ class MainActivity : AppHostActivity() {
             homeLoadJob = lifecycleScope.launch {
                 try {
                     val url = runInterruptible(Dispatchers.IO) {
-                        val equipCode = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+                        val equipCode = AppDeviceIdentity.equipCode(this@MainActivity)
                         homeTokenClient.fetchHomeUrl(entryUrl, tokenBaseUrl, equipCode, BuildConfig.VERSION_NAME)
                     }
                     if (webView === currentWebView && !webDisposed && !isFinishing &&

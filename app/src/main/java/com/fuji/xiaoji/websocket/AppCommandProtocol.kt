@@ -8,8 +8,16 @@ import java.security.MessageDigest
 
 /** 业务指令的纯校验层；不把未知字段猜成已支持的动作。 */
 internal object AppCommandProtocol {
-    data class Command(val id: String, val requestId: String?, val type: String, val value: String,
-        val operation: String = "", val deduplicate: Boolean = true, val missingAppMessage: String? = null)
+    data class Command(
+        val id: String,
+        val requestId: String?,
+        val type: String,
+        val value: String,
+        val operation: String = "",
+        val deduplicate: Boolean = true,
+        val missingAppMessage: String? = null,
+        val listen: Boolean = false,
+    )
 
     fun parse(text: String, equipCode: String, now: Long): Command {
         require(text.length <= 32_768) { "指令过长" }
@@ -57,7 +65,14 @@ internal object AppCommandProtocol {
         val missingAppMessage = if (type == "open_app") {
             (data.opt("message") as? String)?.trim()?.takeIf { it.isNotEmpty() }
         } else null
-        return Command(id, requestId, type, value, operation, data.has("messageId"), missingAppMessage)
+        val listen = if (type == "tts") {
+            when (val raw = data.opt("listen")) {
+                is Boolean -> raw
+                is String -> raw.equals("true", ignoreCase = true)
+                else -> false
+            }
+        } else false
+        return Command(id, requestId, type, value, operation, data.has("messageId"), missingAppMessage, listen)
     }
 }
 

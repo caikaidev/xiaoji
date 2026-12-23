@@ -9,6 +9,7 @@ import com.fuji.foundation.Foundation
 import com.fuji.foundation.log.FileLoggingTree
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.voice.VoiceController
 import com.fuji.xiaoji.phone.CellularCallDiagnostics
 import java.io.File
@@ -27,8 +28,11 @@ object DiagnosticsExporter {
     fun statusSnapshot(): String {
         val state = VoiceController.state.value
         val panel = VoiceController.panel.value
+        val identity = AppDeviceIdentity.cachedRecord()
         return """
             小集语音诊断
+            flavor=${BuildConfig.FLAVOR} clientType=${BuildConfig.CLIENT_TYPE.ifBlank { "terminal(default)" }}
+            equipCode=${identity?.equipCode ?: "uninitialized"} equipUuid=${identity?.uuid ?: "uninitialized"} hasAndroidId=${identity?.androidId?.isNotBlank() ?: false}
             version=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})
             device=${Build.MANUFACTURER} ${Build.MODEL}
             android=${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}

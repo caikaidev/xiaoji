@@ -1,5 +1,6 @@
 package com.fuji.xiaoji.websocket
 
+import com.fuji.xiaoji.BuildConfig
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -7,12 +8,21 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /** 使用设备码获取 WebSocket 和 H5 所需的参数，不记录响应或最终 URL。 */
-internal class ServerDeviceTokenClient(private val client: OkHttpClient = defaultHttpClient) {
-    fun fetch(baseUrl: String, equipCode: String, version: String): Map<String, String> {
+internal class ServerDeviceTokenClient(
+    private val client: OkHttpClient = defaultHttpClient,
+    private val clientType: String = BuildConfig.CLIENT_TYPE,
+) {
+    fun fetch(
+        baseUrl: String,
+        equipCode: String,
+        version: String,
+        clientType: String = this.clientType,
+    ): Map<String, String> {
         require(equipCode.isNotBlank()) { "无法获取设备标识" }
         val codec = ServerPacketCodec.http()
         val body = JSONObject().put("type", "app").put("equipCode", equipCode)
             .put("timestamp", System.currentTimeMillis()).put("version", version)
+        if (clientType.isNotBlank()) body.put("client_type", clientType)
         val request = Request.Builder().url(baseUrl.trimEnd('/') + "/app-api/app/token")
             .post(codec.body(body.toString())).build()
         return client.newCall(request).execute().use { response ->
@@ -21,19 +31,35 @@ internal class ServerDeviceTokenClient(private val client: OkHttpClient = defaul
         }
     }
 
-    fun fetchHomeUrl(homeUrl: String, baseUrl: String, equipCode: String, version: String): String =
-        appendToUrl(homeUrl, fetchAccessParameters(baseUrl, equipCode, version))
+    fun fetchHomeUrl(
+        homeUrl: String,
+        baseUrl: String,
+        equipCode: String,
+        version: String,
+        clientType: String = this.clientType,
+    ): String = appendToUrl(homeUrl, fetchAccessParameters(baseUrl, equipCode, version, clientType))
 
-    fun fetchWebSocketUrl(wsUrl: String, baseUrl: String, equipCode: String, version: String): String {
+    fun fetchWebSocketUrl(
+        wsUrl: String,
+        baseUrl: String,
+        equipCode: String,
+        version: String,
+        clientType: String = this.clientType,
+    ): String {
         val wsScheme = wsUrl.substringBefore("://")
         val httpScheme = if (wsScheme == "wss") "https" else "http"
         val httpUrl = wsUrl.replaceFirst("$wsScheme://", "$httpScheme://")
-        return appendToUrl(httpUrl, fetchAccessParameters(baseUrl, equipCode, version))
+        return appendToUrl(httpUrl, fetchAccessParameters(baseUrl, equipCode, version, clientType))
             .replaceFirst("$httpScheme://", "$wsScheme://")
     }
 
-    private fun fetchAccessParameters(baseUrl: String, equipCode: String, version: String): Map<String, String> {
-        val token = fetch(baseUrl, equipCode, version)["token"]
+    private fun fetchAccessParameters(
+        baseUrl: String,
+        equipCode: String,
+        version: String,
+        clientType: String,
+    ): Map<String, String> {
+        val token = fetch(baseUrl, equipCode, version, clientType)["token"]
         check(!token.isNullOrBlank()) { "设备令牌响应缺少 token" }
         return mapOf("token" to token, "equipCode" to equipCode)
     }

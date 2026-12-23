@@ -1,9 +1,9 @@
 package com.fuji.xiaoji.diagnostics
 
 import android.content.Context
-import android.provider.Settings
 import com.fuji.foundation.Foundation
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.websocket.ServerEndpointSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,7 +19,7 @@ internal object ManualLogUpload {
         var file: File? = null
         try {
             val app = context.applicationContext
-            val code = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+            val code = AppDeviceIdentity.equipCode(app)
             val client = ServerLogClient(ServerEndpointSettings.httpUrl(app), code, BuildConfig.VERSION_NAME)
             Timber.tag("HttpLog").i("用户发起手动日志上传")
             val snapshot = checkNotNull(Foundation.fileLogger?.captureSnapshot()) { "日志尚未初始化" }

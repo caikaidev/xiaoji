@@ -1,5 +1,6 @@
 package com.fuji.xiaoji.update
 
+import com.fuji.xiaoji.BuildConfig
 import com.fuji.xiaoji.websocket.ServerPacketCodec
 import com.fuji.foundation.update.UpdateInfo
 import okhttp3.OkHttpClient
@@ -16,12 +17,20 @@ internal class ServerVersionClient(
         .followRedirects(false).followSslRedirects(false)
         .callTimeout(15, TimeUnit.SECONDS).build(),
     private val codec: ServerPacketCodec = ServerPacketCodec.http(),
+    private val clientType: String = BuildConfig.CLIENT_TYPE,
 ) {
-    fun check(url: String, equipCode: String, version: String, versionCode: Long): UpdateInfo? {
+    fun check(
+        url: String,
+        equipCode: String,
+        version: String,
+        versionCode: Long,
+        clientType: String = this.clientType,
+    ): UpdateInfo? {
         require(equipCode.isNotBlank()) { "设备编号为空" }
         val body = JSONObject().put("type", "app").put("equipCode", equipCode)
             .put("timestamp", System.currentTimeMillis()).put("version", version)
             .put("versionCode", versionCode)
+        if (clientType.isNotBlank()) body.put("client_type", clientType)
         val request = Request.Builder().url(url).header("Cache-Control", "no-cache")
             .post(codec.body(body.toString())).build()
         return client.newCall(request).execute().use { response ->

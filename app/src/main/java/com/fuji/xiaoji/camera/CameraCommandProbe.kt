@@ -2,7 +2,7 @@ package com.fuji.xiaoji.camera
 
 import android.content.Context
 import android.os.SystemClock
-import com.fuji.foundation.update.DeviceIds
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.websocket.AppCommandExecutor
 import com.fuji.xiaoji.websocket.AppCommandProtocol
 import com.fuji.xiaoji.websocket.DownlinkDiagnostics
@@ -41,7 +41,7 @@ internal class CameraCommandProbe(private val app: Context, private val scope: C
         val started = SystemClock.elapsedRealtime()
         val operation = if (action.camera == null) "close" else "open"
         val now = System.currentTimeMillis()
-        val device = DeviceIds.androidId(app)
+        val device = AppDeviceIdentity.equipCode(app)
         val data = JSONObject().put("cmdType", "operate_camera").put("type", "app")
             .put("operateType", operation).put("camera", action.camera ?: "all")
             .put("messageId", id).put("equipCode", device).put("timestamp", now)

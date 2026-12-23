@@ -88,7 +88,12 @@ internal class HikVehicleMonitor private constructor(private val app: Applicatio
 
         override fun onServiceConnected() {
             registration.log("sdk_connected", "observer=record")
-            main.post { if (active) queryGear() }
+            main.post {
+                if (active) {
+                    queryGear()
+                    HikVehicleInfoProvider.refresh(app)
+                }
+            }
         }
 
         override fun onServiceDisConnected() {

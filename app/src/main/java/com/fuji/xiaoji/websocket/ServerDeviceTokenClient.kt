@@ -61,7 +61,7 @@ internal class ServerDeviceTokenClient(
     ): Map<String, String> {
         val token = fetch(baseUrl, equipCode, version, clientType)["token"]
         check(!token.isNullOrBlank()) { "设备令牌响应缺少 token" }
-        return mapOf("token" to token, "equipCode" to equipCode)
+        return buildMap { put("token", token); put("equipCode", equipCode); if (clientType.isNotBlank()) put("client_type", clientType) }
     }
 
     companion object {

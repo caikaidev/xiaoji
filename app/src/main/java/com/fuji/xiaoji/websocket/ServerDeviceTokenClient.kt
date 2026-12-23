@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit
 internal class ServerDeviceTokenClient(
     private val client: OkHttpClient = defaultHttpClient,
     private val clientType: String = BuildConfig.CLIENT_TYPE,
+    private val onToken: ((String, String) -> Unit)? = null,
 ) {
     fun fetch(
         baseUrl: String,
@@ -25,10 +26,15 @@ internal class ServerDeviceTokenClient(
         if (clientType.isNotBlank()) body.put("client_type", clientType)
         val request = Request.Builder().url(baseUrl.trimEnd('/') + "/app-api/app/token")
             .post(codec.body(body.toString())).build()
-        return client.newCall(request).execute().use { response ->
+        val parameters = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw DeviceTokenHttpException(response.code)
             parse(codec.read(response.body))
         }
+        val token = parameters["token"]
+        if (BuildConfig.FLAVOR == "xiaoji" && !token.isNullOrBlank()) {
+            onToken?.invoke(baseUrl, equipCode)
+        }
+        return parameters
     }
 
     fun fetchHomeUrl(

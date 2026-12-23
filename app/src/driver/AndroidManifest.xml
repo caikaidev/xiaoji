@@ -30,4 +30,21 @@
             tools:node="remove" />
     </application>
 
+
+    <!-- 司机端去掉强制横屏，跟随系统方向 -->
+    <application>
+        <activity android:name=".MainActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".diagnostics.WsCommandTestActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".permission.StartupPermissionActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".SettingsActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".settings.DebugSettingsActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".settings.HomeSettingsActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".settings.VoiceSettingsActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".settings.ConnectionSettingsActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".settings.PermissionSettingsActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".settings.AboutSettingsActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".diagnostics.DiagnosticsActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".web.WebActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+        <activity android:name=".camera.CameraTestActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
+    </application>
 </manifest>

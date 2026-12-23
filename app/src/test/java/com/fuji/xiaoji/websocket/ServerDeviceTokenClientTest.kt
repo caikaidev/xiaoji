@@ -1,5 +1,6 @@
 package com.fuji.xiaoji.websocket
 
+import com.fuji.xiaoji.BuildConfig
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.WebSocket
@@ -14,6 +15,35 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class ServerDeviceTokenClientTest {
+    @Test fun `新安装和旧默认配置按版本选择连接地址并保留自定义地址`() {
+        val driver = BuildConfig.FLAVOR == "driver"
+        val expected = if (driver) BuildConfig.DRIVER_WS_URL else BuildConfig.WS_URL
+        if (BuildConfig.PRODUCTION && driver) assertEquals("ws://116.148.230.176:9000/gateway/app-api/app/phone", expected)
+        assertEquals(expected, resolveSocketUrl(null))
+        assertEquals(expected, resolveSocketUrl(BuildConfig.WS_URL))
+        val custom = "wss://example.org/testing?channel=1"
+        assertEquals(custom, resolveSocketUrl(custom))
+    }
+
+    @Test fun `握手使用对应版本的地址和设备参数`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"code":0,"data":{"user":{"token":"tok"}}}"""))
+            val endpoint = resolveSocketUrl(null)
+            if (endpoint.isBlank()) return@use
+            val url = ServerDeviceTokenClient(OkHttpClient()).fetchWebSocketUrl(
+                endpoint, server.url("/").toString(), "device", "1.0",
+            )
+            assertEquals(endpoint.substringBefore("?"), url.substringBefore("?"))
+            val parsed = url.replaceFirst("ws", "http").toHttpUrl()
+            assertEquals("device", parsed.queryParameter("equipCode"))
+            assertEquals("tok", parsed.queryParameter("token"))
+            assertNull(parsed.queryParameter("client_type"))
+            val requestBody = JSONObject(server.takeRequest().body.readUtf8())
+            if (BuildConfig.FLAVOR == "driver") assertEquals("phone", requestBody.getString("client_type"))
+            else assertFalse(requestBody.has("client_type"))
+        }
+    }
+
     @Test fun `请求字段与路径正确且动态透传新增字段`() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"code":0,"msg":"success","data":{"user":{"name":"device","carPlate":"浙BZH008","token":"a+&=?#","extra":123,"enabled":true,"empty":"","absent":null}}}"""))

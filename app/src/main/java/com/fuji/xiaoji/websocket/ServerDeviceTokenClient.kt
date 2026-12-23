@@ -49,7 +49,9 @@ internal class ServerDeviceTokenClient(
         val wsScheme = wsUrl.substringBefore("://")
         val httpScheme = if (wsScheme == "wss") "https" else "http"
         val httpUrl = wsUrl.replaceFirst("$wsScheme://", "$httpScheme://")
-        return appendToUrl(httpUrl, fetchAccessParameters(baseUrl, equipCode, version, clientType))
+        // 司机端由专用路径区分，握手只追加令牌和设备码。取令牌和 H5 仍传客户端类型。
+        val parameters = fetchAccessParameters(baseUrl, equipCode, version, clientType)
+        return appendToUrl(httpUrl, parameters - "client_type")
             .replaceFirst("$httpScheme://", "$wsScheme://")
     }
 

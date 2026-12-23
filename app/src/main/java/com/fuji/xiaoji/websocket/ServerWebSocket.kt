@@ -144,18 +144,18 @@ object ServerWebSocket {
     fun configuration(context: Context): WebSocketConfig {
         val prefs = preferences(context)
         // 迁移上一版默认地址，避免设备已保存的旧配置覆盖新的服务器地址。
-        val savedUrl = prefs.getString("url", BuildConfig.WS_URL).orEmpty()
-        val url = if (!BuildConfig.PRODUCTION && savedUrl.trimEnd('/', '?') in setOf(
+        val savedUrl = prefs.getString("url", null)
+        val url = if (!BuildConfig.PRODUCTION && savedUrl.orEmpty().trimEnd('/', '?') in setOf(
                 "ws://2544109d.r7.cpolar.top/app-api/app/ws",
                 "ws://475431f.r7.cpolar.top/app-api/app/app",
                 "ws://475431f.r7.cpolar.top/app-api/app/ws",
                 "ws://120.26.47.4:9611/app-api/app/ws",
             )) {
-            BuildConfig.WS_URL
-        } else savedUrl
+            defaultSocketUrl()
+        } else resolveSocketUrl(savedUrl)
         return WebSocketConfig(
             url = url,
-            enabled = prefs.getBoolean("enabled", BuildConfig.WS_URL.isNotBlank()),
+            enabled = prefs.getBoolean("enabled", defaultSocketUrl().isNotBlank()),
             allowInsecure = prefs.getBoolean("allow_insecure", true),
         )
     }
@@ -585,4 +585,16 @@ object ServerWebSocket {
         }
         return "WebSocket：$label" + if (reason.isEmpty()) "" else "\n$reason"
     }
+}
+
+private fun defaultSocketUrl(): String =
+    if (BuildConfig.FLAVOR == "driver") BuildConfig.DRIVER_WS_URL else BuildConfig.WS_URL
+
+/** 司机端升级时迁移旧版保存的车机默认地址，保留手动设置的联调地址。 */
+internal fun resolveSocketUrl(savedUrl: String?): String {
+    if (savedUrl == null) return defaultSocketUrl()
+    if (BuildConfig.FLAVOR == "driver" &&
+        savedUrl.trimEnd('/', '?') == BuildConfig.WS_URL.trimEnd('/', '?')
+    ) return defaultSocketUrl()
+    return savedUrl
 }

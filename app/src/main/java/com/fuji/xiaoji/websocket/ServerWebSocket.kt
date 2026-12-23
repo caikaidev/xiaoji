@@ -325,7 +325,10 @@ object ServerWebSocket {
                     try {
                         BusinessHeartbeat(equipCode, BuildConfig.VERSION_NAME).run { packet ->
                             val accepted = send(packet, id) == com.fuji.foundation.websocket.WebSocketSendResult.ACCEPTED
-                            Timber.tag("WsHeartbeat").i("业务心跳：连接=%d 已发送=%s", id, accepted)
+                            Timber.tag("WsHeartbeat").i(
+                                "业务心跳：连接=%d client_type=%s 已发送=%s",
+                                id, BuildConfig.CLIENT_TYPE.ifBlank { "未传" }, accepted,
+                            )
                             if (!accepted && state.value.connectionId == id) manager.reconnect()
                             accepted
                         }

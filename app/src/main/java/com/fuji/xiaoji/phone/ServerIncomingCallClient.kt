@@ -57,6 +57,10 @@ internal class ServerIncomingCallClient(
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
+                    Timber.tag("CellularCallDiag").w(
+                        "event=incoming_report_transport_failed error=%s cancelled=%s",
+                        e.javaClass.simpleName, call.isCanceled(),
+                    )
                     continuation.resumeWith(Result.failure(e))
                 }
 
@@ -87,17 +91,20 @@ internal class ServerIncomingCallClient(
         val cleanCaller = callerName?.trim().orEmpty()
         if (cleanCaller.isNotBlank()) body.put("callerName", cleanCaller)
         val endpoint = baseUrl.trimEnd('/') + "/" + path.trimStart('/')
-        Timber.tag("CellularCallDiag").i(
-            "event=incoming_report_request hasPhone=%s hasCaller=%s",
-            cleanPhone.isNotBlank(), cleanCaller.isNotBlank(),
-        )
-        return Request.Builder()
+        val request = Request.Builder()
             .url(endpoint)
             .post(codec.body(body.toString()))
             .build()
+        Timber.tag("CellularCallDiag").i(
+            "event=incoming_report_request method=POST path=%s hasPhone=%s hasCaller=%s",
+            request.url.encodedPath,
+            cleanPhone.isNotBlank(), cleanCaller.isNotBlank(),
+        )
+        return request
     }
 
     private fun parseResponse(response: Response): IncomingCallDecision {
+        Timber.tag("CellularCallDiag").i("event=incoming_report_response http=%d", response.code)
         if (!response.isSuccessful) throw IOException("来电上报 HTTP ${response.code}")
         val raw = codec.read(response.body)
         return parse(raw)
@@ -115,14 +122,19 @@ internal class ServerIncomingCallClient(
             val result = try {
                 JSONObject(text)
             } catch (e: JSONException) {
+                Timber.tag("CellularCallDiag").w("event=incoming_report_invalid_json")
                 throw IOException("来电上报响应格式错误", e)
             }
             val code = result.opt("code") as? Number
+            Timber.tag("CellularCallDiag").i("event=incoming_report_business code=%s", code ?: "invalid")
             if (code?.toDouble() != 0.0) throw IOException("来电上报业务状态未成功")
             if (!result.has("data") || result.isNull("data")) {
                 return IncomingCallDecision(enableAnswer = false)
             }
-            val data = result.optJSONObject("data") ?: throw IOException("来电上报 data 格式错误")
+            val data = result.optJSONObject("data") ?: run {
+                Timber.tag("CellularCallDiag").w("event=incoming_report_invalid_data")
+                throw IOException("来电上报 data 格式错误")
+            }
             val listen = data.optionalFlag("listen") ?: false
             val enableAnswer = data.optionalFlag("enableAnswer", "voiceAnswer", "answerEnabled", "enabled")
                 ?: listen

@@ -1,5 +1,6 @@
 package com.fuji.xiaoji.websocket
 
+import com.fuji.xiaoji.BuildConfig
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -21,6 +22,15 @@ class BusinessHeartbeatTest {
         assertEquals("1.2", data.getString("version"))
         advanceTimeBy(30_000); runCurrent()
         assertEquals(2, sent.size)
+        for (packet in sent) {
+            val payload = JSONObject(packet).getJSONObject("data")
+            assertEquals("app", payload.getString("type"))
+            if (BuildConfig.FLAVOR == "driver") {
+                assertEquals("phone", payload.getString("client_type"))
+            } else {
+                assertFalse(payload.has("client_type"))
+            }
+        }
         job.cancelAndJoin()
         advanceTimeBy(60_000); runCurrent()
         assertEquals(2, sent.size)

@@ -69,7 +69,7 @@ object ServerWebSocket {
     private var h5TokenJob: Job? = null
     private var h5TokenConnectionId: Long? = null
     private var h5TokenRequest: Deferred<Result<Map<String, String>>>? = null
-    private val deviceTokenClient = ServerDeviceTokenClient()
+    private val deviceTokenClient = ServerDeviceTokenClient(onToken = VehiclePlateBinding::schedule)
     private val authRefresh = AuthRefreshPolicy()
     @Volatile private var codec = ServerPacketCodec.webSocket()
     private var activePacketMode = "JSON"

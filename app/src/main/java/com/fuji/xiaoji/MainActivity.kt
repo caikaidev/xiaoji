@@ -37,6 +37,7 @@ import com.fuji.xiaoji.web.HomePageSettings
 import com.fuji.xiaoji.web.HomeWebViewClient
 import com.fuji.xiaoji.websocket.ServerEndpointSettings
 import com.fuji.xiaoji.websocket.ServerDeviceTokenClient
+import com.fuji.xiaoji.websocket.VehiclePlateBinding
 import timber.log.Timber
 
 /** 启动页仅承载 H5；原生控制入口由本地页面的最小 Bridge 打开。 */
@@ -46,7 +47,7 @@ class MainActivity : AppHostActivity() {
     private var bridgeHost: HomeBridgeHost? = null
     private var webDisposed = false
     private var rendererRecoveries = 0
-    private val homeTokenClient by lazy { ServerDeviceTokenClient() }
+    private val homeTokenClient by lazy { ServerDeviceTokenClient(onToken = VehiclePlateBinding::schedule) }
     private var homeTokenBaseUrl: String? = null
     private var homeLoadJob: Job? = null
     private var voicePanelJob: Job? = null

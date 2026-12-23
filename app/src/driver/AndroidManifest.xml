@@ -28,11 +28,9 @@
         <service
             android:name=".location.LocationSamplingService"
             tools:node="remove" />
-    </application>
 
 
-    <!-- 司机端去掉强制横屏，跟随系统方向 -->
-    <application>
+        <!-- 司机端去掉强制横屏，跟随系统方向 -->
         <activity android:name=".MainActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
         <activity android:name=".diagnostics.WsCommandTestActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />
         <activity android:name=".permission.StartupPermissionActivity" android:screenOrientation="unspecified" tools:replace="android:screenOrientation" />

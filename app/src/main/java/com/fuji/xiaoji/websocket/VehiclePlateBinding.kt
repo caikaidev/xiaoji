@@ -54,7 +54,7 @@ internal object VehiclePlateBinding {
     internal fun submit(baseUrl: String, equipCode: String, plate: String?): Boolean {
         val codec = ServerPacketCodec.http()
         val body = JSONObject().put("equipCode", equipCode)
-            .put("plateNumber", plate ?: JSONObject.NULL)
+            .put("carPlate", plate ?: JSONObject.NULL)
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/') + "/app-api/app/device-bind/bind-by-plate")
             .post(codec.body(body.toString()))

@@ -39,7 +39,7 @@ class VehiclePlateBindingTest {
     @Test fun `上报车牌且无车牌时保留显式空值`() {
         MockWebServer().use { server ->
             val base = server.url("/gateway/").toString()
-            for (plate in listOf("沪A12345", null)) {
+            for (plate in listOf("082+浙B0F536", "沪A12345", null)) {
                 server.enqueue(MockResponse().setBody("""{"code":0,"data":null}"""))
                 assertTrue(VehiclePlateBinding.submit(base, "device", plate))
                 val request = server.takeRequest()
@@ -47,9 +47,9 @@ class VehiclePlateBindingTest {
                 assertEquals("/gateway/app-api/app/device-bind/bind-by-plate", request.path)
                 val body = JSONObject(request.body.readUtf8())
                 assertEquals("device", body.getString("equipCode"))
-                assertTrue(body.has("plateNumber"))
-                if (plate == null) assertTrue(body.isNull("plateNumber"))
-                else assertEquals(plate, body.getString("plateNumber"))
+                assertEquals(setOf("equipCode", "carPlate"), body.keys().asSequence().toSet())
+                if (plate == null) assertTrue(body.isNull("carPlate"))
+                else assertEquals(plate, body.getString("carPlate"))
             }
         }
     }

@@ -16,6 +16,7 @@ import com.fuji.foundation.permission.checklist.PermissionChecklist
 import com.fuji.foundation.service.KeepAlive
 import com.fuji.xiaoji.camera.PreviewLaunchOrigin
 import com.fuji.xiaoji.camera.HikPreviewApp
+import com.fuji.xiaoji.camera.HikVehicleInfoProvider
 import com.fuji.xiaoji.camera.CameraTestActivity
 import com.fuji.xiaoji.diagnostics.DiagnosticsActivity
 import com.fuji.xiaoji.permission.StartupPermissions
@@ -64,7 +65,8 @@ open class SettingsActivity : AppHostActivity() {
         if (showDebugSettings) {
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    combine(ServerWebSocket.state, ServerWebSocket.deviceTokenStatus, VoiceController.state) { _, _, _ ->
+                    combine(ServerWebSocket.state, ServerWebSocket.deviceTokenStatus, VoiceController.state,
+                        HikVehicleInfoProvider.state) { _, _, _, _ ->
                         Unit
                     }.collect { refresh() }
                 }
@@ -109,6 +111,8 @@ open class SettingsActivity : AppHostActivity() {
             }
             if (showDebugSettings) {
                 add(SettingsRow.Header(R.string.settings_group_support))
+                add(SettingsRow.Entry(SettingsDestination.VEHICLE_PLATE, R.string.settings_vehicle_plate_title,
+                    HikVehicleInfoProvider.state.value.summary(), R.drawable.ic_settings_camera))
                 add(SettingsRow.Entry(SettingsDestination.CAMERA_PREVIEW, R.string.settings_camera_preview_title,
                     getString(R.string.settings_camera_preview_summary), R.drawable.ic_settings_camera))
                 add(SettingsRow.Entry(SettingsDestination.CAMERA, R.string.settings_camera_title,
@@ -175,6 +179,10 @@ open class SettingsActivity : AppHostActivity() {
             SettingsDestination.OPEN_APP_TEST -> { openAppTest(); return }
             SettingsDestination.CAMERA -> CameraTestActivity::class.java
             SettingsDestination.CAMERA_PREVIEW -> { openCameraPreview(); return }
+            SettingsDestination.VEHICLE_PLATE -> {
+                if (showDebugSettings) HikVehicleInfoProvider.refresh(application)
+                return
+            }
         }
         startActivity(Intent(this, target))
     }

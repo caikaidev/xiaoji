@@ -10,6 +10,7 @@
     <string name="settings_voice_stopped">服务已停止 · 点击管理语音服务</string>
     <string name="settings_permissions_title">权限与后台运行</string>
     <string name="settings_permissions_summary">检测通过 %1$d 项 · 手动确认 %2$d 项 · 待处理 %3$d 项</string>
+    <string name="settings_vehicle_plate_title">车牌号码</string>
     <string name="settings_camera_preview_title">打开海康预览</string>
     <string name="settings_camera_preview_summary">打开车机自带的海康视频应用</string>
     <string name="settings_camera_title">摄像头现场测试</string>

@@ -51,6 +51,8 @@ val productionHomeUrl = "http://116.148.230.176:9100"
 val productionHttpUrl = "http://116.148.230.176:9000/gateway"
 val productionWsUrl = "ws://116.148.230.176:9000/gateway/app-api/app/ws"
 
+val productionDriverWsUrl = "ws://116.148.230.176:9000/gateway/app-api/app/phone"
+
 // 将密码校验值写入 APK。构建可以通过本机配置或 CI 替换默认密码。
 val debugSettingsPasswordHash = buildValue("xiaoji.debugSettings.password")
     .takeIf { it.isNotBlank() }
@@ -93,8 +95,9 @@ android {
         buildConfigField("String", "CAMERA_RIGHT", quotedBuildValue("xiaoji.camera.right"))
         buildConfigField("String", "CAMERA_BEHIND", quotedBuildValue("xiaoji.camera.behind"))
         buildConfigField("String", "HTTP_URL", quotedBuildValue("xiaoji.http.url", productionHttpUrl))
-        buildConfigField("String", "INCOMING_CALL_PATH", quotedBuildValue("xiaoji.http.incomingCallPath", "/app-api/app/incomingCall"))
+        buildConfigField("String", "INCOMING_CALL_PATH", quotedBuildValue("xiaoji.http.incomingCallPath", "/app-api/app/phone-call/incoming"))
         buildConfigField("String", "WS_URL", quotedBuildValue("xiaoji.ws.url", productionWsUrl))
+        buildConfigField("String", "DRIVER_WS_URL", quotedBuildValue("xiaoji.driver.ws.url", productionDriverWsUrl))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -186,6 +189,7 @@ android {
             buildConfigField("String", "HOME_URL", "\"$productionHomeUrl\"")
             buildConfigField("String", "HTTP_URL", "\"$productionHttpUrl\"")
             buildConfigField("String", "WS_URL", "\"$productionWsUrl\"")
+            buildConfigField("String", "DRIVER_WS_URL", "\"$productionDriverWsUrl\"")
         }
     }
     buildFeatures {

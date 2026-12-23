@@ -89,8 +89,11 @@ class MainActivity : AppHostActivity() {
     }
 
     private fun updateHomeWindowOrientation(split: Boolean, reason: String) {
-        val target = if (split) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        val target = if (split || BuildConfig.FLAVOR == "driver") {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
         val before = requestedOrientation
         var error = "none"
         if (before != target) {

@@ -21,6 +21,7 @@ internal class IncomingCallRecognizer(
     private val onAnswered: () -> Unit,
     private val onRecognized: (String, Boolean) -> Unit,
     private val onStatus: (String) -> Unit,
+    private val onRejected: (() -> Unit)? = null,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val config by lazy { VoiceConfig.fromBuild() }
@@ -28,6 +29,7 @@ internal class IncomingCallRecognizer(
     private var generation = 0
     private var segment = 0
     private var active = false
+    val isActive: Boolean get() = active
     private var ending = false
     private var recorder: AudioCapture? = null
     private var iat: XfIatClient? = null
@@ -78,7 +80,7 @@ internal class IncomingCallRecognizer(
             },
         ).also { it.start() }
         main.postDelayed(listenTimeout, MAX_BEFORE_ANNOUNCEMENT_END_MS)
-        onStatus("讯飞正在监听“接听”")
+        onStatus(if (onRejected != null) "讯飞正在监听“接听/拒接”" else "讯飞正在监听“接听”")
     }
 
     fun onAnnouncementFinished() {
@@ -95,19 +97,25 @@ internal class IncomingCallRecognizer(
             override fun onFinal(text: String) {
                 main.post {
                     if (token != generation || currentSegment != segment || !active) return@post
-                    val matched = PhoneAnswerCommand.matches(text)
+                    val action = PhoneAnswerCommand.resolveAction(text)
+                    val matched = action == CallVoiceAction.ANSWER ||
+                        (action == CallVoiceAction.REJECT && onRejected != null)
                     onRecognized(text, matched)
-                    if (matched) {
+                    if (action == CallVoiceAction.ANSWER) {
                         onStatus("已识别到接听指令")
                         onAnswered()
                         if (active) stop()
+                    } else if (action == CallVoiceAction.REJECT && onRejected != null) {
+                        onStatus("已识别到拒接指令")
+                        onRejected.invoke()
+                        if (active) stop()
                     } else if (ending) {
-                        onStatus("未识别到接听口令")
+                        onStatus(if (onRejected != null) "未识别到接听或拒接口令" else "未识别到接听口令")
                         stop()
                     } else {
                         iat = null
                         if (text.isNotBlank()) {
-                            onStatus("未识别到接听口令，继续监听")
+                            onStatus(if (onRejected != null) "未识别到接听或拒接口令，继续监听" else "未识别到接听口令，继续监听")
                             startSegment(token)
                         } else {
                             main.postDelayed({

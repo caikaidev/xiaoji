@@ -12,6 +12,7 @@ class PhoneAnswerCommandTest {
         assertEquals("有来电。", PhoneAnswerCommand.announcement("有电话"))
         assertEquals("有来电。", PhoneAnswerCommand.announcement("联系人接听"))
         assertEquals("有来电。", PhoneAnswerCommand.announcement("不要借丁"))
+        assertEquals("有来电。", PhoneAnswerCommand.announcement("联系人挂断"))
     }
 
     @Test fun acceptsExplicitAnswer() {
@@ -43,5 +44,28 @@ class PhoneAnswerCommandTest {
             "接听，算了别接", "接下来往左转", "把这件事接下去", "接下一个任务",
             "我要打开接听功能", "为什么要接听", "该不该接听", "我不希望现在接听",
         ).forEach { assertFalse(it, PhoneAnswerCommand.matches(it)) }
+    }
+
+    @Test fun resolvesExplicitRejectCommands() {
+        listOf(
+            "拒接", "拒绝接听", "挂断", "挂掉", "挂电话", "帮我挂断", "帮我挂掉",
+            "把电话挂了", "挂了吧", "不接听", "不要接听", "不要接电话", "先别接",
+            "别接电话", "请勿接听", "勿接",
+        ).forEach {
+            assertTrue(it, PhoneAnswerCommand.matchesReject(it))
+            assertEquals(it, CallVoiceAction.REJECT, PhoneAnswerCommand.resolveAction(it))
+        }
+        assertEquals(CallVoiceAction.ANSWER, PhoneAnswerCommand.resolveAction("帮我接听"))
+    }
+
+    @Test fun rejectsAmbiguousOrNegatedRejectPhrases() {
+        listOf(
+            "", "好的", "可以", "不要挂断", "别挂断", "别挂了", "不要拒接",
+            "挂断吗", "拒接？", "要不要挂断", "接听还是不接听", "接听之后挂断",
+            "他刚才在说挂断", "挂断功能", "接下来往左转", "张三来电，是否要接听？",
+        ).forEach {
+            assertFalse(it, PhoneAnswerCommand.matchesReject(it))
+            assertEquals(it, null, PhoneAnswerCommand.resolveAction(it))
+        }
     }
 }

@@ -30,14 +30,22 @@ internal class IncomingCallAnnouncer {
     @Volatile private var track: AudioTrack? = null
 
     fun play(label: String, onPlaybackStarted: () -> Unit, onFinished: (Boolean) -> Unit) {
+        playText(PhoneAnswerCommand.announcement(label), onPlaybackStarted, onFinished)
+    }
+
+    fun playText(text: String, onPlaybackStarted: () -> Unit, onFinished: (Boolean) -> Unit) {
         stop()
-        val text = PhoneAnswerCommand.announcement(label)
+        val content = text.trim()
+        if (content.isBlank()) {
+            onFinished(false)
+            return
+        }
         job = scope.launch {
             var success = false
             try {
                 withTimeout(6_000L) {
                     check(config.isConfigured) { "语音合成未配置" }
-                    val pcm = withContext(Dispatchers.IO) { synth.synthesize(text) }
+                    val pcm = withContext(Dispatchers.IO) { synth.synthesize(content) }
                     check(pcm.isNotEmpty()) { "空语音数据" }
                     playPcm(pcm, onPlaybackStarted)
                     success = true

@@ -1,6 +1,7 @@
 package com.fuji.xiaoji.websocket
 
 import android.content.Context
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.voice.VoiceAnswer
 import com.fuji.xiaoji.voice.VoiceQueryHandler
 import kotlinx.coroutines.CancellationException
@@ -51,8 +52,7 @@ object ServerVoiceHandler : VoiceQueryHandler {
         job = scope.launch {
             if (generation.get() != token) return@launch
             try {
-                val equipCode = android.provider.Settings.Secure.getString(
-                    app.contentResolver, android.provider.Settings.Secure.ANDROID_ID).orEmpty()
+                val equipCode = AppDeviceIdentity.equipCode(app)
                 client.submitCancellable(ServerEndpointSettings.httpUrl(app), equipCode,
                     com.fuji.xiaoji.BuildConfig.VERSION_NAME, text, id)
                 val correlated = com.fuji.xiaoji.BuildConfig.WS_REQUEST_CORRELATION

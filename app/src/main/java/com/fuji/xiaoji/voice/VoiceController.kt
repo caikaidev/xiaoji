@@ -153,6 +153,7 @@ object VoiceController {
     // 每句听写有独立代次，防止上一句迟到的超时/回调污染手动模式的下一句。
     @Volatile private var listenGeneration = 0
     private var manualSession = false
+    private var skipNextReply = false
     private var manualTimeout: Runnable? = null
     /** 来电状态只负责暂停/恢复原语音录音；本机接听语音交互由 Service 独立持有。 */
     private var cellularCallState = TelephonyManager.CALL_STATE_IDLE
@@ -196,6 +197,7 @@ object VoiceController {
             diagnostic(Stage.SESSION, "service_stop")
             active = false
             cellularCallState = TelephonyManager.CALL_STATE_IDLE
+            skipNextReply = false
             playbackGate.clear()
             resumeAfterPlayback = null
             execute(machine.handle(Event.Stop))
@@ -208,6 +210,36 @@ object VoiceController {
 
     /** 手动唤醒保持会话，直到用户停止或达到整轮超时。 */
     fun wakeManually(onStarted: () -> Unit = {}, onRejected: (String) -> Unit) {
+        wakeProgrammatically(
+            manual = true,
+            skipReply = false,
+            diagnosticEvent = "manual",
+            onStarted = onStarted,
+            onRejected = onRejected,
+        )
+    }
+
+    /**
+     * TTS 播报携带 listen=true 时，播报结束后等效手动唤起讯飞听写：
+     * 跳过“在的”回应语直接开始单轮听写，未说话自动收起浮层。
+     */
+    fun wakeFromTtsListen(onStarted: () -> Unit = {}, onRejected: (String) -> Unit = {}) {
+        wakeProgrammatically(
+            manual = false,
+            skipReply = true,
+            diagnosticEvent = "tts_listen",
+            onStarted = onStarted,
+            onRejected = onRejected,
+        )
+    }
+
+    private fun wakeProgrammatically(
+        manual: Boolean,
+        skipReply: Boolean,
+        diagnosticEvent: String,
+        onStarted: () -> Unit,
+        onRejected: (String) -> Unit,
+    ) {
         handler.post {
             val state = _state.value
             val reason = when {
@@ -228,9 +260,10 @@ object VoiceController {
                 return@post
             }
             // 不伪造唤醒词命中或得分；串行派发也可避免连续点击创建重复会话。
-            manualSession = true
+            manualSession = manual
+            skipNextReply = skipReply
             dispatch(Event.Wake)
-            diagnostic(Stage.WAKE, "manual")
+            diagnostic(Stage.WAKE, diagnosticEvent)
             onStarted()
         }
     }
@@ -493,6 +526,7 @@ object VoiceController {
                     manualTimeout?.let(handler::removeCallbacks)
                     manualTimeout = null
                     manualSession = false
+                    skipNextReply = false
                     queryHandler.cancelPending()
                     _panel.value = null
                 }
@@ -542,7 +576,12 @@ object VoiceController {
         runCatching { queryHandler.onWake() }.onFailure {
             diagnostic(Stage.ASSISTANT, "wake_prepare_failed", session)
         }
-        _panel.value = PanelState(session, PanelState.Phase.REPLYING, config.replyText, manual = manualSession)
+        _panel.value = PanelState(
+            session,
+            PanelState.Phase.REPLYING,
+            if (skipNextReply) "" else config.replyText,
+            manual = manualSession,
+        )
         if (manualSession) {
             val timeoutMs = ManualVoiceSettings.timeoutMs(appContext)
             manualTimeout = Runnable {
@@ -557,9 +596,11 @@ object VoiceController {
     }
 
     private fun playReply(session: Int) {
+        val skip = skipNextReply
+        skipNextReply = false
         val player = reply
-        // 回应语为空时只显示动画，直接开始听写
-        if (player == null || config.replyText.isBlank()) {
+        // 回应语为空或由 TTS listen 触发直接听写时，只显示动画并直接开始听写
+        if (skip || player == null || config.replyText.isBlank()) {
             dispatch(Event.ReplyDone(session))
             return
         }

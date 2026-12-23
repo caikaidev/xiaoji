@@ -54,7 +54,9 @@ abstract class AppHostActivity : PermissionGuardActivity() {
             Timber.i("BootVoiceRecovery home_start_cancelled")
             return
         }
-        if (pendingHomeStart || KeepAlive.isActive(this)) LocationSamplingService.startIfAllowed(this)
+        if (BuildConfig.LOCATION_UPLOAD_ENABLED && (pendingHomeStart || KeepAlive.isActive(this))) {
+            LocationSamplingService.startIfAllowed(this)
+        }
         if (pendingHomeStart) {
             pendingHomeStart = false
             KeepAlive.start(this, XiaojiService::class.java)

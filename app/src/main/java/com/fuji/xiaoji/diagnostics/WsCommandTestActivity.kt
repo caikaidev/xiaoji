@@ -1,7 +1,6 @@
 package com.fuji.xiaoji.diagnostics
 
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.TextView
@@ -11,6 +10,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.fuji.foundation.update.RequiredUpdate
 import com.fuji.foundation.websocket.WebSocketStatus
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.settings.DebugSettingsAccess
 import com.fuji.xiaoji.R
 import com.fuji.xiaoji.permission.PermissionGuardActivity
@@ -42,7 +42,7 @@ class WsCommandTestActivity : PermissionGuardActivity() {
         if (!DebugSettingsAccess.allowPage(this)) return
         if (permissionGateBlocked) return
         showSettingsPage(R.string.diagnostics_command_test_title, R.layout.activity_ws_command_test)
-        device = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+        device = AppDeviceIdentity.equipCode(this)
         afterId = savedInstanceState?.getLong("afterId") ?: 0L
         send = findViewById(R.id.ws_test_send)
         result = findViewById(R.id.ws_test_result)

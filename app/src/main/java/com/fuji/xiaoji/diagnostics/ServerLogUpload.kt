@@ -1,10 +1,10 @@
 package com.fuji.xiaoji.diagnostics
 
 import android.content.Context
-import android.provider.Settings
 import com.fuji.foundation.Foundation
 import com.fuji.foundation.log.LogUploadPoller
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.websocket.ServerEndpointSettings
 import kotlinx.coroutines.CoroutineScope
 import timber.log.Timber
@@ -13,7 +13,7 @@ import java.io.File
 /** 生命周期由常驻服务管理，不依赖 WebSocket 是否连接。 */
 internal class ServerLogUpload(context: Context, scope: CoroutineScope) {
     private val app = context.applicationContext
-    private val equipCode = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+    private val equipCode = AppDeviceIdentity.equipCode(app)
     // 轮询串行执行；每轮读取当前地址，本轮检查与上传复用同一个客户端。
     private var checkedClient: Pair<String, ServerLogClient>? = null
     private val poller = if (equipCode.isBlank()) null else LogUploadPoller(

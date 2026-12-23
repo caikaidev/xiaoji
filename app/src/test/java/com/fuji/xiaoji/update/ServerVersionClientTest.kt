@@ -16,7 +16,7 @@ class ServerVersionClientTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"code":0,"msg":"success","data":$data}"""))
             val before = System.currentTimeMillis()
-            val info = ServerVersionClient().check(server.url("/app-api/app/version").toString(), "设备一", "1.0", 2)!!
+            val info = ServerVersionClient(clientType = "").check(server.url("/app-api/app/version").toString(), "设备一", "1.0", 2)!!
             val request = server.takeRequest()
             assertEquals("POST", request.method)
             assertEquals("/app-api/app/version", request.path)
@@ -68,9 +68,20 @@ class ServerVersionClientTest {
             for ((status, body) in responses) {
                 server.enqueue(MockResponse().setResponseCode(status).setBody(body))
                 assertThrows(IOException::class.java) {
-                    ServerVersionClient().check(server.url("/").toString(), "设备", "1.0", 1)
+                    ServerVersionClient(clientType = "").check(server.url("/").toString(), "设备", "1.0", 1)
                 }
             }
+        }
+    }
+
+    @Test fun `指定 client_type 时在版本检查请求体中携带`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"code":0,"data":null}"""))
+            assertNull(ServerVersionClient(clientType = "phone").check(server.url("/app-api/app/version").toString(), "driver-uuid", "0.1.8", 18))
+            val body = JSONObject(server.takeRequest().body.readUtf8())
+            assertEquals(6, body.length())
+            assertEquals("phone", body.getString("client_type"))
+            assertEquals("driver-uuid", body.getString("equipCode"))
         }
     }
 }

@@ -18,12 +18,12 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.fuji.xiaoji.MainActivity
 import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import timber.log.Timber
 
 class LocationSamplingService : Service() {
@@ -93,7 +93,7 @@ class LocationSamplingService : Service() {
         // 两个工作线程各自管理数据库连接及关闭时机，避免停止时与采样或上传争用。
         uploadStore = PendingLocationStore(this)
         val client = ServerBdsClient()
-        val equipCode = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+        val equipCode = AppDeviceIdentity.equipCode(this)
         uploader = PendingLocationUploader(
             readPending = { uploadStore.readPending(it) },
             acknowledge = { uploadStore.acknowledge(listOf(it)) },
@@ -103,7 +103,9 @@ class LocationSamplingService : Service() {
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!hasLocationPermission(this) || !LocationManagerCompat.isLocationEnabled(manager)) {
+        if (!BuildConfig.LOCATION_UPLOAD_ENABLED || !hasLocationPermission(this) ||
+            !LocationManagerCompat.isLocationEnabled(manager)
+        ) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -166,6 +168,7 @@ class LocationSamplingService : Service() {
 
         /** 从可见页面启动，以满足使用期间定位权限的要求。 */
         fun startIfAllowed(context: Context) {
+            if (!BuildConfig.LOCATION_UPLOAD_ENABLED) return
             if (!hasLocationPermission(context)) return
             val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
             if (!LocationManagerCompat.isLocationEnabled(manager)) return
@@ -179,6 +182,7 @@ class LocationSamplingService : Service() {
         }
 
         fun stop(context: Context) {
+            if (!BuildConfig.LOCATION_UPLOAD_ENABLED) return
             context.stopService(Intent(context, LocationSamplingService::class.java))
         }
     }

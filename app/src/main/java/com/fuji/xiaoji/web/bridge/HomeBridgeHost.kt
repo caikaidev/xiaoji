@@ -7,8 +7,8 @@ import android.os.SystemClock
 import android.webkit.WebView
 import com.fuji.xiaoji.websocket.DownlinkDiagnostics
 import com.fuji.xiaoji.BuildConfig
-import android.provider.Settings
 import com.fuji.xiaoji.MainActivity
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.SettingsActivity
 import com.fuji.xiaoji.camera.CameraPositionMapping
@@ -186,7 +186,7 @@ class HomeBridgeHost(private val activity: MainActivity, private val web: WebVie
         .put("camera", cameraState()).put("backgroundVehicleChannel", "not_configured")
         .put("voiceBackend", "http")
         .put("voiceConfigured", ServerWebSocket.configuration(activity).url.isNotBlank())
-    private fun deviceCode() = Settings.Secure.getString(activity.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+    private fun deviceCode() = AppDeviceIdentity.equipCode(activity)
     private fun debugState(): JSONObject {
         val state = ServerWebSocket.state.value
         val config = ServerWebSocket.configuration(activity)

@@ -14,6 +14,9 @@ import com.fuji.foundation.foreground.ForegroundAppMonitor
 import androidx.core.content.ContextCompat
 import com.fuji.foundation.service.KeepAliveNotification
 import com.fuji.foundation.service.KeepAliveService
+import com.fuji.xiaoji.BuildConfig
+import com.fuji.xiaoji.device.AppDeviceIdentity
+import com.fuji.xiaoji.websocket.ServerEndpointSettings
 import com.fuji.xiaoji.websocket.ServerWebSocket
 import com.fuji.xiaoji.diagnostics.ServerLogUpload
 import com.fuji.xiaoji.permission.StartupPermissions
@@ -24,7 +27,11 @@ import com.fuji.xiaoji.phone.CellularCallMonitor
 import com.fuji.xiaoji.phone.CellularCallSettings
 import com.fuji.xiaoji.phone.CallerIdentityLookup
 import com.fuji.xiaoji.phone.IncomingCallAnnouncer
+import com.fuji.xiaoji.phone.IncomingCallDecision
 import com.fuji.xiaoji.phone.IncomingCallRecognizer
+import com.fuji.xiaoji.phone.ServerIncomingCallClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import com.fuji.xiaoji.voice.VoiceController
 import timber.log.Timber
@@ -57,8 +64,11 @@ class XiaojiService : KeepAliveService() {
     private var callMonitor: CellularCallMonitor? = null
     private lateinit var announcer: IncomingCallAnnouncer
     private lateinit var recognizer: IncomingCallRecognizer
+    private val incomingCallClient by lazy { ServerIncomingCallClient() }
 
-    // 电话生命周期均在主线程串行；generation 避免迟到的来电号码、TTS、ASR 回调污染下一通电话。
+    private enum class ServerCallGateState { IDLE, PENDING, ALLOWED, DENIED }
+
+    // 电话生命周期均在主线程串行；generation 避免迟到的来电号码、TTS、ASR、上报回调污染下一通电话。
     private var callState = TelephonyManager.CALL_STATE_IDLE
     private var callGeneration = 0
     private var lookupGeneration = 0
@@ -68,6 +78,10 @@ class XiaojiService : KeepAliveService() {
     private var callerResolved = false
     private var announcementStarted = false
     private var answerRequested = false
+    private var serverCallGateState = ServerCallGateState.IDLE
+    private var serverCallDecision: IncomingCallDecision? = null
+    private var pendingWsListenWake = false
+    private var incomingCallReportJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -78,6 +92,7 @@ class XiaojiService : KeepAliveService() {
             onAnswered = ::onAnswerRecognized,
             onRecognized = { text, matched -> CellularCallDiagnostics.recordRecognition(this, text, matched) },
             onStatus = { CellularCallDiagnostics.stage = it },
+            onRejected = if (BuildConfig.INCOMING_CALL_SERVER_GATE) ::onRejectRecognized else null,
         )
         logUpload = ServerLogUpload(this, scope)
         scope.launch {
@@ -151,6 +166,7 @@ class XiaojiService : KeepAliveService() {
         }
         businessStarted = true
         microphoneAllowed = micAllowed
+        ServerWebSocket.ttsListenInterceptor = ::onWsTtsListenFinished
         if (!com.fuji.foundation.update.RequiredUpdate.required.value) VoiceController.start(this, micAllowed)
         callMonitor?.stop()
         callMonitor = CellularCallMonitor(this,
@@ -161,6 +177,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onKeepAliveStop() {
+        ServerWebSocket.ttsListenInterceptor = null
         ForegroundAppMonitor.stop()
         vehicleMonitor?.stop()
         vehicleMonitor = null
@@ -181,6 +198,7 @@ class XiaojiService : KeepAliveService() {
     }
 
     override fun onDestroy() {
+        ServerWebSocket.ttsListenInterceptor = null
         ForegroundAppMonitor.stop()
         vehicleMonitor?.stop()
         vehicleMonitor = null
@@ -212,25 +230,46 @@ class XiaojiService : KeepAliveService() {
         VoiceController.onCellularCallStateChanged(state) {
             if (isRinging(session)) {
                 voiceReleased = true
-                if (CellularCallSettings.autoVoiceAnswer(this)) {
-                    if (microphoneAllowed) recognizer.start()
-                    else CellularCallDiagnostics.stage = "麦克风前台服务未就绪"
+                if (!BuildConfig.INCOMING_CALL_SERVER_GATE) {
+                    if (CellularCallSettings.autoVoiceAnswer(this)) {
+                        if (microphoneAllowed) recognizer.start()
+                        else CellularCallDiagnostics.stage = "麦克风前台服务未就绪"
+                    }
+                    maybeAnnounce(session)
+                } else {
+                    if (pendingWsListenWake) {
+                        pendingWsListenWake = false
+                        startIncomingCallRecognizerForListen()
+                    } else {
+                        maybeStartDriverCallVoice(session)
+                    }
                 }
-                maybeAnnounce(session)
             }
         }
         when (state) {
             TelephonyManager.CALL_STATE_RINGING -> {
+                incomingCallReportJob?.cancel()
+                incomingCallReportJob = null
                 recognizer.stop()
                 announcer.stop()
                 voiceReleased = false
                 callerResolved = false
                 announcementStarted = false
                 answerRequested = false
+                serverCallGateState = if (BuildConfig.INCOMING_CALL_SERVER_GATE) {
+                    ServerCallGateState.PENDING
+                } else {
+                    ServerCallGateState.IDLE
+                }
+                serverCallDecision = null
                 incomingNumber = callMonitor?.recentIncomingNumber()
                 callerLabel = "有电话"
                 CellularCallDiagnostics.caller = "等待来电号码"
-                CellularCallDiagnostics.stage = "收到来电"
+                CellularCallDiagnostics.stage = if (BuildConfig.INCOMING_CALL_SERVER_GATE) {
+                    "收到来电，等待上报后端确认"
+                } else {
+                    "收到来电"
+                }
                 if (incomingNumber != null) {
                     lookupCaller(session)
                 } else {
@@ -284,7 +323,137 @@ class XiaojiService : KeepAliveService() {
                 "陌生号码" -> "号码未匹配到联系人"
                 else -> "已匹配通讯录联系人"
             }
-            maybeAnnounce(session)
+            if (BuildConfig.INCOMING_CALL_SERVER_GATE) {
+                reportIncomingCallToServer(session, number, label)
+            } else {
+                maybeAnnounce(session)
+            }
+        }
+    }
+
+    /** 司机端：来电为个人手机，必须先上报后端并等待返回是否开启语音接听。 */
+    private fun reportIncomingCallToServer(session: Int, number: String?, label: String) {
+        if (!isRinging(session)) return
+        incomingCallReportJob?.cancel()
+        CellularCallDiagnostics.stage = "正在上报来电，等待后端确认"
+        incomingCallReportJob = scope.launch {
+            try {
+                val equipCode = AppDeviceIdentity.equipCode(this@XiaojiService)
+                val baseUrl = ServerEndpointSettings.httpUrl(this@XiaojiService)
+                val callerName = label.takeUnless { it == "有电话" || it == "陌生号码" }
+                val decision = incomingCallClient.reportCancellable(
+                    baseUrl = baseUrl,
+                    equipCode = equipCode,
+                    version = BuildConfig.VERSION_NAME,
+                    phone = number,
+                    callerName = callerName,
+                )
+                if (!isRinging(session)) return@launch
+                if (!decision.enableAnswer) {
+                    serverCallGateState = ServerCallGateState.DENIED
+                    serverCallDecision = decision
+                    CellularCallDiagnostics.stage = "后端未开启来电接听（私人来电）"
+                    CellularCallDiagnostics.trace("incoming_report_decision", "enableAnswer=false")
+                    return@launch
+                }
+                serverCallGateState = ServerCallGateState.ALLOWED
+                serverCallDecision = decision
+                CellularCallDiagnostics.stage = "后端已开启来电语音接听"
+                CellularCallDiagnostics.trace(
+                    "incoming_report_decision",
+                    "enableAnswer=true listen=${decision.listen} hasContent=${decision.announcement != null}",
+                )
+                maybeStartDriverCallVoice(session)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (!isRinging(session)) return@launch
+                serverCallGateState = ServerCallGateState.DENIED
+                CellularCallDiagnostics.stage = "来电上报失败，保持人工接听"
+                CellularCallDiagnostics.trace("incoming_report_failed", error.javaClass.simpleName)
+                Timber.tag("CellularCallDiag").w("来电上报失败：%s", error.javaClass.simpleName)
+            }
+        }
+    }
+
+    /** 司机端收到后端开启确认且普通唤醒已释放麦克风后，启动来电播报与讯飞接听/拒接监听。 */
+    private fun maybeStartDriverCallVoice(session: Int) {
+        if (!isRinging(session) || answerRequested || !voiceReleased ||
+            serverCallGateState != ServerCallGateState.ALLOWED || announcementStarted
+        ) return
+        announcementStarted = true
+        if (!CellularCallSettings.autoVoiceAnswer(this)) {
+            CellularCallDiagnostics.stage = "自动语音接听已关闭"
+            return
+        }
+        val decision = serverCallDecision
+        val listenAfterTts = decision?.listen == true
+        if (!listenAfterTts) {
+            startIncomingCallRecognizer()
+        }
+        val onStarted = {
+            CellularCallDiagnostics.trace("tts_playback_started", "played=true")
+        }
+        val onFinished: (Boolean) -> Unit = { played ->
+            if (isRinging(session) && !answerRequested) {
+                CellularCallDiagnostics.trace("tts_finished", "played=$played")
+                if (listenAfterTts && !recognizer.isActive) {
+                    startIncomingCallRecognizer()
+                }
+                recognizer.onAnnouncementFinished()
+            }
+        }
+        val customText = decision?.announcement
+        if (customText != null) {
+            announcer.playText(customText, onPlaybackStarted = onStarted, onFinished = onFinished)
+        } else {
+            announcer.play(callerLabel, onPlaybackStarted = onStarted, onFinished = onFinished)
+        }
+    }
+
+    private fun startIncomingCallRecognizer() {
+        if (microphoneAllowed) {
+            recognizer.start()
+        } else {
+            CellularCallDiagnostics.stage = "麦克风前台服务未就绪"
+        }
+    }
+
+    /**
+     * WS 下发 cmdType=tts 且 listen=true 播报完成时的回调：
+     * - 非响铃状态返回 false，由 ServerWebSocket 调用 VoiceController.wakeFromTtsListen() 唤起讯飞听写；
+     * - 司机端响铃中：若未被后端拒绝为私人来电，则立即唤起/延续来电讯飞监听（接听/拒接）。
+     */
+    private fun onWsTtsListenFinished(): Boolean {
+        if (!businessStarted || callState != TelephonyManager.CALL_STATE_RINGING) return false
+        if (!BuildConfig.INCOMING_CALL_SERVER_GATE) {
+            // 车机端响铃中已有本机来电监听，避免同时触发普通语音浮层。
+            return true
+        }
+        if (answerRequested || serverCallGateState == ServerCallGateState.DENIED ||
+            !CellularCallSettings.autoVoiceAnswer(this)
+        ) {
+            return true
+        }
+        serverCallGateState = ServerCallGateState.ALLOWED
+        announcementStarted = true
+        announcer.stop()
+        if (!voiceReleased) {
+            pendingWsListenWake = true
+            CellularCallDiagnostics.stage = "TTS 播报完成，等待释放麦克风后唤起讯飞"
+            return true
+        }
+        startIncomingCallRecognizerForListen()
+        return true
+    }
+
+    private fun startIncomingCallRecognizerForListen() {
+        if (microphoneAllowed) {
+            if (!recognizer.isActive) recognizer.start()
+            recognizer.onAnnouncementFinished()
+            CellularCallDiagnostics.stage = "TTS 播报完成，讯飞已唤起监听接听/拒接"
+        } else {
+            CellularCallDiagnostics.stage = "麦克风前台服务未就绪"
         }
     }
 
@@ -339,7 +508,46 @@ class XiaojiService : KeepAliveService() {
             }
     }
 
+    /** 司机端命中明确拒接/挂断口令后调用系统接口拒接当前响铃来电。 */
+    @Suppress("DEPRECATION")
+    private fun onRejectRecognized() {
+        if (!businessStarted || callState != TelephonyManager.CALL_STATE_RINGING ||
+            answerRequested || !CellularCallSettings.autoVoiceAnswer(this)) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            CellularCallDiagnostics.answer = "当前系统版本不支持语音拒接"
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS)
+            != PackageManager.PERMISSION_GRANTED) {
+            CellularCallDiagnostics.answer = "缺少接听/挂断电话权限"
+            return
+        }
+        val telephony = getSystemService(TelephonyManager::class.java)
+        if (telephony?.callState != TelephonyManager.CALL_STATE_RINGING) {
+            CellularCallDiagnostics.answer = "电话已停止响铃，取消拒接"
+            return
+        }
+        val telecom = getSystemService(TelecomManager::class.java)
+        if (telecom == null) {
+            CellularCallDiagnostics.answer = "系统电话服务不可用"
+            return
+        }
+        answerRequested = true
+        announcer.stop()
+        recognizer.stop()
+        runCatching { telecom.endCall() }
+            .onSuccess { ended ->
+                CellularCallDiagnostics.answer = if (ended) "已请求拒接，等待挂断确认" else "系统未执行拒接，请手动操作"
+            }
+            .onFailure {
+                CellularCallDiagnostics.answer = "拒接 API 失败：${it.javaClass.simpleName}"
+                Timber.tag("CellularCallDiag").w(it, "endCall failed")
+            }
+    }
+
     private fun endCall() {
+        incomingCallReportJob?.cancel()
+        incomingCallReportJob = null
         lookupGeneration++
         recognizer.stop()
         announcer.stop()
@@ -347,6 +555,9 @@ class XiaojiService : KeepAliveService() {
         callerResolved = false
         voiceReleased = false
         announcementStarted = false
+        serverCallGateState = ServerCallGateState.IDLE
+        serverCallDecision = null
+        pendingWsListenWake = false
     }
 
     private companion object {

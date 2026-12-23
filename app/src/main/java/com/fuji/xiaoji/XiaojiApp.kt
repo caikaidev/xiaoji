@@ -6,8 +6,8 @@ import com.fuji.foundation.Foundation
 import com.fuji.foundation.FoundationConfig
 import com.fuji.foundation.update.ApkDownloadManager
 import com.fuji.foundation.update.UpdateConfig
-import com.fuji.foundation.update.DeviceIds
 import com.fuji.xiaoji.camera.CameraTestEvidence
+import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.permission.StartupPermissions
 import com.fuji.xiaoji.update.ServerVersionClient
 import com.fuji.xiaoji.update.UpdateAnnouncer
@@ -43,6 +43,7 @@ class XiaojiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(ExternalAppLauncher)
+        AppDeviceIdentity.init(this)
         val versionClient = ServerVersionClient()
         Foundation.init(
             this,
@@ -53,9 +54,14 @@ class XiaojiApp : Application() {
                     // 更新统一使用业务 HTTP 地址，忽略历史手动覆盖值。
                     defaultUrl = com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this) + "/app-api/app/version",
                     allowUrlOverride = false,
+                    deviceIdProvider = AppDeviceIdentity::equipCode,
                     infoProvider = { url ->
-                        versionClient.check(com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this).trimEnd('/') + "/app-api/app/version", DeviceIds.androidId(this), BuildConfig.VERSION_NAME,
-                            BuildConfig.VERSION_CODE.toLong())
+                        versionClient.check(
+                            com.fuji.xiaoji.websocket.ServerEndpointSettings.httpUrl(this).trimEnd('/') + "/app-api/app/version",
+                            AppDeviceIdentity.equipCode(this),
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE.toLong(),
+                        )
                     },
                     onUpdateAvailable = { updateAnnouncer.announce() },
                 ),

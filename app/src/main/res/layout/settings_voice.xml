@@ -25,6 +25,28 @@
 
         <TextView style="@style/SettingsSectionTitle"
             android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="唤醒灵敏度" />
+        <TextView style="@style/SettingsBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="灵敏度越低，越不容易被环境声音误唤醒。两个唤醒词使用同一档位。" />
+        <RadioGroup android:id="@+id/wake_sensitivity"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <RadioButton android:id="@+id/wake_sensitive"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="48dp" android:text="灵敏（900） · 更容易唤醒" />
+            <RadioButton android:id="@+id/wake_balanced"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="48dp" android:text="均衡（960） · 默认，减少误唤醒" />
+            <RadioButton android:id="@+id/wake_strict"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minHeight="48dp" android:text="严格（1050） · 可能需要说得更清晰" />
+        </RadioGroup>
+        <TextView android:id="@+id/wake_sensitivity_status" style="@style/SettingsBody"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <TextView style="@style/SettingsSectionTitle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
             android:text="@string/settings_timeout_title" />
         <TextView style="@style/SettingsBody"
             android:layout_width="match_parent" android:layout_height="wrap_content"

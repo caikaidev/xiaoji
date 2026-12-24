@@ -79,7 +79,25 @@ class WakeTextTest {
         val raw = """{"rlt":[{"istart":120,"keyword":"你好小集","ncm":1234,"ncmThresh":900}]}"""
         // 结果可能包在 rlt 数组里，也可能直接是对象
         assertEquals(WakeText.WakeResult("你好小集", 1234), WakeText.parseWake("""{"keyword":"你好小集","ncm":1234}"""))
-        assertEquals(WakeText.WakeResult("你好小集", 1234), WakeText.parseWake(raw))
+        assertEquals(WakeText.WakeResult("你好小集", 1234, 900), WakeText.parseWake(raw))
+    }
+
+    @Test
+    fun wakeGate_rejectsMissingFieldsAndLowScores() {
+        assertFalse(WakeText.WakeResult("你好小集", 955).meetsThreshold(960))
+        assertTrue(WakeText.WakeResult("你好小集", 960).meetsThreshold(960))
+        assertTrue(WakeText.WakeResult("你好小集", 1094).meetsThreshold(1050))
+        assertFalse(WakeText.WakeResult(null, 1094).meetsThreshold(960))
+        assertFalse(WakeText.WakeResult("你好小集", null).meetsThreshold(960))
+    }
+
+    @Test
+    fun fixedSensitivity_acceptsOnlyThreePresets() {
+        assertEquals(WakeSensitivity.SENSITIVE, WakeSensitivity.fromThreshold(900))
+        assertEquals(WakeSensitivity.BALANCED, WakeSensitivity.fromThreshold(960))
+        assertEquals(WakeSensitivity.STRICT, WakeSensitivity.fromThreshold(1050))
+        assertEquals(WakeSensitivity.BALANCED, WakeSensitivity.fromThreshold(999))
+        assertEquals("0 0:1050|0 1:1050", WakeText.buildThresholdParam("你好小集,小集小集", WakeSensitivity.STRICT.threshold))
     }
 
     @Test

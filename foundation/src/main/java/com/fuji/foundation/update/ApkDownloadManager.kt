@@ -117,8 +117,16 @@ class ApkDownloadManager(context: Context) {
     private fun failAutomaticDownload(id: Long, reason: String) {
         Timber.w("AutoUpdate download_failed id=%d target=%d reason=%s", id,
             preferences.getLong(KEY_DOWNLOAD_TARGET, -1L), reason)
-        if (id >= 0L) runCatching { downloadManager().remove(id) }
-            .onFailure { Timber.w(it, "AutoUpdate remove_failed") }
+        if (id >= 0L) {
+            try {
+                downloadManager().remove(id)
+            } catch (error: Exception) {
+                // 系统取消失败时保留任务号，避免孤儿下载仍写入同一路径时启动第二个任务。
+                Timber.w(error, "AutoUpdate remove_failed id=%d; keep tracked", id)
+                preferences.edit().putLong(KEY_DOWNLOAD_ID, id).putBoolean(KEY_AUTO_FAILED, true).commit()
+                return
+            }
+        }
         pendingInstall.clear()
         clearReady()
         runCatching { if (apkFile().exists() && !apkFile().delete()) Timber.w("AutoUpdate partial_cleanup_failed") }
@@ -184,7 +192,7 @@ class ApkDownloadManager(context: Context) {
     internal val hasTrackedDownload: Boolean
         get() = downloadId >= 0L
 
-    /** 只在弹窗可见时读取进度，系统仍负责后台下载和完成通知。 */
+    /** 前台读取进度，系统仍负责后台下载和完成通知。 */
     internal suspend fun downloadProgress(): ApkDownloadProgress? {
         val id = downloadId
         if (id < 0L || isVerifying) return null
@@ -394,6 +402,10 @@ class ApkDownloadManager(context: Context) {
             }
         } catch (e: Exception) {
             Timber.e(e, "Error handling download completion")
+            if (automatic && completedId == downloadId && AutomaticUpdatePolicy.stalled(
+                    preferences.getLong(KEY_AUTO_LAST_PROGRESS, 0L), System.currentTimeMillis())) {
+                failAutomaticDownload(completedId, "持续无法查询下载状态")
+            }
         } finally {
             // 仍在排队、下载、暂停或查询失败时继续监听，不能丢掉有效任务。
             if (terminal) {

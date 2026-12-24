@@ -12,7 +12,10 @@ object WakeText {
     private val GBK: Charset = Charset.forName("GBK")
 
     /** 唤醒结果的关键信息：唤醒词与得分（得分越高越确定，用来调门限）。 */
-    data class WakeResult(val keyword: String?, val score: Int?)
+    data class WakeResult(val keyword: String?, val score: Int?, val threshold: Int? = null) {
+        /** 仅接受有明确词和分数且达到当前档位的结果；不把空回调当作唤醒。 */
+        fun meetsThreshold(applied: Int): Boolean = !keyword.isNullOrBlank() && (score ?: Int.MIN_VALUE) >= applied
+    }
 
     /** 兼容单词配置；多个词以中英文逗号或换行分隔，清理后去重并保持顺序。 */
     fun parseKeywords(value: String): List<String> = value
@@ -78,6 +81,7 @@ object WakeText {
             WakeResult(
                 keyword = json.optString("keyword").takeIf { it.isNotEmpty() },
                 score = if (json.has("ncm")) json.optInt("ncm") else null,
+                threshold = if (json.has("ncmThresh")) json.optInt("ncmThresh") else null,
             )
         }.getOrDefault(WakeResult(null, null))
     }

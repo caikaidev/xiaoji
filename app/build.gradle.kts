@@ -110,7 +110,7 @@ android {
         buildConfigField("String", "IFLYTEK_WAKE_ABILITY", "\"${buildValue("xiaoji.iflytek.wakeAbility", "e867a88f2")}\"")
         // 多个唤醒词以逗号分隔，仍支持通过原配置 key 指定单个词。
         buildConfigField("String", "VOICE_KEYWORD", quotedBuildValue("xiaoji.voice.keyword", "你好小集,小集小集"))
-        buildConfigField("int", "VOICE_WAKE_THRESHOLD", buildValue("xiaoji.voice.wakeThreshold", "900"))
+        buildConfigField("int", "VOICE_WAKE_THRESHOLD", buildValue("xiaoji.voice.wakeThreshold", "960"))
         // 录音前处理：系统降噪 / 回声消除 / 自动增益（设备支持时生效）。自动增益会把底噪一起放大，默认关闭
         buildConfigField("boolean", "VOICE_NOISE_SUPPRESSOR", buildValue("xiaoji.voice.noiseSuppressor", "true"))
         buildConfigField("boolean", "VOICE_ECHO_CANCELER", buildValue("xiaoji.voice.echoCanceler", "true"))

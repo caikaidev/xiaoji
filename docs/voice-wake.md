@@ -57,7 +57,7 @@ CI 在仓库 Settings → Secrets and variables → Actions 添加（Secrets 或
 | --- | --- | --- |
 | `xiaoji.iflytek.wakeAbility` | `e867a88f2` | 唤醒能力 ID |
 | `xiaoji.voice.keyword` | 你好小集,小集小集 | 多个唤醒词以逗号分隔，兼容单词配置；清理非字母/汉字字符并去重 |
-| `xiaoji.voice.wakeThreshold` | 900 | 唤醒门限（唤醒词文件 `nCM` + 会话参数 `wdec_param_nCmThreshold`）。误唤醒多就调大，叫不醒就调小，可参考首页显示的唤醒得分 |
+| `xiaoji.voice.wakeThreshold` | 960 | 初始唤醒档位；仅支持 900 / 960 / 1050。调试设置保存后以本地选择为准 |
 | `xiaoji.voice.noiseSuppressor` | true | 系统降噪 `NoiseSuppressor` |
 | `xiaoji.voice.echoCanceler` | true | 回声消除 `AcousticEchoCanceler`，手机自己放声音时有用 |
 | `xiaoji.voice.autoGain` | false | 自动增益 `AutomaticGainControl`，会放大底噪 |
@@ -89,16 +89,22 @@ CI 在仓库 Settings → Secrets and variables → Actions 添加（Secrets 或
 
 ## 双唤醒词验收
 
-默认同时加载「你好小集」和「小集小集」，两者门限均为 900。`xiaoji.voice.keyword` 仍可覆盖为一个词；旧测试分支的单词覆盖已移除。初始 assets 词表与默认配置一致，运行时仍以构建配置生成的词表为准。
+默认同时加载「你好小集」和「小集小集」，两者默认门限均为 960。`xiaoji.voice.keyword` 仍可覆盖为一个词；旧测试分支的单词覆盖已移除。初始 assets 词表与默认配置一致，运行时仍以构建配置生成的词表为准。
 
-同一个 `keyword.txt` 内每个词独占一行，文件索引仍为 0；`specifyDataSet(key_word, [0])` 选择的是文件，不需要改成 `[0, 1]`。会话门限按词序生成 `0 0:900|0 1:900`。词表生成、门限、匹配和界面提示共用同一份解析规则，非配置词仍被过滤。
+同一个 `keyword.txt` 内每个词独占一行，文件索引仍为 0；`specifyDataSet(key_word, [0])` 选择的是文件，不需要改成 `[0, 1]`。会话门限按词序生成 `0 0:960|0 1:960`。词表生成、门限、匹配和界面提示共用同一份解析规则，非配置词仍被过滤。
 
 依据：[讯飞 AIKit Android 文档 6.7.1](https://www.xfyun.cn/doc/asr/AIkit_awaken/Android-SDK.html)。
 
 1. 覆盖安装本 PR 的新 APK 并手动打开 App；确认诊断配置和设置页、通知提示都包含两个词。
-2. 日志 `Keyword file:` 应包含两行：`你好小集;nCM:900;`、`小集小集;nCM:900;`；`Wake thresholds:` 应为 `0 0:900|0 1:900`。
-3. 交替说两个词各 5 次，每轮等听写完成或取消并恢复监听。核对 `Wake result` 中两个词均出现，门限均为 900，且都有 `WAKE event=matched`。
+2. 日志 `Keyword file:` 应包含两行：`你好小集;nCM:960;`、`小集小集;nCM:960;`；`Wake thresholds:` 应为 `0 0:900|0 1:900`。
+3. 交替说两个词各 5 次，每轮等听写完成或取消并恢复监听。核对 `Wake result` 中两个词均出现，门限均为 960，且都有 `WAKE event=matched`。
 4. 后台、锁屏及重开 App 后分别重复；重启设备后按恢复提示手动启用语音再试。
 5. 「你好小迪」不应被当成合法命中；检查 `unexpected_keyword` 日志。
 
 2026-10-24 的旧单词测试日志已确认「小集小集」连续两轮命中；它不代表本次双词配置已通过真机验收。双词需使用本次新构建验证。
+
+## 唤醒灵敏度（两端）
+
+调试设置 → 语音与唤醒：灵敏 900、均衡 960（默认）、严格 1050。选择持久化；空闲时切换，正在会话、播报或通话时等恢复唤醒再切换。释放旧唤醒引擎后重写词表并清理编译缓存，再初始化和加载词表，用同一档位启动会话。普通会话之间不重载资源。界面区分已保存和已生效。
+
+验收：两个 flavor 覆盖安装后确认默认 960，分别切换三个档位，检查 Keyword file、Wake thresholds、Wake sensitivity applied 及 Wake candidate 的 SDK 门限和分数。切换过程中不应结束本轮语音、抢占通话或播放；结束后应用最后选择。重启后保持选择，并分别测试正常唤醒、导航和环境人声。缺少词或分数、低于当前档位的回调不进入听写。SDK 返回的门限与当前值不一致时拒绝该回调并记录日志，避免切换前的迟到结果触发。严格档位仍可能误唤醒，需现场对照。

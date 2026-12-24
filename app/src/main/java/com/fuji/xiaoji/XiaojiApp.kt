@@ -68,9 +68,9 @@ class XiaojiApp : Application() {
                         )
                     },
                     onUpdateAvailable = { updateAnnouncer.announce() },
-                    // 仅平台签名车机交付包（或已获平台安装权限的车机测试包）全自动升级。
+                    // 仅平台签名车机交付包（或已获平台安装权限的车机测试包）自动下载，确认后静默升级。
                     silentInstall = automaticCarUpdate,
-                    automaticInstall = automaticCarUpdate,
+                    automaticDownload = automaticCarUpdate,
                 ),
             )
         )

@@ -30,8 +30,8 @@ data class UpdateConfig(
     val onUpdateAvailable: ((UpdateResult.UpdateAvailable) -> Unit)? = null,
     // 由宿主显式启用；启用后不降级到系统交互安装。
     val silentInstall: Boolean = false,
-    // 仅用于受管理的终端：检测到更高版本便自动下载、静默安装，不走交互流程。
-    val automaticInstall: Boolean = false,
+    // 仅用于受管理的终端：发现更高版本先后台下载，用户确认后才静默安装。
+    val automaticDownload: Boolean = false,
 )
 
 object DeviceIds {

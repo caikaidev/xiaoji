@@ -26,4 +26,12 @@ class AutomaticUpdatePolicyTest {
         assertFalse(AutomaticUpdatePolicy.canAttempt(20, 20, 20, first, next))
         assertTrue(AutomaticUpdatePolicy.canAttempt(19, 20, 20, first, first - 1))
     }
+    @Test fun noProgressTimeoutAndPromptDeferral() {
+        val start = 1000L
+        assertFalse(AutomaticUpdatePolicy.stalled(start, start + AutomaticUpdatePolicy.STALL_TIMEOUT_MS - 1))
+        assertTrue(AutomaticUpdatePolicy.stalled(start, start + AutomaticUpdatePolicy.STALL_TIMEOUT_MS))
+        assertFalse(AutomaticUpdatePolicy.stalled(start, start - 1))
+        assertFalse(AutomaticUpdatePolicy.promptDue(start + AutomaticUpdatePolicy.RETRY_INTERVAL_MS, start))
+        assertTrue(AutomaticUpdatePolicy.promptDue(start, start))
+    }
 }

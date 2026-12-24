@@ -1,6 +1,8 @@
 package com.fuji.foundation.update
 
-internal data class ApkDownloadProgress(val bytes: Long = -1L, val totalBytes: Long = -1L) {
+internal data class ApkDownloadProgress(
+    val bytes: Long = -1L, val totalBytes: Long = -1L, val paused: Boolean = false,
+) {
     val position: Int
         get() {
             val hasTotalSize = totalBytes > 0L

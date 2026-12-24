@@ -13,6 +13,7 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.core.content.pm.PackageInfoCompat
 import com.fuji.foundation.R
+import com.fuji.foundation.Foundation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,7 +50,7 @@ internal object SilentApkInstaller {
         return false
     }
 
-    fun install(context: Context, file: File) {
+    fun install(context: Context, file: File, expectedVersion: Long? = null) {
         val app = context.applicationContext
         if (isInstalling(app)) return
         preparing = true
@@ -63,6 +64,11 @@ internal object SilentApkInstaller {
                 val archive = app.packageManager.getPackageArchiveInfo(file.absolutePath, signingFlags())
                     ?: error("无法解析安装包")
                 val version = PackageInfoCompat.getLongVersionCode(archive)
+                if (expectedVersion != null) {
+                    check(AutomaticUpdatePolicy.matchesArchive(
+                        PackageInfoCompat.getLongVersionCode(current), expectedVersion, version,
+                    )) { "自动升级 APK 版本与目标不匹配或不是更高版本" }
+                }
                 check(SilentInstallPolicy.canInstall(
                     app.packageName, archive.packageName,
                     PackageInfoCompat.getLongVersionCode(current), version,
@@ -152,9 +158,12 @@ internal object SilentApkInstaller {
             if (prefs(context).getInt(SESSION, -1) == id) prefs(context).edit().clear().commit()
         }
         Timber.w("SilentUpdate failed id=%d message=%s", id, message)
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(context, context.getString(R.string.foundation_update_install_failed, message),
-                Toast.LENGTH_LONG).show()
+        // 自动升级失败仅记录诊断日志，下一轮后台检测按间隔重试，不弹交互界面。
+        if (Foundation.updateConfig?.automaticInstall != true) {
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(context, context.getString(R.string.foundation_update_install_failed, message),
+                    Toast.LENGTH_LONG).show()
+            }
         }
     }
 

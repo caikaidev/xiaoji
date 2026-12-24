@@ -7,6 +7,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.activity.ComponentActivity
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -17,6 +18,11 @@ import com.fuji.foundation.R
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import timber.log.Timber
@@ -36,6 +42,7 @@ object UpdateManager {
     private data class UpdatePrompt(val dialog: AlertDialog, val result: UpdateResult.UpdateAvailable)
     private var updatePrompt: UpdatePrompt? = null
     private var apkDownloads: ApkDownloadManager? = null
+    private val automaticCheckMutex = Mutex()
 
     private fun downloads(context: Context): ApkDownloadManager =
         apkDownloads ?: ApkDownloadManager(context).also { apkDownloads = it }
@@ -64,9 +71,37 @@ object UpdateManager {
         UpdatePreferences.setUrlOverride(context, url)
     }
 
-    /** 仅检测，不弹 UI。未配置 [UpdateConfig] 时返回 NoUpdate。 */
+    /** 普通宿主仅检测；自动升级宿主在同一条无 UI 链路检查并提交下载。 */
     suspend fun check(context: Context, config: UpdateConfig? = Foundation.updateConfig): UpdateResult {
         config ?: return UpdateResult.NoUpdate("update not configured")
+        if (config.automaticInstall && config.silentInstall) {
+            // 前台、设置页和常驻服务共享一次检查/下载入口。
+            return try {
+                withContext(Dispatchers.Main.immediate) {
+                    automaticCheckMutex.withLock {
+                        val manager = downloads(context)
+                        if (manager.restoreAutomaticDownload()) {
+                            return@withLock UpdateResult.NoUpdate("已有自动升级任务")
+                        }
+                        val result = UpdateChecker(context.applicationContext, config).check()
+                        if (result !is UpdateResult.UpdateAvailable) return@withLock result
+                        val current = PackageInfoCompat.getLongVersionCode(
+                            context.packageManager.getPackageInfo(context.packageName, 0))
+                        if (!AutomaticUpdatePolicy.isNewer(current, result.info.versionCode)) {
+                            Timber.i("AutoUpdate skip current=%d remote=%s", current, result.info.versionCode)
+                            return@withLock UpdateResult.NoUpdate("自动升级仅接受更高版本")
+                        }
+                        manager.startAutomaticDownload(result.info, current)
+                        result
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Timber.w(e, "AutoUpdate check_failed")
+                UpdateResult.Error(e.message ?: "自动升级检测失败")
+            }
+        }
         val result = UpdateChecker(context.applicationContext, config).check()
         RequiredUpdate.remember(context, result)
         if (result is UpdateResult.UpdateAvailable) {
@@ -87,6 +122,22 @@ object UpdateManager {
     ) {
         config ?: return
         if (activity.isFinishing || activity.isDestroyed || promptJob?.isActive == true) return
+        if (config.automaticInstall && config.silentInstall) {
+            // 自动升级不弹确认框，后台常驻服务也会独立检测。
+            promptJob = activity.lifecycleScope.launch {
+                val result = check(activity, config)
+                if (!silent && !activity.isFinishing && !activity.isDestroyed) {
+                    val message = when (result) {
+                        is UpdateResult.UpdateAvailable -> "发现新版本，已交由后台自动升级"
+                        is UpdateResult.NoUpdate -> if (result.reason == "已有自动升级任务")
+                            "正在后台升级" else "当前无可自动升级的新版本"
+                        is UpdateResult.Error -> activity.getString(R.string.foundation_update_check_failed, result.message)
+                    }
+                    Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         val manager = downloads(activity)
         if (manager.resumeAfterPermission()) return
         val displayed = updatePrompt?.takeIf { it.dialog.isShowing }

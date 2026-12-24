@@ -46,6 +46,9 @@ class XiaojiApp : Application() {
         registerActivityLifecycleCallbacks(ExternalAppLauncher)
         AppDeviceIdentity.init(this)
         val versionClient = ServerVersionClient()
+        val automaticCarUpdate = BuildConfig.FLAVOR == "xiaoji" && (BuildConfig.PRODUCTION ||
+            checkSelfPermission("android.permission.INSTALL_PACKAGES") ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED)
         Foundation.init(
             this,
             FoundationConfig(
@@ -65,10 +68,9 @@ class XiaojiApp : Application() {
                         )
                     },
                     onUpdateAvailable = { updateAnnouncer.announce() },
-                    // 仅平台签名车机交付包（或已获平台安装权限的车机测试包）走静默自更新。
-                    silentInstall = BuildConfig.FLAVOR == "xiaoji" && (BuildConfig.PRODUCTION ||
-                        checkSelfPermission("android.permission.INSTALL_PACKAGES") ==
-                        android.content.pm.PackageManager.PERMISSION_GRANTED),
+                    // 仅平台签名车机交付包（或已获平台安装权限的车机测试包）全自动升级。
+                    silentInstall = automaticCarUpdate,
+                    automaticInstall = automaticCarUpdate,
                 ),
             )
         )
@@ -78,7 +80,13 @@ class XiaojiApp : Application() {
         StartupVolumePolicy.applyOnStartup(this)
         CameraTestEvidence.cleanupOnStartup(this)
         ApkDownloadManager.cleanupPreviousInstallation(this)
-        com.fuji.foundation.update.RequiredUpdate.restore(this)
+        if (automaticCarUpdate) {
+            // 自动升级不在下载阶段拦截语音等业务，也不继承旧版的强更弹框状态。
+            com.fuji.foundation.update.RequiredUpdate.remember(this,
+                com.fuji.foundation.update.UpdateResult.NoUpdate("automatic car update"))
+        } else {
+            com.fuji.foundation.update.RequiredUpdate.restore(this)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             com.fuji.xiaoji.camera.HikCameraSource.isHdsInstalled(this)) {
             com.fuji.xiaoji.camera.HikCameraSource.initialize(this)

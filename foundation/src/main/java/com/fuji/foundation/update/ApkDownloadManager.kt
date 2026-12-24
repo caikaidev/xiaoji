@@ -46,7 +46,10 @@ class ApkDownloadManager(context: Context) {
         get() = preferences.getLong(KEY_DOWNLOAD_ID, -1)
     private val tracker = ApkDownloadTracker(
         readId = { downloadId },
-        writeId = { preferences.edit().putLong(KEY_DOWNLOAD_ID, it).apply() },
+        writeId = { id ->
+            val edit = preferences.edit().putLong(KEY_DOWNLOAD_ID, id)
+            if (Foundation.updateConfig?.automaticInstall == true) edit.commit() else edit.apply()
+        },
         isActive = { id ->
             downloadManager().query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
                 cursor.moveToFirst() && cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) in
@@ -110,18 +113,53 @@ class ApkDownloadManager(context: Context) {
     internal fun isInstalling(): Boolean =
         Foundation.updateConfig?.silentInstall == true && SilentApkInstaller.isInstalling(context)
 
-    fun startDownload(url: String, title: String, description: String) {
+    /** 常驻服务也能恢复完成广播丢失的下载任务，不依赖首页打开。 */
+    internal fun restoreAutomaticDownload(): Boolean {
+        if (isInstalling()) return true
+        if (hasTrackedDownload) {
+            if (receiver == null) registerReceiver()
+            handleComplete()
+            if (hasTrackedDownload || isInstalling()) return true
+        }
+        return false
+    }
+
+    internal fun startAutomaticDownload(info: UpdateInfo, currentVersion: Long) {
+        val target = info.versionCode ?: return
+        if (restoreAutomaticDownload()) return
+        val now = System.currentTimeMillis()
+        if (!AutomaticUpdatePolicy.canAttempt(currentVersion, target,
+                preferences.getLong(KEY_AUTO_TARGET, -1L),
+                preferences.getLong(KEY_AUTO_ATTEMPT_AT, 0L), now)) {
+            Timber.i("AutoUpdate retry_deferred current=%d target=%d", currentVersion, target)
+            return
+        }
+        // 在启动下载前持久化重试节流及目标版本，防止进程重建、失败后连续触发。
+        if (!preferences.edit().putLong(KEY_AUTO_TARGET, target)
+                .putLong(KEY_AUTO_ATTEMPT_AT, now).commit()) {
+            Timber.w("AutoUpdate cannot persist attempt target=%d", target)
+            return
+        }
+        Timber.i("AutoUpdate download_requested current=%d target=%d", currentVersion, target)
+        startDownload(info.url.orEmpty(), context.getString(R.string.foundation_update_download_title),
+            context.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty()), target)
+    }
+
+    fun startDownload(url: String, title: String, description: String, automaticTarget: Long? = null) {
         val previousDownloadId = downloadId
-        if (isDownloading() || isInstalling()) return
+        if (isInstalling() || (if (automaticTarget != null) hasTrackedDownload else isDownloading())) return
         try {
             // 同一 URL 可能已换包。手动升级开启新下载，旧任务的完成广播不得再拉起安装。
             pendingInstall.clear()
             if (previousDownloadId >= 0L) tracker.finished(previousDownloadId)
             val oldApk = apkFile()
             check(!oldApk.exists() || oldApk.delete()) { "无法清理上次下载的安装包" }
-            preferences.edit()
+            val metadata = preferences.edit()
                 .putLong(KEY_DOWNLOAD_STARTED_FOR, installedPackageInfo().lastUpdateTime)
-                .apply()
+            if (automaticTarget != null) metadata.putLong(KEY_DOWNLOAD_TARGET, automaticTarget)
+            else metadata.remove(KEY_DOWNLOAD_TARGET)
+            if (automaticTarget != null) check(metadata.commit()) { "无法保存下载目标" }
+            else metadata.apply()
             val request = DownloadManager.Request(Uri.parse(url))
                 .addRequestHeader("Cache-Control", "no-cache")
                 .setTitle(title)
@@ -177,6 +215,7 @@ class ApkDownloadManager(context: Context) {
 
     private fun handleComplete() {
         val completedId = downloadId
+        if (completedId < 0L) return
         var terminal = false
         try {
             val cursor = downloadManager().query(DownloadManager.Query().setFilterById(completedId))
@@ -199,8 +238,16 @@ class ApkDownloadManager(context: Context) {
                             "无法保存下载完成状态"
                         }
                         pendingInstall.clear()
-                        if (file != null) SilentApkInstaller.install(context, file)
-                        else toast(context.getString(R.string.foundation_update_apk_not_found))
+                        val automatic = Foundation.updateConfig?.automaticInstall == true
+                        val expected = preferences.getLong(KEY_DOWNLOAD_TARGET, -1L).takeIf { it >= 0L }
+                        if (automatic && expected == null) {
+                            // 旧版历史下载没有目标版本，不能直接作为无人值守安装来源。
+                            Timber.w("AutoUpdate discarded unbound APK")
+                            file?.delete()
+                        } else if (file != null) {
+                            Timber.i("SilentUpdate download_complete id=%d target=%s", completedId, expected)
+                            SilentApkInstaller.install(context, file, expected)
+                        } else toast(context.getString(R.string.foundation_update_apk_not_found))
                     } else {
                         pendingApkFile()?.let(::install)
                     }
@@ -278,7 +325,11 @@ class ApkDownloadManager(context: Context) {
     private fun downloadManager() = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
 
     private fun toast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        if (Foundation.updateConfig?.automaticInstall == true) {
+            Timber.i("AutoUpdate %s", message)
+        } else {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     companion object {
@@ -286,6 +337,9 @@ class ApkDownloadManager(context: Context) {
         private const val KEY_PENDING_INSTALL = "pending_install"
         private const val KEY_DOWNLOAD_ID = "apk_download_id"
         private const val KEY_DOWNLOAD_STARTED_FOR = "apk_download_started_for_install_time"
+        private const val KEY_DOWNLOAD_TARGET = "apk_download_target_version"
+        private const val KEY_AUTO_TARGET = "auto_attempt_version"
+        private const val KEY_AUTO_ATTEMPT_AT = "auto_attempt_at"
         private const val APK_FILE_NAME = "app_update.apk"
         private const val APK_MIME = "application/vnd.android.package-archive"
 
@@ -304,7 +358,8 @@ class ApkDownloadManager(context: Context) {
                 val startedFor = preferences.getLong(KEY_DOWNLOAD_STARTED_FOR, -1L).takeIf { it >= 0L }
                 if (!belongsToPreviousInstallation(startedFor, installedAt, modifiedAt)) return
                 if (file.delete()) {
-                    preferences.edit().remove(KEY_PENDING_INSTALL).remove(KEY_DOWNLOAD_STARTED_FOR).apply()
+                    preferences.edit().remove(KEY_PENDING_INSTALL).remove(KEY_DOWNLOAD_STARTED_FOR)
+                        .remove(KEY_DOWNLOAD_TARGET).apply()
                     Timber.i("已清理上次安装下载的 APK")
                 } else {
                     Timber.w("清理上次安装包失败，将在下次启动时重试")

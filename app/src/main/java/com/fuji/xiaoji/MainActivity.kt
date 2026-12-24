@@ -18,6 +18,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -29,6 +31,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import kotlin.math.roundToInt
 import com.fuji.foundation.update.UpdateManager
+import com.fuji.foundation.update.AutomaticUpdateProgress
+import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.fuji.xiaoji.device.AppDeviceIdentity
 import com.fuji.xiaoji.web.HomeBridge
 import com.fuji.xiaoji.web.bridge.HomeBridgeHost
@@ -50,6 +54,7 @@ class MainActivity : AppHostActivity() {
     private val homeTokenClient by lazy { ServerDeviceTokenClient(onToken = VehiclePlateBinding::schedule) }
     private var homeTokenBaseUrl: String? = null
     private var homeLoadJob: Job? = null
+    private var updateProgressJob: Job? = null
     private var voicePanelJob: Job? = null
     private var voicePanelBackCallback: OnBackPressedCallback? = null
 
@@ -169,10 +174,11 @@ class MainActivity : AppHostActivity() {
         homeTokenBaseUrl = tokenBaseUrl
         webDisposed = false
         setContentView(R.layout.activity_main)
+        if (BuildConfig.PRODUCTION) {
+            findViewById<View>(R.id.home_settings_container)
+                .updateLayoutParams<ViewGroup.MarginLayoutParams> { marginStart = 0 }
+        }
         findViewById<View>(R.id.home_native_settings).apply {
-            if (BuildConfig.PRODUCTION) {
-                updateLayoutParams<ViewGroup.MarginLayoutParams> { marginStart = 0 }
-            }
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
         findViewById<View>(R.id.home_manual_wake).apply {
@@ -313,6 +319,53 @@ class MainActivity : AppHostActivity() {
             loadEntry()
         }
         bindVoicePanel(root)
+        bindUpdateProgress()
+    }
+
+    private fun bindUpdateProgress() {
+        // 首页重建或进入后台时取消旧 UI 的轮询，不影响实际下载/安装。
+        updateProgressJob?.cancel()
+        if (BuildConfig.FLAVOR != "xiaoji" || !UpdateManager.isAutomaticUpdateEnabled()) return
+        val settings = findViewById<View>(R.id.home_native_settings)
+        val ring = findViewById<CircularProgressIndicator>(R.id.home_update_ring)
+        val status = findViewById<TextView>(R.id.home_update_status)
+        fun render(state: AutomaticUpdateProgress) {
+            if (state == AutomaticUpdateProgress.Idle) {
+                ring.visibility = View.GONE
+                status.visibility = View.GONE
+                settings.contentDescription = getString(R.string.home_native_settings)
+                return
+            }
+            val percent = (state as? AutomaticUpdateProgress.Downloading)?.percent
+            val indeterminate = percent == null
+            // Material 不支持在可见时直接切换确定/不确定进度模式。
+            if (ring.isIndeterminate != indeterminate) {
+                ring.visibility = View.GONE
+                ring.isIndeterminate = indeterminate
+            }
+            if (percent != null) ring.setProgressCompat(percent, ring.visibility == View.VISIBLE)
+            ring.visibility = View.VISIBLE
+            status.text = when {
+                state == AutomaticUpdateProgress.Installing -> getString(R.string.home_update_installing)
+                percent == null -> getString(R.string.home_update_downloading_unknown)
+                else -> getString(R.string.home_update_downloading, percent)
+            }
+            status.visibility = View.VISIBLE
+            settings.contentDescription = getString(R.string.home_settings_update_description, status.text)
+        }
+        updateProgressJob = lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var previous: AutomaticUpdateProgress? = null
+                while (isActive) {
+                    val state = UpdateManager.automaticUpdateProgress(this@MainActivity)
+                    if (state != previous) {
+                        render(state)
+                        previous = state
+                    }
+                    delay(if (state == AutomaticUpdateProgress.Idle) 1000L else 350L)
+                }
+            }
+        }
     }
 
     /** 复用原生唤醒动画，直接叠在首页上，避免额外 Activity 让 WebView 进入后台。 */
@@ -404,6 +457,8 @@ class MainActivity : AppHostActivity() {
     }
 
     private fun disposeWebView() {
+        updateProgressJob?.cancel()
+        updateProgressJob = null
         if (webDisposed || !::webView.isInitialized) return
         webDisposed = true
         homeLoadJob?.cancel()

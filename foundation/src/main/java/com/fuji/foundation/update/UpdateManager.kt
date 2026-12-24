@@ -47,6 +47,19 @@ object UpdateManager {
     private fun downloads(context: Context): ApkDownloadManager =
         apkDownloads ?: ApkDownloadManager(context).also { apkDownloads = it }
 
+    /** 只给自动静默升级的宿主展示状态，不改变普通升级流程。 */
+    fun isAutomaticUpdateEnabled(): Boolean =
+        Foundation.updateConfig?.let { it.automaticInstall && it.silentInstall } == true
+
+    /** 复用当前系统下载任务；进度读取在 IO 线程，终态处理回到主线程。 */
+    suspend fun automaticUpdateProgress(context: Context): AutomaticUpdateProgress =
+        withContext(Dispatchers.Main.immediate) {
+            if (!isAutomaticUpdateEnabled()) return@withContext AutomaticUpdateProgress.Idle
+            val manager = downloads(context)
+            val progress = manager.downloadProgress()
+            AutomaticUpdateProgress.from(progress, manager.isInstalling())
+        }
+
     /** 任意前台页面都可调用，普通升级从设置授权返回也能续装。 */
     fun resumePendingInstallation(context: Context): Boolean = downloads(context).resumeAfterPermission()
 

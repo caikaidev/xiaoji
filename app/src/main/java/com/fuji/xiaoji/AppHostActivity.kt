@@ -9,6 +9,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.fuji.xiaoji.permission.PermissionGuardActivity
 import com.fuji.foundation.service.KeepAlive
+import com.fuji.foundation.update.SilentUpdateReceiver
 import com.fuji.xiaoji.location.LocationSamplingService
 import com.fuji.xiaoji.service.XiaojiService
 import com.fuji.xiaoji.service.BootVoiceRecoveryPolicy
@@ -45,6 +46,10 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         val automaticRecovery = intent.getBooleanExtra(
             BootVoiceRecoveryPolicy.EXTRA_AUTOMATIC_BOOT_RECOVERY, false,
         )
+        val updateRecovery = BuildConfig.FLAVOR == "xiaoji" &&
+            intent.getBooleanExtra(SilentUpdateReceiver.EXTRA_RELAUNCHED_AFTER_UPDATE, false)
+        if (updateRecovery) Timber.i("SilentUpdate home_resumed version=%d", BuildConfig.VERSION_CODE)
+        intent.removeExtra(SilentUpdateReceiver.EXTRA_RELAUNCHED_AFTER_UPDATE)
         // 自动恢复仅影响本次前台切换，之后从最近任务或设置返回时仍要检测升级。
         intent.removeExtra(BootVoiceRecoveryPolicy.EXTRA_AUTOMATIC_BOOT_RECOVERY)
         if (automaticRecovery && (!KeepAlive.isActive(this) || !KeepAlive.isRestoreOnBootEnabled(this))) {
@@ -60,8 +65,8 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         if (pendingHomeStart) {
             pendingHomeStart = false
             KeepAlive.start(this, XiaojiService::class.java)
-            // 开机恢复不弹可选的通讯录或更新确认，避免引入另一道手动操作。
-            if (requestContactsOnStart && !automaticRecovery) {
+            // 开机或静默升级恢复不弹可选的通讯录或更新确认，避免引入另一道手动操作。
+            if (requestContactsOnStart && !automaticRecovery && !updateRecovery) {
                 waitingForContactsPrompt = true
                 requestContactsIfNeeded {
                     waitingForContactsPrompt = false
@@ -76,7 +81,7 @@ abstract class AppHostActivity : PermissionGuardActivity() {
         ) {
             KeepAlive.start(this, XiaojiService::class.java)
         }
-        if (!automaticRecovery && !waitingForContactsPrompt) onHomeForeground()
+        if (!automaticRecovery && !updateRecovery && !waitingForContactsPrompt) onHomeForeground()
     }
 
     /** 首页每次恢复前台时调用；首次启动等待通讯录权限说明关闭，开机自动恢复不打断用户。 */

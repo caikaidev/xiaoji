@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import com.fuji.foundation.Foundation
 import com.fuji.foundation.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,7 @@ class ApkDownloadManager(context: Context) {
 
     /** 只在安装权限授权返回后自动续装；手动重试会重新下载。 */
     fun resumeAfterPermission(): Boolean {
+        if (Foundation.updateConfig?.silentInstall == true) return false
         val file = pendingApkFile() ?: return false
         if (!pendingInstall.resumeAfterPermission(context.packageManager.canRequestPackageInstalls())) return false
         install(file)
@@ -105,9 +107,12 @@ class ApkDownloadManager(context: Context) {
         true
     }
 
+    internal fun isInstalling(): Boolean =
+        Foundation.updateConfig?.silentInstall == true && SilentApkInstaller.isInstalling(context)
+
     fun startDownload(url: String, title: String, description: String) {
         val previousDownloadId = downloadId
-        if (isDownloading()) return
+        if (isDownloading() || isInstalling()) return
         try {
             // 同一 URL 可能已换包。手动升级开启新下载，旧任务的完成广播不得再拉起安装。
             pendingInstall.clear()
@@ -122,7 +127,10 @@ class ApkDownloadManager(context: Context) {
                 .setTitle(title)
                 .setDescription(description)
                 .setMimeType(APK_MIME)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setNotificationVisibility(
+                    if (Foundation.updateConfig?.silentInstall == true) DownloadManager.Request.VISIBILITY_VISIBLE
+                    else DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                )
                 .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, APK_FILE_NAME)
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(true)
@@ -184,7 +192,18 @@ class ApkDownloadManager(context: Context) {
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
                     terminal = true
                     pendingInstall.downloaded()
-                    pendingApkFile()?.let(::install)
+                    if (Foundation.updateConfig?.silentInstall == true) {
+                        val file = pendingApkFile()
+                        // 静默提交可能立即终止旧进程，先同步结束已完成的下载记录。
+                        check(preferences.edit().putLong(KEY_DOWNLOAD_ID, -1L).commit()) {
+                            "无法保存下载完成状态"
+                        }
+                        pendingInstall.clear()
+                        if (file != null) SilentApkInstaller.install(context, file)
+                        else toast(context.getString(R.string.foundation_update_apk_not_found))
+                    } else {
+                        pendingApkFile()?.let(::install)
+                    }
                 } else if (status == DownloadManager.STATUS_FAILED) {
                     terminal = true
                     val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))

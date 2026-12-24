@@ -35,6 +35,7 @@
     <string name="foundation_update_download_desc">正在下载 %1$s</string>
     <string name="foundation_update_download_failed">下载失败：%1$s</string>
     <string name="foundation_update_download_failed_generic">下载失败，请稍后重试</string>
+    <string name="foundation_update_installing">正在安装新版本，完成后自动打开应用…</string>
     <string name="foundation_update_apk_not_found">安装包不存在</string>
     <string name="foundation_update_install_failed">安装失败：%1$s</string>
     <string name="foundation_update_install_permission">请允许“安装未知应用”后重新升级</string>

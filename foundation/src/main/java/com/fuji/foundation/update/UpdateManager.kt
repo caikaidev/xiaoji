@@ -92,7 +92,7 @@ object UpdateManager {
         val displayed = updatePrompt?.takeIf { it.dialog.isShowing }
         if (displayed?.result?.force == false) return
         val required = RequiredUpdate.restore(activity)
-        if (manager.isDownloading()) {
+        if (manager.isDownloading() || manager.isInstalling()) {
             // 已开始下载时继续展示这次任务的进度，避免切换为另一份更新。
             required?.let { showUpdateDialog(activity, config, it) }
             return
@@ -101,7 +101,7 @@ object UpdateManager {
             val result = resolveUpdatePrompt(required) { check(activity, config) }
             // 后台返回结果不弹窗，释放本次检查；下次前台重新检测，也不阻塞其他页面手动检查。
             if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
-                activity.isFinishing || activity.isDestroyed || manager.isDownloading()) return@launch
+                activity.isFinishing || activity.isDestroyed || manager.isDownloading() || manager.isInstalling()) return@launch
             val current = updatePrompt?.takeIf { it.dialog.isShowing }
             if (current != null && current !== displayed) return@launch
             when (result) {
@@ -160,11 +160,11 @@ object UpdateManager {
         result: UpdateResult.UpdateAvailable,
     ) {
         if (activity.isFinishing || activity.isDestroyed || updatePrompt?.dialog?.isShowing == true ||
-            (downloads(activity).isDownloading() && !result.force)) return
+            ((downloads(activity).isDownloading() || downloads(activity).isInstalling()) && !result.force)) return
         val info = result.info
         val manager = downloads(activity)
         val alert = UpdateAlertPlayer(activity.applicationContext, config.alertSoundRes)
-        if (!manager.hasTrackedDownload) alert.start()
+        if (!manager.hasTrackedDownload && !manager.isInstalling()) alert.start()
         val content = activity.layoutInflater.inflate(R.layout.foundation_update_download_progress, null)
         val progressBar = content.findViewById<LinearProgressIndicator>(R.id.foundation_update_progress_bar)
         val statusText = content.findViewById<TextView>(R.id.foundation_update_progress_status)
@@ -215,8 +215,14 @@ object UpdateManager {
                 activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (isActive) {
                         val progress = manager.downloadProgress()
+                        if (manager.isInstalling()) {
+                            progressBar.setProgressCompat(ApkDownloadProgress.SCALE, false)
+                            statusText.setText(R.string.foundation_update_installing)
+                            delay(350L)
+                            continue
+                        }
                         if (progress == null) {
-                            // 下载结束后沿用系统安装流程或下载失败的 Toast。
+                            // 普通安装、静默安装失败或下载失败：结束进度弹框。
                             dialog.dismiss()
                             return@repeatOnLifecycle
                         }
@@ -241,8 +247,8 @@ object UpdateManager {
                 title = activity.getString(R.string.foundation_update_download_title),
                 description = activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty()),
             )
-            if (manager.hasTrackedDownload) showDownloadProgress() else dialog.dismiss()
+            if (manager.hasTrackedDownload || manager.isInstalling()) showDownloadProgress() else dialog.dismiss()
         }
-        if (manager.hasTrackedDownload) showDownloadProgress()
+        if (manager.hasTrackedDownload || manager.isInstalling()) showDownloadProgress()
     }
 }

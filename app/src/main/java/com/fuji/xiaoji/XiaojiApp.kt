@@ -65,6 +65,10 @@ class XiaojiApp : Application() {
                         )
                     },
                     onUpdateAvailable = { updateAnnouncer.announce() },
+                    // 仅平台签名车机交付包（或已获平台安装权限的车机测试包）走静默自更新。
+                    silentInstall = BuildConfig.FLAVOR == "xiaoji" && (BuildConfig.PRODUCTION ||
+                        checkSelfPermission("android.permission.INSTALL_PACKAGES") ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED),
                 ),
             )
         )

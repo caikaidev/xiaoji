@@ -13,7 +13,6 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.core.content.pm.PackageInfoCompat
 import com.fuji.foundation.R
-import com.fuji.foundation.Foundation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -61,19 +60,8 @@ internal object SilentApkInstaller {
                     "车机未获得静默安装权限"
                 }
                 val current = installedPackage(app)
-                val archive = app.packageManager.getPackageArchiveInfo(file.absolutePath, signingFlags())
-                    ?: error("无法解析安装包")
+                val archive = validateArchive(app, file, expectedVersion, current)
                 val version = PackageInfoCompat.getLongVersionCode(archive)
-                if (expectedVersion != null) {
-                    check(AutomaticUpdatePolicy.matchesArchive(
-                        PackageInfoCompat.getLongVersionCode(current), expectedVersion, version,
-                    )) { "自动升级 APK 版本与目标不匹配或不是更高版本" }
-                }
-                check(SilentInstallPolicy.canInstall(
-                    app.packageName, archive.packageName,
-                    PackageInfoCompat.getLongVersionCode(current), version,
-                    signers(current), signers(archive),
-                )) { "安装包包名、版本或签名校验失败" }
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                     setAppPackageName(app.packageName)
                     setSize(file.length())
@@ -158,13 +146,36 @@ internal object SilentApkInstaller {
             if (prefs(context).getInt(SESSION, -1) == id) prefs(context).edit().clear().commit()
         }
         Timber.w("SilentUpdate failed id=%d message=%s", id, message)
-        // 自动升级失败仅记录诊断日志，下一轮后台检测按间隔重试，不弹交互界面。
-        if (Foundation.updateConfig?.automaticInstall != true) {
-            Handler(Looper.getMainLooper()).post {
-                Toast.makeText(context, context.getString(R.string.foundation_update_install_failed, message),
-                    Toast.LENGTH_LONG).show()
-            }
+        // 用户确认后的安装失败需要反馈；不自动提交下一次安装。
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(context, context.getString(R.string.foundation_update_install_failed, message),
+                Toast.LENGTH_LONG).show()
         }
+    }
+
+    /** 完成下载时预校验；真正安装时再次校验，防止等待期间文件变化。 */
+    internal fun validateDownloaded(context: Context, file: File, expectedVersion: Long): String =
+        validateArchive(context, file, expectedVersion, installedPackage(context))
+            .versionName.orEmpty().ifBlank { expectedVersion.toString() }
+
+    private fun validateArchive(
+        context: Context, file: File, expectedVersion: Long?, current: PackageInfo,
+    ): PackageInfo {
+        check(file.isFile && file.length() > 0L) { "安装包不存在或为空" }
+        val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, signingFlags())
+            ?: error("无法解析安装包")
+        val version = PackageInfoCompat.getLongVersionCode(archive)
+        if (expectedVersion != null) {
+            check(AutomaticUpdatePolicy.matchesArchive(
+                PackageInfoCompat.getLongVersionCode(current), expectedVersion, version,
+            )) { "自动升级 APK 版本与目标不匹配或不是更高版本" }
+        }
+        check(SilentInstallPolicy.canInstall(
+            context.packageName, archive.packageName,
+            PackageInfoCompat.getLongVersionCode(current), version,
+            signers(current), signers(archive),
+        )) { "安装包包名、版本或签名校验失败" }
+        return archive
     }
 
     @Suppress("DEPRECATION")

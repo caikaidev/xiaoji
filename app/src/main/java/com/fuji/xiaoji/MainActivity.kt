@@ -336,7 +336,12 @@ class MainActivity : AppHostActivity() {
                 settings.contentDescription = getString(R.string.home_native_settings)
                 return
             }
-            val percent = (state as? AutomaticUpdateProgress.Downloading)?.percent
+            val percent = when (state) {
+                AutomaticUpdateProgress.Ready -> 100
+                is AutomaticUpdateProgress.Downloading -> state.percent
+                else -> null
+            }
+            val failed = state == AutomaticUpdateProgress.DownloadFailed
             val indeterminate = percent == null
             // Material 不支持在可见时直接切换确定/不确定进度模式。
             if (ring.isIndeterminate != indeterminate) {
@@ -344,9 +349,14 @@ class MainActivity : AppHostActivity() {
                 ring.isIndeterminate = indeterminate
             }
             if (percent != null) ring.setProgressCompat(percent, ring.visibility == View.VISIBLE)
-            ring.visibility = View.VISIBLE
+            ring.visibility = if (failed) View.GONE else View.VISIBLE
             status.text = when {
                 state == AutomaticUpdateProgress.Installing -> getString(R.string.home_update_installing)
+                state == AutomaticUpdateProgress.Verifying -> getString(R.string.home_update_verifying)
+                state == AutomaticUpdateProgress.Ready -> getString(R.string.home_update_ready)
+                failed -> getString(R.string.home_update_download_failed)
+                state is AutomaticUpdateProgress.Downloading && state.paused ->
+                    getString(R.string.home_update_paused)
                 percent == null -> getString(R.string.home_update_downloading_unknown)
                 else -> getString(R.string.home_update_downloading, percent)
             }
@@ -362,7 +372,8 @@ class MainActivity : AppHostActivity() {
                         render(state)
                         previous = state
                     }
-                    delay(if (state == AutomaticUpdateProgress.Idle) 1000L else 350L)
+                    delay(if (state is AutomaticUpdateProgress.Downloading || state == AutomaticUpdateProgress.Verifying ||
+                        state == AutomaticUpdateProgress.Installing) 350L else 1000L)
                 }
             }
         }

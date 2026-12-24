@@ -22,6 +22,9 @@
     <string name="foundation_perm_open_failed">无法自动打开设置页面，请手动在系统设置中开启</string>
 
     <!-- 检查更新 -->
+    <string name="foundation_update_ready_title">新版本已下载</string>
+    <string name="foundation_update_ready_message">版本 %1$s 已下载完成。升级时小集将短暂退出，安装完成后自动打开。请在安全停车后升级。</string>
+    <string name="foundation_update_ready_expired">安装包不可用，将重新下载</string>
     <string name="foundation_update_available_title">发现新版本</string>
     <string name="foundation_update_available_message">版本：%1$s\n\n%2$s</string>
     <string name="foundation_update_force_hint">\n\n当前版本已停止支持，请立即升级。</string>

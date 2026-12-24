@@ -18,6 +18,7 @@ abstract class PermissionGuardActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         permissionGateBlocked = !StartupPermissions.requireReady(this)
+        UpdateManager.observeReadyUpdate(this) { !permissionGateBlocked }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 RequiredUpdate.required.collect { required ->

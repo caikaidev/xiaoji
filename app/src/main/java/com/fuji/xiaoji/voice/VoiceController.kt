@@ -78,6 +78,8 @@ object VoiceController {
         val status: Status = Status.IDLE,
         /** 本次录音已收到首帧；与唤醒会话状态一起用于展示就绪。 */
         val audioReady: Boolean = false,
+        /** 最近成功启动唤醒会话的门限，未就绪时为空。 */
+        val appliedWakeThreshold: Int? = null,
         val lastWake: WakeInfo? = null,
         /** 最近一次识别出的文字。 */
         val lastQuery: String? = null,
@@ -102,7 +104,7 @@ object VoiceController {
     }
 
     /** 当前讯飞配置摘要（密钥打码），诊断页展示。 */
-    val debugInfo: String get() = config.debugSummary()
+    val debugInfo: String get() = config.debugSummary() + "\n实际唤醒门限：" + (_state.value.appliedWakeThreshold ?: "未生效")
 
     /** 用户提示与运行时词表使用同一配置。 */
     val keywordLabel: String get() = config.keywordLabel
@@ -161,6 +163,8 @@ object VoiceController {
     private var active = false
     private var starting = false
     private var dataLoaded = false
+    // 词表所用门限；切换失败时置空，禁止用旧词表开启新会话。
+    private var loadedWakeThreshold: Int? = null
     private var wakeCount = 0
     private var diagnosticStart = 0
     private var wakeDiagnosticSession: Int? = null
@@ -188,6 +192,18 @@ object VoiceController {
         handler.post { doStart(micAllowed) }
     }
 
+    /** 持久化选择；正在交互、播放或通话时由下一次 startWake 安全应用。 */
+    fun selectWakeSensitivity(context: Context, value: WakeSensitivity) {
+        val old = WakeSensitivitySettings.selected(context)
+        if (old == value) return
+        WakeSensitivitySettings.save(context, value)
+        handler.post {
+            Timber.i("Wake sensitivity requested: from=%d to=%d applied=%s state=%s playback=%s call=%d",
+                old.threshold, value.threshold, _state.value.appliedWakeThreshold, machine.state, playbackGate.busy, cellularCallState)
+            if (active && machine.state == VoiceStateMachine.State.WaitingWake) startWake(0)
+        }
+    }
+
     fun stop() {
         // 立即使迟到回复失效，并撤回已排队到主线程的业务动作。
         _panel.value = null
@@ -204,7 +220,7 @@ object VoiceController {
             audio?.stop()
             audio = null
             handler.removeCallbacksAndMessages(null)
-            _state.update { it.copy(status = Status.IDLE, audioReady = false) }
+            _state.update { it.copy(status = Status.IDLE, audioReady = false, appliedWakeThreshold = null) }
         }
     }
 
@@ -373,7 +389,11 @@ object VoiceController {
         setStatus(Status.PREPARING)
         Timber.i("Voice config:\n%s", config.debugSummary())
         try {
-            val workDir = AikitResources.prepare(appContext, config.keyword, config.wakeThreshold)
+            // 已经加载过资源时保留原门限，等待 startWake 在安全时机统一切换。
+            val threshold = loadedWakeThreshold ?: WakeSensitivitySettings.selected(appContext).threshold
+            val workDir = if (dataLoaded) AikitResources.workDir(appContext)
+                else AikitResources.prepare(appContext, config.keyword, threshold).also { loadedWakeThreshold = threshold }
+            Timber.i("Wake sensitivity startup: requested=%d resources=%s", WakeSensitivitySettings.selected(appContext).threshold, loadedWakeThreshold)
             if (reply == null) reply = ReplyPlayer(appContext, XfTtsClient(http, config), config.ttsVoice)
             val engine = engine ?: AikitEngine(config, engineCallback).also { engine = it }
             diagnostic(Stage.AUTH, "begin")
@@ -393,7 +413,29 @@ object VoiceController {
 
         override fun onWake(result: WakeText.WakeResult) {
             handler.post {
-                if (machine.state != VoiceStateMachine.State.WaitingWake || _panel.value != null) return@post
+                val applied = _state.value.appliedWakeThreshold
+                val musicActive = runCatching {
+                    appContext.getSystemService(android.media.AudioManager::class.java)?.isMusicActive
+                }.getOrNull()
+                Timber.i("Wake candidate: keyword=%s score=%s sdkThreshold=%s requested=%s applied=%s state=%s playback=%s musicActive=%s call=%d",
+                    result.keyword, result.score, result.threshold, WakeSensitivitySettings.selected(appContext).threshold,
+                    applied, machine.state, playbackGate.busy, musicActive, cellularCallState)
+                if (machine.state != VoiceStateMachine.State.WaitingWake || _panel.value != null ||
+                    playbackGate.busy || cellularCallState != TelephonyManager.CALL_STATE_IDLE ||
+                    engine?.isWaking != true || applied == null) {
+                    Timber.i("Wake candidate ignored: not listening")
+                    return@post
+                }
+                if (result.threshold != null && result.threshold != applied) {
+                    Timber.w("Wake candidate ignored: SDK threshold mismatch sdk=%d applied=%d", result.threshold, applied)
+                    diagnostic(Stage.WAKE, "threshold_mismatch")
+                    return@post
+                }
+                if (!result.meetsThreshold(applied)) {
+                    Timber.w("Wake candidate ignored: missing keyword/score or below threshold")
+                    diagnostic(Stage.WAKE, "invalid_or_below_threshold")
+                    return@post
+                }
                 if (!WakeText.matchesKeyword(result, config.keyword)) {
                     // IVW_KEYWORD_1 已换成讯飞提供的去掉 Demo 唤醒词"你好小迪"的版本，正常不会再出现；
                     // 万一命中别的词也不算唤醒，只记诊断，继续等待
@@ -408,6 +450,7 @@ object VoiceController {
                 manualSession = false
                 dispatch(Event.Wake)
                 diagnostic(Stage.WAKE, "matched")
+                Timber.i("Wake accepted: keyword=%s score=%s threshold=%d session=%s", result.keyword, result.score, applied, wakeDiagnosticSession)
             }
         }
 
@@ -544,21 +587,43 @@ object VoiceController {
         val engine = engine ?: return
         if (!active || machine.state != VoiceStateMachine.State.WaitingWake ||
             cellularCallState != TelephonyManager.CALL_STATE_IDLE) return
+        val selected = WakeSensitivitySettings.selected(appContext).threshold
+        if (engine.isWaking && loadedWakeThreshold == selected && _state.value.appliedWakeThreshold == selected) return
         diagnostic(Stage.WAKE_START, if (attempt == 0) "begin" else "retry", wakeDiagnosticSession)
-        if (attempt == START_RETRY_DELAYS_MS.size) {
-            diagnostic(Stage.WAKE_START, "reset_engine", wakeDiagnosticSession)
-            engine.resetWake(AikitResources.keywordFile(appContext))?.let {
-                diagnostic(Stage.WAKE_START, "reset_failure", wakeDiagnosticSession, code = VoiceDiagnostics.errorCode(it))
-                Timber.w("Reset wake failed: %s", it)
+        val error = if (loadedWakeThreshold != selected) {
+            val previous = loadedWakeThreshold
+            loadedWakeThreshold = null
+            _state.update { it.copy(status = Status.PREPARING, appliedWakeThreshold = null) }
+            Timber.i("Wake sensitivity applying: from=%s to=%d attempt=%d", previous, selected, attempt)
+            val resetError = engine.resetWake(AikitResources.keywordFile(appContext)) {
+                AikitResources.prepare(appContext, config.keyword, selected)
             }
+            if (resetError == null) {
+                loadedWakeThreshold = selected
+                engine.startWake(selected)
+            } else resetError
+        } else {
+            val resetError = if (attempt == START_RETRY_DELAYS_MS.size) {
+                diagnostic(Stage.WAKE_START, "reset_engine", wakeDiagnosticSession)
+                engine.resetWake(AikitResources.keywordFile(appContext))?.also {
+                    diagnostic(Stage.WAKE_START, "reset_failure", wakeDiagnosticSession, code = VoiceDiagnostics.errorCode(it))
+                    Timber.w("Reset wake failed: %s", it)
+                }
+            } else null
+            resetError ?: engine.startWake(selected)
         }
-        val error = engine.startWake()
         if (error == null) {
             diagnostic(Stage.WAKE_START, "success", wakeDiagnosticSession)
             if (attempt > 0) Timber.i("Wake session started after %d retries", attempt)
+            if (_state.value.appliedWakeThreshold != selected) {
+                Timber.i("Wake sensitivity applied: threshold=%d keywords=%s", selected, config.keywordLabel)
+            }
+            _state.update { it.copy(appliedWakeThreshold = selected) }
             setStatus(Status.WAITING_WAKE)
             return
         }
+        _state.update { it.copy(appliedWakeThreshold = null) }
+        Timber.w("Wake start failed: requested=%d loaded=%s attempt=%d error=%s", selected, loadedWakeThreshold, attempt, error)
         diagnostic(Stage.WAKE_START, "failure", wakeDiagnosticSession, code = VoiceDiagnostics.errorCode(error))
         if (attempt < START_RETRY_DELAYS_MS.size) {
             handler.postDelayed({ startWake(attempt + 1) }, START_RETRY_DELAYS_MS[attempt])
@@ -754,7 +819,7 @@ object VoiceController {
 
     private fun reportError(message: String) {
         Timber.e("Voice error: %s", message)
-        _state.update { it.copy(status = Status.ERROR, error = message) }
+        _state.update { it.copy(status = Status.ERROR, error = message, appliedWakeThreshold = null) }
         // 运行中出错：稍后自动恢复到等待唤醒（授权 / 初始化失败则等下次 start 重试）
         if (active && dataLoaded) {
             handler.postDelayed({ if (active) { ensureAudio(); dispatch(Event.Ready) } }, RECOVER_DELAY_MS)

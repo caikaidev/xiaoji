@@ -35,6 +35,7 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
     private var wakeHandle: AiHandle? = null
     private var wakeFirstFrame = true
     private var keywordLoaded = false
+    private var wakeEngineReleased = false
 
     val isWaking: Boolean get() = wakeHandle != null
 
@@ -89,14 +90,14 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
     }
 
     /** 启动唤醒会话；返回 null 表示成功，否则为错误描述（含 SDK 错误码）。 */
-    fun startWake(): String? {
+    fun startWake(threshold: Int = config.wakeThreshold): String? {
         if (wakeHandle != null) return null
         // 每次开会话前重新指定唤醒词：只在加载时指定一次的话，之后的会话常常只剩资源自带的"你好小迪"
         if (keywordLoaded) {
             val ret = AiHelper.getInst().specifyDataSet(config.wakeAbility, KEY_WORD, intArrayOf(0))
             if (ret != 0) Timber.w("Specify keyword before start failed (%d)", ret)
         }
-        val thresholds = WakeText.buildThresholdParam(config.keyword, config.wakeThreshold)
+        val thresholds = WakeText.buildThresholdParam(config.keyword, threshold)
         Timber.i("Wake thresholds: %s", thresholds)
         val request = AiRequest.builder()
             .param("wdec_param_nCmThreshold", thresholds)
@@ -124,13 +125,24 @@ class AikitEngine(private val config: VoiceConfig, private val callback: Callbac
      * 唤醒会话反复启动失败时的兜底：反初始化唤醒引擎释放残留会话，再重新初始化并加载唤醒词。
      * 返回 null 表示成功，否则为错误描述。
      */
-    fun resetWake(keywordFile: File): String? {
+    fun resetWake(keywordFile: File, prepare: (() -> Unit)? = null): String? {
         stopWake()
         val helper = AiHelper.getInst()
-        val unInit = runCatching { helper.engineUnInit(config.wakeAbility) }.getOrDefault(-1)
-        val init = runCatching { helper.engineInit(config.wakeAbility) }.getOrDefault(-1)
+        val unInit = if (wakeEngineReleased) 0 else runCatching { helper.engineUnInit(config.wakeAbility) }.getOrDefault(-1)
+        wakeEngineReleased = unInit == 0
         keywordLoaded = false
+        if (prepare != null) {
+            if (unInit != 0) return "反初始化唤醒引擎失败（$unInit）"
+            // 只有释放旧引擎后才重写词表和删除旧的编译缓存。
+            runCatching { prepare() }.onFailure {
+                Timber.e(it, "Prepare changed wake resources failed")
+                return "更新唤醒词失败：${it.message}"
+            }
+        }
+        val init = runCatching { helper.engineInit(config.wakeAbility) }.getOrDefault(-1)
+        if (init == 0) wakeEngineReleased = false
         Timber.w("Wake engine reset: unInit=%d init=%d", unInit, init)
+        if (prepare != null && init != 0) return "初始化唤醒引擎失败（$init）"
         return loadKeyword(keywordFile)
     }
 

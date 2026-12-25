@@ -164,6 +164,9 @@ class XiaojiService : KeepAliveService() {
         if (vehicleMonitor == null) vehicleMonitor = HikVehicleMonitor.start(application)
         if (!businessStarted) HikVehicleInfoProvider.refresh(application)
         if (updateJob?.isActive != true) updateJob = scope.launch {
+            val automatic = com.fuji.foundation.Foundation.updateConfig?.automaticDownload == true
+            // 车机后台启动后立即检查；司机端保持原有周期和启动时序。
+            if (automatic) com.fuji.foundation.update.UpdateManager.check(this@XiaojiService)
             while (true) {
                 kotlinx.coroutines.delay(10 * 60 * 1000L)
                 com.fuji.foundation.update.UpdateManager.check(this@XiaojiService)

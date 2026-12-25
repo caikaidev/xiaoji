@@ -28,6 +28,10 @@ data class UpdateConfig(
     @RawRes val alertSoundRes: Int = 0,
     val infoProvider: (suspend (String) -> UpdateInfo?)? = null,
     val onUpdateAvailable: ((UpdateResult.UpdateAvailable) -> Unit)? = null,
+    // 由宿主显式启用；启用后不降级到系统交互安装。
+    val silentInstall: Boolean = false,
+    // 仅用于受管理的终端：发现更高版本先后台下载，用户确认后才静默安装。
+    val automaticDownload: Boolean = false,
 )
 
 object DeviceIds {

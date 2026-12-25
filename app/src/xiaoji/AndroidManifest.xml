@@ -13,4 +13,19 @@
         android:name="android.permission.MODIFY_AUDIO_ROUTING"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- 平台签名授予静默安装权限，仅车机 flavor 声明。 -->
+    <uses-permission android:name="android.permission.INSTALL_PACKAGES" tools:ignore="ProtectedPermissions" />
+
+    <!-- 系统 DownloadManager 后台下载不展示通知；仅车机声明。 -->
+    <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" />
+
+    <application>
+        <receiver
+            android:name="com.fuji.foundation.update.SilentUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
 </manifest>

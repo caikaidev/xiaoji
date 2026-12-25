@@ -7,6 +7,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.activity.ComponentActivity
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -17,6 +18,11 @@ import com.fuji.foundation.R
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import timber.log.Timber
@@ -36,9 +42,67 @@ object UpdateManager {
     private data class UpdatePrompt(val dialog: AlertDialog, val result: UpdateResult.UpdateAvailable)
     private var updatePrompt: UpdatePrompt? = null
     private var apkDownloads: ApkDownloadManager? = null
+    private val automaticCheckMutex = Mutex()
 
     private fun downloads(context: Context): ApkDownloadManager =
         apkDownloads ?: ApkDownloadManager(context).also { apkDownloads = it }
+
+    /** 只给自动静默升级的宿主展示状态，不改变普通升级流程。 */
+    fun isAutomaticUpdateEnabled(): Boolean =
+        Foundation.updateConfig?.let { it.automaticDownload && it.silentInstall } == true
+
+    /** 复用当前系统下载任务；进度读取在 IO 线程，终态处理回到主线程。 */
+    suspend fun automaticUpdateProgress(context: Context): AutomaticUpdateProgress =
+        withContext(Dispatchers.Main.immediate) {
+            if (!isAutomaticUpdateEnabled()) return@withContext AutomaticUpdateProgress.Idle
+            val manager = downloads(context)
+            val progress = manager.downloadProgress()
+            AutomaticUpdateProgress.from(progress, manager.isInstalling(), manager.isVerifying,
+                manager.readyUpdate() != null, manager.downloadFailed)
+        }
+
+    /** 前台业务页面观察待升级状态；后台下载不能直接拉起 Activity 或覆盖其他应用。 */
+    fun observeReadyUpdate(activity: ComponentActivity, eligible: () -> Boolean) {
+        if (!isAutomaticUpdateEnabled()) return
+        activity.lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                var dialog: AlertDialog? = null
+                try {
+                    while (isActive) {
+                        if (eligible() && activity.hasWindowFocus() && !activity.isFinishing &&
+                            dialog?.isShowing != true) {
+                            val manager = downloads(activity)
+                            val ready = manager.readyUpdate()
+                            if (ready != null && manager.readyPromptDue()) {
+                                dialog = AlertDialog.Builder(activity)
+                                    .setTitle(R.string.foundation_update_ready_title)
+                                    .setMessage(activity.getString(
+                                        R.string.foundation_update_ready_message, ready.versionName))
+                                    .setPositiveButton(R.string.foundation_update_download) { _, _ ->
+                                        if (!manager.installReadyUpdate(ready.versionCode)) {
+                                            Toast.makeText(activity, R.string.foundation_update_ready_expired,
+                                                Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    .setNegativeButton(R.string.foundation_update_later) { _, _ ->
+                                        manager.deferReadyPrompt(ready.versionCode)
+                                    }
+                                    .setOnCancelListener { manager.deferReadyPrompt(ready.versionCode) }
+                                    .create().also {
+                                        it.setCanceledOnTouchOutside(false)
+                                        it.show()
+                                        Timber.i("AutoUpdate ready_prompt target=%d", ready.versionCode)
+                                    }
+                            }
+                        }
+                        delay(1000L)
+                    }
+                } finally {
+                    dialog?.dismiss()
+                }
+            }
+        }
+    }
 
     /** 任意前台页面都可调用，普通升级从设置授权返回也能续装。 */
     fun resumePendingInstallation(context: Context): Boolean = downloads(context).resumeAfterPermission()
@@ -64,9 +128,37 @@ object UpdateManager {
         UpdatePreferences.setUrlOverride(context, url)
     }
 
-    /** 仅检测，不弹 UI。未配置 [UpdateConfig] 时返回 NoUpdate。 */
+    /** 普通宿主仅检测；自动升级宿主在同一条无 UI 链路检查并提交下载。 */
     suspend fun check(context: Context, config: UpdateConfig? = Foundation.updateConfig): UpdateResult {
         config ?: return UpdateResult.NoUpdate("update not configured")
+        if (config.automaticDownload && config.silentInstall) {
+            // 前台、设置页和常驻服务共享一次检查/下载入口。
+            return try {
+                withContext(Dispatchers.Main.immediate) {
+                    automaticCheckMutex.withLock {
+                        val manager = downloads(context)
+                        if (manager.restoreAutomaticDownload()) {
+                            return@withLock UpdateResult.NoUpdate("已有自动升级任务")
+                        }
+                        val result = UpdateChecker(context.applicationContext, config).check()
+                        if (result !is UpdateResult.UpdateAvailable) return@withLock result
+                        val current = PackageInfoCompat.getLongVersionCode(
+                            context.packageManager.getPackageInfo(context.packageName, 0))
+                        if (!AutomaticUpdatePolicy.isNewer(current, result.info.versionCode)) {
+                            Timber.i("AutoUpdate skip current=%d remote=%s", current, result.info.versionCode)
+                            return@withLock UpdateResult.NoUpdate("自动升级仅接受更高版本")
+                        }
+                        manager.startAutomaticDownload(result.info, current)
+                        result
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Timber.w(e, "AutoUpdate check_failed")
+                UpdateResult.Error(e.message ?: "自动升级检测失败")
+            }
+        }
         val result = UpdateChecker(context.applicationContext, config).check()
         RequiredUpdate.remember(context, result)
         if (result is UpdateResult.UpdateAvailable) {
@@ -87,12 +179,28 @@ object UpdateManager {
     ) {
         config ?: return
         if (activity.isFinishing || activity.isDestroyed || promptJob?.isActive == true) return
+        if (config.automaticDownload && config.silentInstall) {
+            // 检测阶段不弹框，完成下载并通过校验后由前台观察者提示。
+            promptJob = activity.lifecycleScope.launch {
+                val result = check(activity, config)
+                if (!silent && !activity.isFinishing && !activity.isDestroyed) {
+                    val message = when (result) {
+                        is UpdateResult.UpdateAvailable -> "发现新版本，正在后台下载"
+                        is UpdateResult.NoUpdate -> if (result.reason == "已有自动升级任务")
+                            "正在后台下载或等待升级确认" else "当前无可自动升级的新版本"
+                        is UpdateResult.Error -> activity.getString(R.string.foundation_update_check_failed, result.message)
+                    }
+                    Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         val manager = downloads(activity)
         if (manager.resumeAfterPermission()) return
         val displayed = updatePrompt?.takeIf { it.dialog.isShowing }
         if (displayed?.result?.force == false) return
         val required = RequiredUpdate.restore(activity)
-        if (manager.isDownloading()) {
+        if (manager.isDownloading() || manager.isInstalling()) {
             // 已开始下载时继续展示这次任务的进度，避免切换为另一份更新。
             required?.let { showUpdateDialog(activity, config, it) }
             return
@@ -101,7 +209,7 @@ object UpdateManager {
             val result = resolveUpdatePrompt(required) { check(activity, config) }
             // 后台返回结果不弹窗，释放本次检查；下次前台重新检测，也不阻塞其他页面手动检查。
             if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
-                activity.isFinishing || activity.isDestroyed || manager.isDownloading()) return@launch
+                activity.isFinishing || activity.isDestroyed || manager.isDownloading() || manager.isInstalling()) return@launch
             val current = updatePrompt?.takeIf { it.dialog.isShowing }
             if (current != null && current !== displayed) return@launch
             when (result) {
@@ -160,11 +268,11 @@ object UpdateManager {
         result: UpdateResult.UpdateAvailable,
     ) {
         if (activity.isFinishing || activity.isDestroyed || updatePrompt?.dialog?.isShowing == true ||
-            (downloads(activity).isDownloading() && !result.force)) return
+            ((downloads(activity).isDownloading() || downloads(activity).isInstalling()) && !result.force)) return
         val info = result.info
         val manager = downloads(activity)
         val alert = UpdateAlertPlayer(activity.applicationContext, config.alertSoundRes)
-        if (!manager.hasTrackedDownload) alert.start()
+        if (!manager.hasTrackedDownload && !manager.isInstalling()) alert.start()
         val content = activity.layoutInflater.inflate(R.layout.foundation_update_download_progress, null)
         val progressBar = content.findViewById<LinearProgressIndicator>(R.id.foundation_update_progress_bar)
         val statusText = content.findViewById<TextView>(R.id.foundation_update_progress_status)
@@ -215,8 +323,14 @@ object UpdateManager {
                 activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (isActive) {
                         val progress = manager.downloadProgress()
+                        if (manager.isInstalling()) {
+                            progressBar.setProgressCompat(ApkDownloadProgress.SCALE, false)
+                            statusText.setText(R.string.foundation_update_installing)
+                            delay(350L)
+                            continue
+                        }
                         if (progress == null) {
-                            // 下载结束后沿用系统安装流程或下载失败的 Toast。
+                            // 普通安装、静默安装失败或下载失败：结束进度弹框。
                             dialog.dismiss()
                             return@repeatOnLifecycle
                         }
@@ -241,8 +355,8 @@ object UpdateManager {
                 title = activity.getString(R.string.foundation_update_download_title),
                 description = activity.getString(R.string.foundation_update_download_desc, info.versionName.orEmpty()),
             )
-            if (manager.hasTrackedDownload) showDownloadProgress() else dialog.dismiss()
+            if (manager.hasTrackedDownload || manager.isInstalling()) showDownloadProgress() else dialog.dismiss()
         }
-        if (manager.hasTrackedDownload) showDownloadProgress()
+        if (manager.hasTrackedDownload || manager.isInstalling()) showDownloadProgress()
     }
 }
